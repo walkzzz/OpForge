@@ -121,7 +121,7 @@
 | --- | --- | --- |
 | `OperatorRef` | `id : String`，`version : String?` | 引用算子；`version=None` 表示最新 active 版本 |
 | `DataRef` | `name : String`，`media_type : String?` | 步骤间数据引用 |
-| `StepSpec` | `id`，`operator_ref`，`params : Map[String, ParamValue]`，`inputs : Array[DataRef]`，`outputs : Array[DataRef]` | 单个步骤 |
+| `StepSpec` | `id`，`operator_ref`，`params : Map[String, ParamValue]`，`inputs : Array[DataRef]`，`outputs : Array[DataRef]`，`required_capabilities : Capabilities?` | 单个步骤（可选能力要求省略时为 `None`，Sprint 4 新增） |
 | `StepEdge` | `from_step : String`，`to_step : String` | DAG 有向边 |
 | `PipelineDefinition` | `schema_version`，`id`，`name`，`description`，`steps`，`edges` | 流水线定义 |
 
@@ -279,3 +279,61 @@ moon test --deny-warn --target native backend --filter "golden"
 - `examples/operators/text_length.json`：`text.length`（`Builtin`，`Active`）。
 - `examples/operators/echo.json`：`echo`（`Process`，`Active`）。
 - 仅在注册表为空且未设置 `OPFORGE_NO_SEED=1/true` 时写入。
+---
+
+## 10. 校验报告与执行计划协议（v0.1.4，`shared/planning.mbt`）
+
+校验与计划规则详见 [docs/pipeline-dsl.md](pipeline-dsl.md)。
+
+### 10.1 ValidationReport / ValidationIssue
+
+```json
+{
+  "valid": false,
+  "errors": [
+    {
+      "code": "PARAM_RANGE_VIOLATION",
+      "step_id": "count",
+      "field": "params.max_chars",
+      "message": "value 0 is below minimum 1",
+      "severity": "Error"
+    }
+  ],
+  "warnings": []
+}
+```
+
+- `ValidationSeverity`：`"Error"` / `"Warning"`。
+- `ValidationIssue`：`code`、`step_id?`、`field?`、`message`、`severity`；可选字段为 `None` 时省略。
+- `ValidationReport`：`valid`（`errors` 为空即 true）、`errors`、`warnings`。
+
+### 10.2 ExecutionPlan
+
+```json
+{
+  "schema_version": "1.0",
+  "pipeline_id": "pipeline-1",
+  "ordered_steps": [
+    {
+      "step_id": "clean",
+      "operator_id": "text.trim",
+      "operator_version": "1.0.0",
+      "runtime_kind": "Builtin"
+    }
+  ],
+  "step_params": {
+    "clean": {}
+  },
+  "data_bindings": [
+    {
+      "step_id": "clean",
+      "input_name": "raw_text"
+    }
+  ]
+}
+```
+
+- `PlannedStep`：`step_id`、`operator_id`、`operator_version`、`runtime_kind`。
+- `DataBinding`：`step_id`、`input_name`、`source_step?`（省略表示外部输入）。
+- `step_params`：`Map[String, Map[String, ParamValue]]`，包含步骤参数与填充的默认值。
+- `ordered_steps` 为按步骤声明顺序稳定排序的拓扑序。

@@ -83,6 +83,11 @@ options("allow-experimental-packages": true)
     -> core 注册表服务（OperatorStore trait 泛型注入）
     -> runtime FileOperatorStore（data/operators.json 原子持久化）
     -> 统一 ApiResponse[T] 响应与错误码到 HTTP 状态映射
+流水线 API（v0.1.4）
+  POST /api/v1/pipelines/validate|plan
+    -> backend 解码 PipelineDefinition
+    -> core 校验器（算子解析/参数默认值/DAG/数据契约/能力）与稳定拓扑计划
+    -> 统一 ApiResponse[T]（校验报告/执行计划）
 ```
 
 静态资源路径常量集中在 `backend/router.mbt`：
@@ -116,7 +121,7 @@ moon run tools/quality --target native -- mutation --list
 moon run tools/quality --target native -- mutation --max-mutants 20 --min-score 60
 ```
 
-测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.3.md](quality/sprint-0.1.3.md)。
+测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.4.md](quality/sprint-0.1.4.md)。
 
 CLI：
 
@@ -126,6 +131,6 @@ moon run cmd/main --target native -- version
 
 ## 7. 当前迭代与后续扩展
 
-- 当前：Sprint 3 / v0.1.3 算子注册表与持久化（[规格](../specs/003-sprint-0.1.3-operator-registry/spec.md)）
-- 已落地：`core` 注册表服务（`OperatorStore`/`MemoryOperatorStore`、版本与生命周期、筛选分页）；`runtime` `FileOperatorStore` JSON 原子持久化、损坏备份恢复与种子；`backend` 算子 REST API 与端到端测试。
-- 后续：Sprint 4 流水线校验与执行计划，Sprint 5 `runtime` 子进程 Worker 与执行引擎，Sprint 6+ 完整 API/CLI/Web/MCP。
+- 当前：Sprint 4 / v0.1.4 流水线校验与执行计划（[规格](../specs/004-sprint-0.1.4-pipeline-planning/spec.md)）
+- 已落地：`shared` 校验报告/执行计划模型与 `StepSpec.required_capabilities`；`core` 静态校验器与稳定拓扑计划；`backend` 流水线校验/计划 API 与端到端测试；`docs/pipeline-dsl.md`。
+- 后续：Sprint 5 执行引擎 MVP 与子进程 Worker 适配，Sprint 6+ 完整 API/CLI/Web/MCP。
