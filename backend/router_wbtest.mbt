@@ -176,3 +176,24 @@ test "pipeline routes resolve only POST" {
     is NotFound("/api/v1/pipelines/unknown"),
   )
 }
+
+///|
+test "run routes resolve methods and paths" {
+  assert_true(resolve_route("POST", "/api/v1/runs") is CreateRun)
+  assert_true(resolve_route("GET", "/api/v1/runs") is ListRuns)
+  assert_true(resolve_route("GET", "/api/v1/runs/run-1") is GetRun("run-1"))
+  assert_true(
+    resolve_route("GET", "/api/v1/runs/run-1/logs?offset=1")
+    is GetRunLogs("run-1"),
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/runs/run-1/cancel") is CancelRun("run-1"),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/runs") is NotFound("/api/v1/runs"),
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/runs/run-1/cancel")
+    is NotFound("/api/v1/runs/run-1/cancel"),
+  )
+}
