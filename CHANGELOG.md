@@ -6,7 +6,25 @@
 
 ### Planned
 
-- Sprint 4 (0.1.4)：流水线校验与执行计划
+- Sprint 5 (0.1.5)：执行引擎 MVP 与 Worker 适配
+
+## [0.1.4] - 0.1.x Sprint 4
+
+### Added
+
+- `shared` 校验报告与执行计划模型：`ValidationSeverity`、`ValidationIssue`、`ValidationReport`、`PlannedStep`、`DataBinding`、`ExecutionPlan`
+- `StepSpec` 新增可选 `required_capabilities : Capabilities?`（向后兼容旧 JSON）
+- `core` 流水线静态校验：算子解析（版本/最新 active/draft 错误/deprecated 警告）、参数校验复用与 `PARAM_*` 映射、DAG 校验（重复 id/悬空边/自环/重复边/环/孤立节点可配置/稳定拓扑排序）、数据引用与上游绑定、媒体类型警告、能力检查
+- `core` 执行计划：`validate_pipeline`、`validate_pipeline_with_options`、`build_execution_plan`、`build_execution_plan_with_options`（默认值填充、稳定拓扑序、`data_bindings`）
+- 后端流水线 API：`POST /api/v1/pipelines/validate`、`POST /api/v1/pipelines/plan` 与路由分发重构
+- 示例流水线 `examples/pipelines/echo_and_count.json`、DSL 文档 `docs/pipeline-dsl.md`、SDD 规格包 `specs/004-sprint-0.1.4-pipeline-planning/`
+- 测试：核心校验/计划单测、API 端到端与执行计划黄金 JSON 快照、质量报告 `docs/quality/sprint-0.1.4.md`
+
+### Changed
+
+- `moon.mod` 与 `OPFORGE_VERSION` 提升为 `0.1.4`
+- `shared` 版本常量与健康检查黄金字符串更新为 `0.1.4`
+- `docs/protocol.md` 增加校验报告与执行计划协议；`README.mbt.md`、`docs/architecture.md`、`roadmap.md`、`docs/sdd.md` 更新
 
 ## [0.1.3] - 0.1.x Sprint 3
 

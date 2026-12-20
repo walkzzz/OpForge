@@ -2,7 +2,7 @@
 
 opforge 是一个使用 MoonBit 全栈开发的通用异构数据处理算子库与智能编排平台（`0.1.x` 迭代中）。
 
-当前版本（`0.1.3`）：在 `0.1.2` 共享领域模型与协议基础上实现算子注册表（版本/生命周期/筛选分页）、`runtime` JSON 文件原子持久化与损坏恢复、内置种子算子与算子 REST API，接口文档见 [docs/api-operators.md](docs/api-operators.md)，协议文档见 [docs/protocol.md](docs/protocol.md)。
+当前版本（`0.1.4`）：在 `0.1.3` 算子注册表基础上实现流水线静态校验与执行计划生成（算子解析、参数校验与默认值填充、DAG/环/孤立节点、数据引用契约、能力检查、稳定拓扑排序）及校验/计划 REST API，DSL 与规则见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)，协议见 [docs/protocol.md](docs/protocol.md)。
 
 ## 快速开始
 
@@ -18,6 +18,7 @@ moon run backend --target native
 # 浏览器打开 http://127.0.0.1:8080/
 # 健康检查：http://127.0.0.1:8080/api/v1/health
 # 算子列表（首次启动含内置种子）：http://127.0.0.1:8080/api/v1/operators
+# 流水线校验/计划：POST /api/v1/pipelines/validate、/api/v1/pipelines/plan
 
 # CLI 版本
 moon run cmd/main --target native -- version
@@ -116,7 +117,7 @@ sh scripts/push.sh
 | 目录 | 说明 |
 | --- | --- |
 | `shared/` | 共享领域模型、协议与版本常量（target 无关） |
-| `core/` | 核心业务逻辑：算子注册表服务、校验与状态机（纯逻辑，`OperatorStore` 可注入） |
+| `core/` | 核心业务逻辑：算子注册表服务、流水线静态校验与执行计划、状态机（纯逻辑，`OperatorStore` 可注入） |
 | `runtime/` | native 运行时适配：JSON 文件持久化 `FileOperatorStore`、损坏恢复与种子（子进程适配后续迭代） |
 | `backend/` | native HTTP API 与静态资源服务 |
 | `frontend/` | JS Rabbita Web 界面 |
@@ -132,10 +133,11 @@ sh scripts/push.sh
 - SDD 开发流程：[docs/sdd.md](docs/sdd.md)
 - 共享协议文档：[docs/protocol.md](docs/protocol.md)
 - 算子 API 文档：[docs/api-operators.md](docs/api-operators.md)
+- 流水线 DSL 与校验规则：[docs/pipeline-dsl.md](docs/pipeline-dsl.md)
 - 测试系统规范：[docs/testing-system.md](docs/testing-system.md)
 - 架构说明：[docs/architecture.md](docs/architecture.md)
-- 当前迭代规格：[specs/003-sprint-0.1.3-operator-registry/spec.md](specs/003-sprint-0.1.3-operator-registry/spec.md)
-- 当前质量报告：[docs/quality/sprint-0.1.3.md](docs/quality/sprint-0.1.3.md)
+- 当前迭代规格：[specs/004-sprint-0.1.4-pipeline-planning/spec.md](specs/004-sprint-0.1.4-pipeline-planning/spec.md)
+- 当前质量报告：[docs/quality/sprint-0.1.4.md](docs/quality/sprint-0.1.4.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 版本与质量门禁
