@@ -3,6 +3,8 @@ package "walkzzz/opforge/backend"
 
 import {
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+  "walkzzz/opforge/shared",
 }
 
 // Values
@@ -11,6 +13,8 @@ pub const FRONTEND_JS_PATH : String = "_build/js/debug/build/frontend/frontend.j
 pub const INDEX_HTML_PATH : String = "backend/index.html"
 
 pub fn body_of(HttpResponseSpec) -> String
+
+pub fn error_response(@shared.OpforgeError) -> HttpResponseSpec
 
 pub fn frontend_not_built_response() -> HttpResponseSpec
 
@@ -28,6 +32,8 @@ pub fn not_found_response(String) -> HttpResponseSpec
 
 pub fn resolve_route(String, String) -> Route
 
+pub fn[T : @json.ToJson] success_response(Int32, String, T) -> HttpResponseSpec
+
 // Errors
 
 // Types and methods
@@ -44,6 +50,14 @@ pub enum Route {
   Health
   Index
   FrontendJs
+  RegisterOperator
+  ListOperators
+  GetOperator(String)
+  GetOperatorVersion(String, String)
+  UpdateOperatorVersion(String, String)
+  ActivateOperatorVersion(String, String)
+  DeprecateOperatorVersion(String, String)
+  DeleteOperatorVersion(String, String)
   NotFound(String)
 }
 

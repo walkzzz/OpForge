@@ -92,3 +92,80 @@ test "resolve_addr_text reads OPFORGE_ADDR with default fallback" {
   @env.set_env_var("OPFORGE_ADDR", " 127.0.0.1:9090 ")
   assert_eq(resolve_addr_text(), "127.0.0.1:9090")
 }
+
+///|
+test "query parsing and operator filter validation" {
+  let params = parse_query_map(
+    "/api/v1/operators?category=text&page=2&flag&empty=",
+  )
+  assert_eq(params.get("category"), Some("text"))
+  assert_eq(params.get("page"), Some("2"))
+  assert_eq(params.get("flag"), Some(""))
+  assert_eq(params.get("empty"), Some(""))
+  assert_eq(parse_query_map("/api/v1/operators").length(), 0)
+  assert_eq(query_string("/api/v1/operators?a=1#frag"), "a=1")
+  assert_eq(query_string("/api/v1/operators"), "")
+  let filter = match
+    parse_operator_filter(
+      "/api/v1/operators?category=text&modality=text&tag=basic&status=ACTIVE&keyword=length&page=2&page_size=5",
+    ) {
+    Ok(value) => value
+    Err(error) => abort("filter parse failed: \{error.message}")
+  }
+  assert_eq(filter.category, Some("text"))
+  assert_eq(filter.modality, Some("text"))
+  assert_eq(filter.tag, Some("basic"))
+  assert_eq(filter.status, Some(@shared.OperatorStatus::Active))
+  assert_eq(filter.keyword, Some("length"))
+  assert_eq(filter.page, 2)
+  assert_eq(filter.page_size, 5)
+  // Case-insensitive status values and defaults.
+  let defaults = match parse_operator_filter("/api/v1/operators?status=draft") {
+    Ok(value) => value
+    Err(error) => abort("default filter failed: \{error.message}")
+  }
+  assert_eq(defaults.status, Some(@shared.OperatorStatus::Draft))
+  assert_eq(defaults.page, 1)
+  assert_eq(defaults.page_size, 20)
+  let deprecated = match
+    parse_operator_filter("/api/v1/operators?status=Deprecated") {
+    Ok(value) => value
+    Err(error) => abort("deprecated filter failed: \{error.message}")
+  }
+  assert_eq(deprecated.status, Some(@shared.OperatorStatus::Deprecated))
+  // Invalid numbers and statuses produce validation errors.
+  match parse_operator_filter("/api/v1/operators?page=abc") {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected page error")
+  }
+  match parse_operator_filter("/api/v1/operators?page_size=abc") {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected page_size error")
+  }
+  match parse_operator_filter("/api/v1/operators?status=bogus") {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected status error")
+  }
+}
+
+///|
+test "descriptor body decoding rejects invalid input" {
+  let invalid = decode_operator_descriptor_from_text("not json")
+  match invalid {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected invalid JSON error")
+  }
+  let missing = decode_operator_descriptor_from_text("{\"id\":\"x\"}")
+  match missing {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected missing field error")
+  }
+  let descriptor = @shared.OperatorDescriptor::new("x", "X", "1.0.0")
+  let valid = decode_operator_descriptor_from_text(
+    descriptor.to_json().stringify(),
+  )
+  match valid {
+    Ok(value) => assert_eq(value.id, "x")
+    Err(error) => abort("expected valid descriptor: \{error.message}")
+  }
+}
