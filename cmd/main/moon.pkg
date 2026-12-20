@@ -1,5 +1,8 @@
-// import {
-//   "walkzzz/opforge" @lib,
-// }
+import {
+  "walkzzz/opforge/shared",
+  "moonbitlang/core/env",
+}
+
+supported_targets = "native"
 
 pkgtype(kind: "executable")
