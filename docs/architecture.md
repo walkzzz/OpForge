@@ -68,7 +68,7 @@ frontend （js，仅依赖 shared 与 rabbita）
 options("allow-experimental-packages": true)
 ```
 
-## 5. 请求链路（0.1.1）
+## 5. 请求链路（0.1.3）
 
 ```text
 浏览器
@@ -77,6 +77,12 @@ options("allow-experimental-packages": true)
   GET /api/v1/health -> backend 使用 shared.HealthResponse 生成 JSON
 前端 JS（Rabbita）
   fetch /api/v1/health -> 解析 shared.HealthResponse -> 渲染状态/版本
+算子 API（v0.1.3）
+  /api/v1/operators[/{id}[/versions/{ver}[/activate|deprecate]]]
+    -> backend router 纯路由解析与 query 解析
+    -> core 注册表服务（OperatorStore trait 泛型注入）
+    -> runtime FileOperatorStore（data/operators.json 原子持久化）
+    -> 统一 ApiResponse[T] 响应与错误码到 HTTP 状态映射
 ```
 
 静态资源路径常量集中在 `backend/router.mbt`：
@@ -84,7 +90,7 @@ options("allow-experimental-packages": true)
 - `INDEX_HTML_PATH = "backend/index.html"`
 - `FRONTEND_JS_PATH = "_build/js/debug/build/frontend/frontend.js"`
 
-后端默认监听 `127.0.0.1:8080`，可通过环境变量 `OPFORGE_ADDR` 覆盖（格式 `ip:port`）。
+后端默认监听 `127.0.0.1:8080`，可通过环境变量 `OPFORGE_ADDR` 覆盖（格式 `ip:port`）。算子注册表数据目录默认 `data`，可通过 `OPFORGE_DATA_DIR` 覆盖；首次空库启动默认写入 `examples/operators/` 种子，设置 `OPFORGE_NO_SEED=1` 可关闭。接口说明见 [api-operators.md](api-operators.md)。
 
 ## 6. 常用命令
 
@@ -110,7 +116,7 @@ moon run tools/quality --target native -- mutation --list
 moon run tools/quality --target native -- mutation --max-mutants 20 --min-score 60
 ```
 
-测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.1.md](quality/sprint-0.1.1.md)。
+测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.3.md](quality/sprint-0.1.3.md)。
 
 CLI：
 
@@ -120,5 +126,6 @@ moon run cmd/main --target native -- version
 
 ## 7. 当前迭代与后续扩展
 
-- 当前：Sprint 1 / v0.1.1 全栈骨架（[规格](../specs/001-sprint-0.1.1-fullstack-skeleton/spec.md)）
-- 后续：`core` 接入算子注册表与流水线规划（Sprint 3/4），`runtime` 接入持久化与子进程适配（Sprint 3/5），`backend` 扩展 API，`frontend` 扩展控制台页面，新增 `mcp` 服务。
+- 当前：Sprint 3 / v0.1.3 算子注册表与持久化（[规格](../specs/003-sprint-0.1.3-operator-registry/spec.md)）
+- 已落地：`core` 注册表服务（`OperatorStore`/`MemoryOperatorStore`、版本与生命周期、筛选分页）；`runtime` `FileOperatorStore` JSON 原子持久化、损坏备份恢复与种子；`backend` 算子 REST API 与端到端测试。
+- 后续：Sprint 4 流水线校验与执行计划，Sprint 5 `runtime` 子进程 Worker 与执行引擎，Sprint 6+ 完整 API/CLI/Web/MCP。

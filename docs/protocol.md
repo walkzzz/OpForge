@@ -232,3 +232,50 @@ moon test --deny-warn --target native backend --filter "golden"
   "edges": []
 }
 ```
+---
+
+## 9. 注册表与持久化协议（v0.1.3，`shared/registry.mbt`）
+
+### 9.1 OperatorListResult
+
+列表分页结果：
+
+```json
+{
+  "items": [ ...OperatorDescriptor... ],
+  "total": 3,
+  "page": 1,
+  "page_size": 20
+}
+```
+
+- `items`：当前页的算子描述符数组。
+- `total`：筛选后的总条数（不是当前页条数）。
+- `page >= 1`，`1 <= page_size <= 100`。
+- 排序规则：`id` 字典序升序；同 `id` 版本号降序（点分数字版本语义）。
+
+### 9.2 OperatorSnapshot
+
+持久化快照（`data/operators.json`，可用 `OPFORGE_DATA_DIR` 覆盖目录）：
+
+```json
+{
+  "schema_version": "1.0",
+  "operators": [ ...OperatorDescriptor... ]
+}
+```
+
+- 写入采用临时文件 `operators.json.tmp` + 原子 `rename`。
+- 加载校验：`schema_version` 非空、每个描述符合法、`(id, version)` 不重复。
+- 损坏文件：备份为 `operators.json.corrupt`，输出可读日志，并以空库继续（不崩溃）。
+- 每个 `id` 最多一个 `Active` 版本；新 active 产生时同 id 旧 active 自动变为 `Deprecated`。
+
+### 9.3 REST API
+
+算子注册表接口详见 [docs/api-operators.md](api-operators.md)。所有新接口使用 `ApiResponse[T]` 包装，错误码与 HTTP 状态映射见接口文档；既有 `/api/v1/health`、`/`、`/frontend.js` 与未知路由的 `ApiErrorEnvelope` 契约保持不变。
+
+### 9.4 种子数据
+
+- `examples/operators/text_length.json`：`text.length`（`Builtin`，`Active`）。
+- `examples/operators/echo.json`：`echo`（`Process`，`Active`）。
+- 仅在注册表为空且未设置 `OPFORGE_NO_SEED=1/true` 时写入。
