@@ -134,7 +134,7 @@ fn parse_run_payload(
 ///|
 fn parse_run_list_payload(
   text : String,
-) -> @shared.ApiResponse[Array[@shared.RunRecord]] raise {
+) -> @shared.ApiResponse[@shared.RunListResult] raise {
   @json.from_json(@json.parse(text))
 }
 
@@ -195,9 +195,12 @@ async test "run API executes builtin pipeline and survives restart" {
     let listed = parse_run_list_payload(list_body.text())
     assert_true(listed.ok)
     match listed.data {
-      Some(records) => {
-        assert_eq(records.length(), 1)
-        assert_eq(records[0].id, run_id)
+      Some(result) => {
+        assert_eq(result.items.length(), 1)
+        assert_eq(result.items[0].id, run_id)
+        assert_eq(result.total, 1)
+        assert_eq(result.page, 1)
+        assert_eq(result.page_size, 20)
       }
       None => abort("missing run list data")
     }
@@ -293,7 +296,7 @@ async test "run API supports saved pipeline ids and error payloads" {
     )
     assert_eq(bad_json_header.code, 400)
     match parse_run_error_payload(bad_json_body.text()).error {
-      Some(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::InvalidJson)
       None => abort("missing bad json run error")
     }
     // Missing pipeline and pipeline_id.
@@ -499,5 +502,157 @@ async test "run API cancel aborts a running process" {
       None => abort("missing cancel log chunk")
     }
     assert_true(chunk.content.contains("cancelled"))
+  })
+}
+
+///|
+async test "run list filters pagination and step logs" {
+  let dir = @fs.tmpdir(prefix="opforge-run-list-api-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  let store = run_api_store(dir)
+  let record_a = {
+    ..@core.create_run_record("run-a", "pipeline-a", 100L, ["step1", "step2"]),
+    status: @shared.RunStatus::Succeeded,
+    finished_at: Some(110L),
+  }
+  let record_b = {
+    ..@core.create_run_record("run-b", "pipeline-b", 200L, ["only"]),
+    status: @shared.RunStatus::Failed,
+    finished_at: Some(210L),
+  }
+  let record_c = {
+    ..@core.create_run_record("run-c", "pipeline-a", 300L, ["only"]),
+    status: @shared.RunStatus::Running,
+    started_at: Some(310L),
+  }
+  for record in [record_a, record_b, record_c] {
+    match @runtime.save_run_record(dir, record) {
+      Ok(_) => ()
+      Err(error) => abort("save record failed: \{error.message}")
+    }
+  }
+  @fs.mkdir(
+    @runtime.run_logs_dir_path(dir, "run-a"),
+    recursive=true,
+    allow_existing=true,
+  )
+  @fs.write_text(@runtime.step_log_path(dir, "run-a", "step1"), "alpha\nbeta\n")
+  with_run_api_server(store, async fn(base) {
+    // Default list is paginated.
+    let (list_header, list_body) = @http.get("\{base}/api/v1/runs")
+    assert_eq(list_header.code, 200)
+    match parse_run_list_payload(list_body.text()).data {
+      Some(result) => {
+        assert_eq(result.total, 3)
+        assert_eq(result.page, 1)
+        assert_eq(result.page_size, 20)
+        assert_eq(result.items.length(), 3)
+        assert_eq(result.items[0].id, "run-c")
+        assert_eq(result.items[1].id, "run-b")
+        assert_eq(result.items[2].id, "run-a")
+      }
+      None => abort("missing run list data")
+    }
+    // Status filter.
+    let (status_header, status_body) = @http.get(
+      "\{base}/api/v1/runs?status=failed",
+    )
+    assert_eq(status_header.code, 200)
+    match parse_run_list_payload(status_body.text()).data {
+      Some(result) => {
+        assert_eq(result.total, 1)
+        assert_eq(result.items.length(), 1)
+        assert_eq(result.items[0].id, "run-b")
+      }
+      None => abort("missing filtered run list")
+    }
+    // Pipeline filter with pagination.
+    let (page_header, page_body) = @http.get(
+      "\{base}/api/v1/runs?pipeline_id=pipeline-a&page=2&page_size=1",
+    )
+    assert_eq(page_header.code, 200)
+    match parse_run_list_payload(page_body.text()).data {
+      Some(result) => {
+        assert_eq(result.total, 2)
+        assert_eq(result.page, 2)
+        assert_eq(result.page_size, 1)
+        assert_eq(result.items.length(), 1)
+        assert_eq(result.items[0].id, "run-a")
+      }
+      None => abort("missing paged run list")
+    }
+    // Invalid list query parameters.
+    for
+      query in [
+        "status=bogus", "page=0", "page=abc", "page_size=0", "page_size=101",
+      ] {
+      let (header, body) = @http.get("\{base}/api/v1/runs?\{query}")
+      assert_eq(header.code, 400)
+      match parse_run_error_payload(body.text()).error {
+        Some(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+        None => abort("missing run list query error")
+      }
+    }
+    // Step logs with offsets.
+    let (step_header, step_body) = @http.get(
+      "\{base}/api/v1/runs/run-a/steps/step1/logs?offset=0",
+    )
+    assert_eq(step_header.code, 200)
+    match parse_log_chunk_payload(step_body.text()).data {
+      Some(chunk) => {
+        assert_eq(chunk.content, "alpha\nbeta\n")
+        assert_eq(chunk.offset, 0)
+        assert_eq(chunk.next_offset, 11)
+        assert_true(chunk.eof)
+      }
+      None => abort("missing step log chunk")
+    }
+    let (partial_header, partial_body) = @http.get(
+      "\{base}/api/v1/runs/run-a/steps/step1/logs?offset=6",
+    )
+    assert_eq(partial_header.code, 200)
+    match parse_log_chunk_payload(partial_body.text()).data {
+      Some(chunk) => {
+        assert_eq(chunk.content, "beta\n")
+        assert_eq(chunk.offset, 6)
+        assert_eq(chunk.next_offset, 11)
+      }
+      None => abort("missing partial step log chunk")
+    }
+    let (missing_step_header, missing_step_body) = @http.get(
+      "\{base}/api/v1/runs/run-a/steps/unknown/logs",
+    )
+    assert_eq(missing_step_header.code, 404)
+    match parse_run_error_payload(missing_step_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::NotFound)
+      None => abort("missing step not found error")
+    }
+    let (missing_run_header, missing_run_body) = @http.get(
+      "\{base}/api/v1/runs/missing/steps/step1/logs",
+    )
+    assert_eq(missing_run_header.code, 404)
+    match parse_run_error_payload(missing_run_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::NotFound)
+      None => abort("missing run not found error")
+    }
+    let (bad_offset_header, bad_offset_body) = @http.get(
+      "\{base}/api/v1/runs/run-a/steps/step1/logs?offset=abc",
+    )
+    assert_eq(bad_offset_header.code, 400)
+    match parse_run_error_payload(bad_offset_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      None => abort("missing step log offset error")
+    }
+    // Wrong method on a known run path is 405.
+    let (method_header, method_body) = @http.request_text(
+      @http.RequestMethod::Delete,
+      "\{base}/api/v1/runs",
+      "",
+    )
+    assert_eq(method_header.code, 405)
+    match parse_run_error_payload(method_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::MethodNotAllowed)
+      None => abort("missing run method error")
+    }
   })
 }
