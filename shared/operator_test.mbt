@@ -1,4 +1,16 @@
 ///|
+test "OperatorListResult JSON roundtrip" {
+  let descriptor = @shared.OperatorDescriptor::new(
+    "text.length", "Text Length", "1.0.0",
+  )
+  let result = @shared.OperatorListResult::new([descriptor], 1, 1, 20)
+  let parsed : @shared.OperatorListResult = @json.from_json(
+    @json.parse(result.to_json().stringify()),
+  )
+  assert_eq(parsed, result)
+}
+
+///|
 test "OperatorDescriptor::new provides safe defaults" {
   let descriptor = @shared.OperatorDescriptor::new(
     "text.length", "Text Length", "1.0.0",
@@ -72,4 +84,22 @@ test "OperatorDescriptor rejects missing fields and invalid enum" {
     _ => None
   }
   assert_eq(parsed_bad, None)
+}
+
+///|
+test "OperatorSnapshot JSON roundtrip" {
+  let descriptor = @shared.OperatorDescriptor::new("echo", "Echo", "1.0.0")
+  let snapshot = @shared.OperatorSnapshot::new([descriptor])
+  let json = snapshot.to_json()
+  let parsed : @shared.OperatorSnapshot = @json.from_json(
+    @json.parse(json.stringify()),
+  )
+  assert_eq(parsed, snapshot)
+  assert_eq(parsed.schema_version, @shared.SCHEMA_VERSION)
+  let bad : @shared.OperatorSnapshot? = Some(
+    @json.from_json(@json.parse("{\"schema_version\":\"1.0\"}")),
+  ) catch {
+    _ => None
+  }
+  assert_eq(bad, None)
 }

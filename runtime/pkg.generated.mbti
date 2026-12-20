@@ -1,11 +1,39 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "walkzzz/opforge/runtime"
 
+import {
+  "moonbitlang/core/async",
+  "walkzzz/opforge/core",
+  "walkzzz/opforge/shared",
+}
+
 // Values
+pub async fn load_operator_store(String?) -> Result[FileOperatorStore, @shared.OpforgeError]
+
+pub fn operator_file_path(String) -> String
+
+pub fn resolve_data_dir() -> String
+
+pub fn resolve_data_dir_from(String?) -> String
+
+pub async fn save_operator_store(FileOperatorStore) -> Result[Unit, @shared.OpforgeError]
+
+pub async fn seed_example_operators(FileOperatorStore) -> Result[Int32, @shared.OpforgeError]
 
 // Errors
 
 // Types and methods
+pub struct FileOperatorStore {
+  data_dir : String
+  operators : Array[@shared.OperatorDescriptor]
+  lock : @async.Mutex
+}
+pub fn FileOperatorStore::data_dir(Self) -> String
+pub fn FileOperatorStore::empty(String) -> Self
+pub async fn FileOperatorStore::lock(Self) -> Unit
+pub fn FileOperatorStore::operator_count(Self) -> Int32
+pub fn FileOperatorStore::unlock(Self) -> Unit
+pub impl @core.OperatorStore for FileOperatorStore
 
 // Type aliases
 
