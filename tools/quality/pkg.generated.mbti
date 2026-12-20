@@ -1,0 +1,74 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/opforge/tools/quality"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn analyze_source(String, String) -> FileMetric
+
+pub fn apply_mutant(String, Mutant) -> String
+
+pub fn collect_mutants(String, String) -> Array[Mutant]
+
+pub async fn collect_source_files(String, Array[String]) -> Unit
+
+pub fn default_source_paths() -> Array[String]
+
+pub fn tokenize(String) -> Array[Token]
+
+// Errors
+
+// Types and methods
+type ComplexityOptions
+
+#derive(Eq, @debug.Debug)
+pub struct FileMetric {
+  file : String
+  functions : Array[FunctionMetric]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct FunctionMetric {
+  name : String
+  line : Int32
+  complexity : Int32
+}
+
+type Lexer
+
+type MatchContext
+
+#derive(Eq, @debug.Debug)
+pub struct Mutant {
+  file : String
+  line : Int32
+  start : Int32
+  end : Int32
+  old_text : String
+  new_text : String
+  operator : String
+}
+
+type MutationOptions
+
+#derive(Eq, @debug.Debug)
+pub struct Token {
+  kind : TokenKind
+  start : Int32
+  end : Int32
+  line : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub enum TokenKind {
+  Ident(String)
+  Number(String)
+  Str(String)
+  Sym(String)
+}
+
+// Type aliases
+
+// Traits
