@@ -49,3 +49,25 @@ test "LogChunk JSON roundtrip" {
   }
   assert_eq(missing, None)
 }
+
+///|
+test "RunListResult JSON roundtrip" {
+  let result = @shared.RunListResult::new(
+    [@shared.RunRecord::new("run-1", "pipeline-1", 100L)],
+    1,
+    1,
+    20,
+  )
+  let parsed : @shared.RunListResult = @json.from_json(
+    @json.parse(result.to_json().stringify()),
+  )
+  assert_eq(parsed, result)
+  assert_eq(parsed.total, 1)
+  assert_eq(parsed.items[0].id, "run-1")
+  let missing : @shared.RunListResult? = Some(
+    @json.from_json(@json.parse("{\"total\":1}")),
+  ) catch {
+    _ => None
+  }
+  assert_eq(missing, None)
+}

@@ -60,8 +60,13 @@ pub fn ApiErrorEnvelope::from_parts(
 #derive(Eq, Debug)
 pub(all) enum ErrorCode {
   ValidationError
+  InvalidJson
   NotFound
+  MethodNotAllowed
   Conflict
+  PayloadTooLarge
+  UnsupportedMediaType
+  UnprocessableEntity
   ExecutionFailed
   Timeout
   Cancelled
@@ -79,8 +84,13 @@ pub extend ErrorCode with Debug::{to_repr}
 pub fn ErrorCode::as_code(self : ErrorCode) -> String {
   match self {
     ValidationError => "VALIDATION_ERROR"
+    InvalidJson => "INVALID_JSON"
     NotFound => "NOT_FOUND"
+    MethodNotAllowed => "METHOD_NOT_ALLOWED"
     Conflict => "CONFLICT"
+    PayloadTooLarge => "PAYLOAD_TOO_LARGE"
+    UnsupportedMediaType => "UNSUPPORTED_MEDIA_TYPE"
+    UnprocessableEntity => "UNPROCESSABLE_ENTITY"
     ExecutionFailed => "EXECUTION_FAILED"
     Timeout => "TIMEOUT"
     Cancelled => "CANCELLED"
@@ -92,8 +102,13 @@ pub fn ErrorCode::as_code(self : ErrorCode) -> String {
 pub fn ErrorCode::from_code(text : String) -> ErrorCode? {
   match text {
     "VALIDATION_ERROR" => Some(ValidationError)
+    "INVALID_JSON" => Some(InvalidJson)
     "NOT_FOUND" => Some(NotFound)
+    "METHOD_NOT_ALLOWED" => Some(MethodNotAllowed)
     "CONFLICT" => Some(Conflict)
+    "PAYLOAD_TOO_LARGE" => Some(PayloadTooLarge)
+    "UNSUPPORTED_MEDIA_TYPE" => Some(UnsupportedMediaType)
+    "UNPROCESSABLE_ENTITY" => Some(UnprocessableEntity)
     "EXECUTION_FAILED" => Some(ExecutionFailed)
     "TIMEOUT" => Some(Timeout)
     "CANCELLED" => Some(Cancelled)
@@ -153,6 +168,31 @@ pub fn OpforgeError::new(code : ErrorCode, message : String) -> OpforgeError {
 ///|
 pub fn OpforgeError::validation(message : String) -> OpforgeError {
   { code: ValidationError, message, }
+}
+
+///|
+pub fn OpforgeError::invalid_json(message : String) -> OpforgeError {
+  { code: InvalidJson, message, }
+}
+
+///|
+pub fn OpforgeError::method_not_allowed(message : String) -> OpforgeError {
+  { code: MethodNotAllowed, message, }
+}
+
+///|
+pub fn OpforgeError::payload_too_large(message : String) -> OpforgeError {
+  { code: PayloadTooLarge, message, }
+}
+
+///|
+pub fn OpforgeError::unsupported_media_type(message : String) -> OpforgeError {
+  { code: UnsupportedMediaType, message, }
+}
+
+///|
+pub fn OpforgeError::unprocessable_entity(message : String) -> OpforgeError {
+  { code: UnprocessableEntity, message, }
 }
 
 ///|

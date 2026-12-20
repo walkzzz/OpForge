@@ -68,3 +68,35 @@ pub fn LogChunk::new(
 ) -> LogChunk {
   { run_id, offset, next_offset, content, eof, }
 }
+
+///|
+/// Paginated result of listing runs.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct RunListResult {
+  items : Array[RunRecord]
+  total : Int32
+  page : Int32
+  page_size : Int32
+}
+
+///|
+pub extend RunListResult with Eq::{not_equal, equal}
+
+///|
+pub extend RunListResult with Debug::{to_repr}
+
+///|
+pub extend RunListResult with ToJson::{to_json}
+
+///|
+pub extend RunListResult with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+pub fn RunListResult::new(
+  items : Array[RunRecord],
+  total : Int32,
+  page : Int32,
+  page_size : Int32,
+) -> RunListResult {
+  { items, total, page, page_size, }
+}
