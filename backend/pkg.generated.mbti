@@ -1,0 +1,52 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/opforge/backend"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub const FRONTEND_JS_PATH : String = "_build/js/debug/build/frontend/frontend.js"
+
+pub const INDEX_HTML_PATH : String = "backend/index.html"
+
+pub fn body_of(HttpResponseSpec) -> String
+
+pub fn frontend_not_built_response() -> HttpResponseSpec
+
+pub fn health_response() -> HttpResponseSpec
+
+pub fn html_response(String) -> HttpResponseSpec
+
+pub fn internal_error_response() -> HttpResponseSpec
+
+pub fn javascript_response(String) -> HttpResponseSpec
+
+pub fn json_response(Int32, String, String) -> HttpResponseSpec
+
+pub fn not_found_response(String) -> HttpResponseSpec
+
+pub fn resolve_route(String, String) -> Route
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct HttpResponseSpec {
+  status : Int32
+  reason : String
+  content_type : String
+  body : String
+}
+
+#derive(Eq, @debug.Debug)
+pub enum Route {
+  Health
+  Index
+  FrontendJs
+  NotFound(String)
+}
+
+// Type aliases
+
+// Traits
