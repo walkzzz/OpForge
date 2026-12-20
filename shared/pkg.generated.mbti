@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub const OPFORGE_VERSION : String = "0.1.2"
+pub const OPFORGE_VERSION : String = "0.1.3"
 
 pub const SCHEMA_VERSION : String = "1.0"
 
@@ -173,6 +173,20 @@ pub fn OperatorDescriptor::to_json(Self) -> @json.Json
 pub fn OperatorDescriptor::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OperatorListResult {
+  items : Array[OperatorDescriptor]
+  total : Int32
+  page : Int32
+  page_size : Int32
+}
+pub fn OperatorListResult::equal(Self, Self) -> Bool
+pub fn OperatorListResult::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn OperatorListResult::new(Array[OperatorDescriptor], Int32, Int32, Int32) -> Self
+pub fn OperatorListResult::not_equal(Self, Self) -> Bool
+pub fn OperatorListResult::to_json(Self) -> @json.Json
+pub fn OperatorListResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct OperatorRef {
   id : String
   version : String?
@@ -184,6 +198,18 @@ pub fn OperatorRef::not_equal(Self, Self) -> Bool
 pub fn OperatorRef::to_json(Self) -> @json.Json
 pub fn OperatorRef::to_repr(Self) -> @debug.Repr
 pub fn OperatorRef::with_version(String, String) -> Self
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OperatorSnapshot {
+  schema_version : String
+  operators : Array[OperatorDescriptor]
+}
+pub fn OperatorSnapshot::equal(Self, Self) -> Bool
+pub fn OperatorSnapshot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn OperatorSnapshot::new(Array[OperatorDescriptor]) -> Self
+pub fn OperatorSnapshot::not_equal(Self, Self) -> Bool
+pub fn OperatorSnapshot::to_json(Self) -> @json.Json
+pub fn OperatorSnapshot::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum OperatorStatus {
