@@ -11,7 +11,7 @@
 
 name = "walkzzz/opforge"
 
-version = "0.1.0"
+version = "0.1.2"
 
 readme = "README.mbt.md"
 
@@ -19,8 +19,14 @@ repository = ""
 
 license = "Apache-2.0"
 
-keywords = [ ]
+keywords = [ "moonbit", "data-processing", "operator", "fullstack" ]
 
-preferred_target = "wasm"
+preferred_target = "native"
 
-description = ""
+supported_targets = "+wasm+wasm-gc+js+native"
+
+description = "General heterogeneous data processing operator library and orchestration platform"
+
+import {
+  "moonbit-community/rabbita@0.18.0",
+}
