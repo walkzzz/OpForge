@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub const OPFORGE_VERSION : String = "0.1.5"
+pub const OPFORGE_VERSION : String = "0.1.6"
 
 pub const SCHEMA_VERSION : String = "1.0"
 
@@ -91,8 +91,13 @@ pub fn DataRef::to_repr(Self) -> @debug.Repr
 #derive(Eq, @debug.Debug)
 pub(all) enum ErrorCode {
   ValidationError
+  InvalidJson
   NotFound
+  MethodNotAllowed
   Conflict
+  PayloadTooLarge
+  UnsupportedMediaType
+  UnprocessableEntity
   ExecutionFailed
   Timeout
   Cancelled
@@ -278,12 +283,17 @@ pub fn OpforgeError::equal(Self, Self) -> Bool
 pub fn OpforgeError::execution_failed(String) -> Self
 pub fn OpforgeError::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn OpforgeError::internal(String) -> Self
+pub fn OpforgeError::invalid_json(String) -> Self
+pub fn OpforgeError::method_not_allowed(String) -> Self
 pub fn OpforgeError::new(ErrorCode, String) -> Self
 pub fn OpforgeError::not_equal(Self, Self) -> Bool
 pub fn OpforgeError::not_found(String) -> Self
+pub fn OpforgeError::payload_too_large(String) -> Self
 pub fn OpforgeError::timeout(String) -> Self
 pub fn OpforgeError::to_json(Self) -> @json.Json
 pub fn OpforgeError::to_repr(Self) -> @debug.Repr
+pub fn OpforgeError::unprocessable_entity(String) -> Self
+pub fn OpforgeError::unsupported_media_type(String) -> Self
 pub fn OpforgeError::validation(String) -> Self
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
@@ -405,6 +415,20 @@ pub fn ProcessCommand::new(String, Array[String]) -> Self
 pub fn ProcessCommand::not_equal(Self, Self) -> Bool
 pub fn ProcessCommand::to_json(Self) -> @json.Json
 pub fn ProcessCommand::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RunListResult {
+  items : Array[RunRecord]
+  total : Int32
+  page : Int32
+  page_size : Int32
+}
+pub fn RunListResult::equal(Self, Self) -> Bool
+pub fn RunListResult::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RunListResult::new(Array[RunRecord], Int32, Int32, Int32) -> Self
+pub fn RunListResult::not_equal(Self, Self) -> Bool
+pub fn RunListResult::to_json(Self) -> @json.Json
+pub fn RunListResult::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct RunRecord {
