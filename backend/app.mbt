@@ -54,9 +54,36 @@ async fn handle_request(
 ) -> Unit {
   let http_method = request.meth.to_string()
   let route = resolve_route(http_method, request.path)
-  let spec = response_for_request(route, request.path, conn, store)
+  let spec = if request_content_type_unsupported(request, http_method) {
+    error_response(
+      @shared.OpforgeError::unsupported_media_type(
+        "Content-Type must be application/json",
+      ),
+    )
+  } else {
+    response_for_request(route, request.path, conn, store)
+  }
   send_spec(conn, spec)
   println(request_log_message(http_method, request.path, spec.status))
+}
+
+///|
+fn request_content_type_unsupported(
+  request : @http.RequestHeader,
+  http_method : String,
+) -> Bool {
+  if http_method != "POST" && http_method != "PUT" {
+    return false
+  }
+  match request.headers.get("Content-Type") {
+    Some(value) => {
+      let normalized = value.trim().to_lower()
+      !normalized.is_empty() &&
+      !normalized.contains("application/json") &&
+      !normalized.contains("text/plain")
+    }
+    None => false
+  }
 }
 
 ///|
@@ -72,6 +99,12 @@ async fn response_for_request(
     FrontendJs =>
       response_for_route(FrontendJs, INDEX_HTML_PATH, FRONTEND_JS_PATH)
     NotFound(path) => not_found_response(path)
+    MethodNotAllowed(path) =>
+      error_response(
+        @shared.OpforgeError::method_not_allowed(
+          "method not allowed for \{path}",
+        ),
+      )
     _ => handle_api_route(route, raw_path, conn, store)
   }
 }
@@ -82,13 +115,30 @@ async fn handle_pipeline_route(
   conn : @http.ServerConnection,
   store : @runtime.FileOperatorStore,
 ) -> HttpResponseSpec {
-  let body = match read_request_body(conn) {
-    Err(error) => return error_response(error)
-    Ok(text) => text
-  }
   match route {
-    ValidatePipeline => handle_validate_pipeline(store, body)
-    PlanPipeline => handle_plan_pipeline(store, body)
+    ValidatePipeline =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_validate_pipeline(store, body)
+      }
+    PlanPipeline =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_plan_pipeline(store, body)
+      }
+    CreatePipeline =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_create_pipeline(store, body)
+      }
+    UpdatePipeline(id) =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_update_pipeline(store, id, body)
+      }
+    ListPipelines => handle_list_pipelines(store)
+    GetPipeline(id) => handle_get_pipeline(store, id)
+    DeletePipeline(id) => handle_delete_pipeline(store, id)
     _ => internal_error_response()
   }
 }
@@ -121,9 +171,19 @@ async fn handle_api_route(
       handle_deprecate_operator(store, id, version)
     DeleteOperatorVersion(id, version) =>
       handle_delete_operator(store, id, version)
-    ValidatePipeline | PlanPipeline => handle_pipeline_route(route, conn, store)
-    CreateRun | ListRuns | GetRun(_) | GetRunLogs(_) | CancelRun(_) =>
-      handle_run_route(route, raw_path, conn, store)
+    ValidatePipeline
+    | PlanPipeline
+    | CreatePipeline
+    | ListPipelines
+    | GetPipeline(_)
+    | UpdatePipeline(_)
+    | DeletePipeline(_) => handle_pipeline_route(route, conn, store)
+    CreateRun
+    | ListRuns
+    | GetRun(_)
+    | GetRunLogs(_)
+    | GetRunStepLogs(_, _)
+    | CancelRun(_) => handle_run_route(route, raw_path, conn, store)
     _ => internal_error_response()
   }
 }
@@ -287,6 +347,30 @@ fn parse_operator_filter(
 }
 
 ///|
+const DEFAULT_MAX_BODY_BYTES : Int32 = 1048576
+
+///|
+fn resolve_max_body_bytes_from(value : String?) -> Int32 {
+  match value {
+    Some(raw) => {
+      let parsed : Int32? = Some(@string.parse_int(raw.trim())) catch {
+        _ => None
+      }
+      match parsed {
+        Some(limit) if limit > 0 => limit
+        _ => DEFAULT_MAX_BODY_BYTES
+      }
+    }
+    None => DEFAULT_MAX_BODY_BYTES
+  }
+}
+
+///|
+fn max_body_bytes() -> Int32 {
+  resolve_max_body_bytes_from(@env.get_env_var("OPFORGE_MAX_BODY_BYTES"))
+}
+
+///|
 async fn read_request_body(
   conn : @http.ServerConnection,
 ) -> Result[String, @shared.OpforgeError] {
@@ -299,7 +383,19 @@ async fn read_request_body(
   }
   match failure {
     Some(message) => Err(@shared.OpforgeError::validation(message))
-    None => Ok(body)
+    None => {
+      let limit = max_body_bytes()
+      let byte_count = @utf8.encode(body).length()
+      if byte_count > limit {
+        Err(
+          @shared.OpforgeError::payload_too_large(
+            "request body exceeds limit of \{limit} bytes",
+          ),
+        )
+      } else {
+        Ok(body)
+      }
+    }
   }
 }
 
@@ -307,9 +403,15 @@ async fn read_request_body(
 fn decode_operator_descriptor_from_text(
   text : String,
 ) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError] {
-  let parsed : @shared.OperatorDescriptor? = Some(
-    @json.from_json(@json.parse(text)),
-  ) catch {
+  let parsed_json : Json? = Some(@json.parse(text)) catch { _ => None }
+  let json = match parsed_json {
+    Some(value) => value
+    None =>
+      return Err(
+        @shared.OpforgeError::invalid_json("request body must be valid JSON"),
+      )
+  }
+  let parsed : @shared.OperatorDescriptor? = Some(@json.from_json(json)) catch {
     _ => None
   }
   match parsed {
@@ -450,9 +552,15 @@ fn handle_get_operator_version(
 fn decode_pipeline_from_text(
   text : String,
 ) -> Result[@shared.PipelineDefinition, @shared.OpforgeError] {
-  let parsed : @shared.PipelineDefinition? = Some(
-    @json.from_json(@json.parse(text)),
-  ) catch {
+  let parsed_json : Json? = Some(@json.parse(text)) catch { _ => None }
+  let json = match parsed_json {
+    Some(value) => value
+    None =>
+      return Err(
+        @shared.OpforgeError::invalid_json("request body must be valid JSON"),
+      )
+  }
+  let parsed : @shared.PipelineDefinition? = Some(@json.from_json(json)) catch {
     _ => None
   }
   match parsed {
@@ -521,9 +629,11 @@ async fn handle_run_route(
         Err(error) => error_response(error)
         Ok(body) => handle_create_run(store, body)
       }
-    ListRuns => handle_list_runs(store)
+    ListRuns => handle_list_runs(store, raw_path)
     GetRun(id) => handle_get_run(store, id)
     GetRunLogs(id) => handle_get_run_logs(store, id, raw_path)
+    GetRunStepLogs(id, step_id) =>
+      handle_get_run_step_logs(store, id, step_id, raw_path)
     CancelRun(id) => handle_cancel_run(store, id)
     _ => internal_error_response()
   }
@@ -533,28 +643,35 @@ async fn handle_run_route(
 fn decode_run_request_from_text(
   text : String,
 ) -> Result[@shared.RunRequest, @shared.OpforgeError] {
-  let pipeline_parsed : @shared.PipelineDefinition? = Some(
-    @json.from_json(@json.parse(text)),
-  ) catch {
-    _ => None
-  }
-  match pipeline_parsed {
-    Some(pipeline) =>
-      Ok({ ..@shared.RunRequest::new(), pipeline: Some(pipeline), })
-    None => {
-      let request_parsed : @shared.RunRequest? = Some(
-        @json.from_json(@json.parse(text)),
+  let parsed_json : Json? = Some(@json.parse(text)) catch { _ => None }
+  match parsed_json {
+    None =>
+      Err(@shared.OpforgeError::invalid_json("request body must be valid JSON"))
+    Some(json) => {
+      let pipeline_parsed : @shared.PipelineDefinition? = Some(
+        @json.from_json(json),
       ) catch {
         _ => None
       }
-      match request_parsed {
-        Some(request) => Ok(request)
-        None =>
-          Err(
-            @shared.OpforgeError::validation(
-              "request body is not a valid pipeline definition or run request",
-            ),
-          )
+      match pipeline_parsed {
+        Some(pipeline) =>
+          Ok({ ..@shared.RunRequest::new(), pipeline: Some(pipeline), })
+        None => {
+          let request_json : Json? = Some(@json.parse(text)) catch { _ => None }
+          let request_parsed : @shared.RunRequest? = match request_json {
+            Some(value) => Some(@json.from_json(value)) catch { _ => None }
+            None => None
+          }
+          match request_parsed {
+            Some(request) => Ok(request)
+            None =>
+              Err(
+                @shared.OpforgeError::validation(
+                  "request body is not a valid pipeline definition or run request",
+                ),
+              )
+          }
+        }
       }
     }
   }
@@ -688,11 +805,120 @@ async fn handle_create_run(
 }
 
 ///|
+priv struct RunListFilter {
+  status : @shared.RunStatus?
+  pipeline_id : String?
+  page : Int32
+  page_size : Int32
+}
+
+///|
+fn parse_run_status_filter(
+  value : String,
+) -> Result[@shared.RunStatus, @shared.OpforgeError] {
+  if value.equal_ignore_ascii_case("pending") {
+    Ok(@shared.RunStatus::Pending)
+  } else if value.equal_ignore_ascii_case("running") {
+    Ok(@shared.RunStatus::Running)
+  } else if value.equal_ignore_ascii_case("succeeded") {
+    Ok(@shared.RunStatus::Succeeded)
+  } else if value.equal_ignore_ascii_case("failed") {
+    Ok(@shared.RunStatus::Failed)
+  } else if value.equal_ignore_ascii_case("cancelled") {
+    Ok(@shared.RunStatus::Cancelled)
+  } else {
+    Err(@shared.OpforgeError::validation("unknown run status filter: \{value}"))
+  }
+}
+
+///|
+fn parse_run_list_filter(
+  raw_path : String,
+) -> Result[RunListFilter, @shared.OpforgeError] {
+  let params = parse_query_map(raw_path)
+  let page = match parse_pagination_value(params, "page", 1) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let page_size = match parse_pagination_value(params, "page_size", 20) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  if page < 1 {
+    return Err(@shared.OpforgeError::validation("page must be >= 1"))
+  }
+  if page_size < 1 || page_size > 100 {
+    return Err(
+      @shared.OpforgeError::validation("page_size must be between 1 and 100"),
+    )
+  }
+  let status = match optional_query_value(params, "status") {
+    None => None
+    Some(raw) =>
+      match parse_run_status_filter(raw) {
+        Err(error) => return Err(error)
+        Ok(value) => Some(value)
+      }
+  }
+  Ok({
+    status,
+    pipeline_id: optional_query_value(params, "pipeline_id"),
+    page,
+    page_size,
+  })
+}
+
+///|
+fn matches_run_filter(
+  record : @shared.RunRecord,
+  filter : RunListFilter,
+) -> Bool {
+  match filter.status {
+    Some(status) => if record.status != status { return false }
+    None => ()
+  }
+  match filter.pipeline_id {
+    Some(pipeline_id) => if record.pipeline_id != pipeline_id { return false }
+    None => ()
+  }
+  true
+}
+
+///|
 async fn handle_list_runs(
   store : @runtime.FileOperatorStore,
+  raw_path : String,
 ) -> HttpResponseSpec {
+  let filter = match parse_run_list_filter(raw_path) {
+    Err(error) => return error_response(error)
+    Ok(filter) => filter
+  }
   match @runtime.list_run_records(store.data_dir()) {
-    Ok(records) => success_response(200, "OK", records)
+    Ok(records) => {
+      let matched : Array[@shared.RunRecord] = []
+      for record in records {
+        if matches_run_filter(record, filter) {
+          matched.push(record)
+        }
+      }
+      let total = matched.length()
+      let start = (filter.page - 1) * filter.page_size
+      let items : Array[@shared.RunRecord] = if start >= total {
+        []
+      } else {
+        let end = if start + filter.page_size > total {
+          total
+        } else {
+          start + filter.page_size
+        }
+        matched[start:end].to_owned()
+      }
+      success_response(
+        200,
+        "OK",
+        @shared.RunListResult::new(items, total, filter.page, filter.page_size),
+      )
+    }
     Err(error) => error_response(error)
   }
 }
@@ -737,5 +963,133 @@ async fn handle_cancel_run(
         Err(error) => error_response(error)
         Ok(_) => success_response(200, "OK", record)
       }
+  }
+}
+
+///|
+async fn handle_get_run_step_logs(
+  store : @runtime.FileOperatorStore,
+  run_id : String,
+  step_id : String,
+  raw_path : String,
+) -> HttpResponseSpec {
+  let offset = match parse_log_offset(raw_path) {
+    Err(error) => return error_response(error)
+    Ok(offset) => offset
+  }
+  match @runtime.read_step_logs(store.data_dir(), run_id, step_id, offset) {
+    Ok(chunk) => success_response(200, "OK", chunk)
+    Err(error) => error_response(error)
+  }
+}
+
+///|
+fn validate_pipeline_for_save(
+  store : @runtime.FileOperatorStore,
+  pipeline : @shared.PipelineDefinition,
+) -> Result[Unit, @shared.OpforgeError] {
+  match @core.build_execution_plan(store, pipeline) {
+    Ok(_) => Ok(())
+    Err(report) =>
+      Err(
+        @shared.OpforgeError::unprocessable_entity(
+          validation_report_message(report),
+        ),
+      )
+  }
+}
+
+///|
+async fn handle_create_pipeline(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let pipeline = match decode_pipeline_from_text(body) {
+    Err(error) => return error_response(error)
+    Ok(pipeline) => pipeline
+  }
+  let data_dir = store.data_dir()
+  if !@runtime.is_safe_component(pipeline.id) ||
+    @runtime.is_reserved_pipeline_id(pipeline.id) {
+    return error_response(
+      @shared.OpforgeError::validation("invalid pipeline id '\{pipeline.id}'"),
+    )
+  }
+  if @runtime.pipeline_exists(data_dir, pipeline.id) {
+    return error_response(
+      @shared.OpforgeError::conflict("pipeline '\{pipeline.id}' already exists"),
+    )
+  }
+  match validate_pipeline_for_save(store, pipeline) {
+    Err(error) => return error_response(error)
+    Ok(_) => ()
+  }
+  match @runtime.save_pipeline(data_dir, pipeline) {
+    Ok(_) => success_response(201, "Created", pipeline)
+    Err(error) => error_response(error)
+  }
+}
+
+///|
+async fn handle_update_pipeline(
+  store : @runtime.FileOperatorStore,
+  pipeline_id : String,
+  body : String,
+) -> HttpResponseSpec {
+  let pipeline = match decode_pipeline_from_text(body) {
+    Err(error) => return error_response(error)
+    Ok(pipeline) => pipeline
+  }
+  if pipeline.id != pipeline_id {
+    return error_response(
+      @shared.OpforgeError::validation(
+        "pipeline id in body must match path id '\{pipeline_id}'",
+      ),
+    )
+  }
+  let data_dir = store.data_dir()
+  match @runtime.load_pipeline_by_id(data_dir, pipeline_id) {
+    Err(error) => return error_response(error)
+    Ok(_) => ()
+  }
+  match validate_pipeline_for_save(store, pipeline) {
+    Err(error) => return error_response(error)
+    Ok(_) => ()
+  }
+  match @runtime.save_pipeline(data_dir, pipeline) {
+    Ok(_) => success_response(200, "OK", pipeline)
+    Err(error) => error_response(error)
+  }
+}
+
+///|
+async fn handle_list_pipelines(
+  store : @runtime.FileOperatorStore,
+) -> HttpResponseSpec {
+  match @runtime.list_pipelines(store.data_dir()) {
+    Ok(pipelines) => success_response(200, "OK", pipelines)
+    Err(error) => error_response(error)
+  }
+}
+
+///|
+async fn handle_get_pipeline(
+  store : @runtime.FileOperatorStore,
+  pipeline_id : String,
+) -> HttpResponseSpec {
+  match @runtime.load_pipeline_by_id(store.data_dir(), pipeline_id) {
+    Ok(pipeline) => success_response(200, "OK", pipeline)
+    Err(error) => error_response(error)
+  }
+}
+
+///|
+async fn handle_delete_pipeline(
+  store : @runtime.FileOperatorStore,
+  pipeline_id : String,
+) -> HttpResponseSpec {
+  match @runtime.delete_pipeline(store.data_dir(), pipeline_id) {
+    Ok(pipeline) => success_response(200, "OK", pipeline)
+    Err(error) => error_response(error)
   }
 }
