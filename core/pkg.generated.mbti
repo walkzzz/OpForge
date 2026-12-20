@@ -15,15 +15,35 @@ pub fn[T : OperatorStore] build_execution_plan_with_options(T, @shared.PipelineD
 
 pub fn compare_versions(String, String) -> Int32
 
+pub fn complete_step_cancelled(@shared.RunRecord, String, Int64, @shared.ErrorSummary) -> Result[@shared.RunRecord, @shared.OpforgeError]
+
+pub fn complete_step_failed(@shared.RunRecord, String, Int64, @shared.ErrorSummary) -> Result[@shared.RunRecord, @shared.OpforgeError]
+
+pub fn complete_step_succeeded(@shared.RunRecord, String, Int64, Array[@shared.DataRef]) -> Result[@shared.RunRecord, @shared.OpforgeError]
+
+pub fn create_run_record(String, String, Int64, Array[String]) -> @shared.RunRecord
+
 pub fn[T : OperatorStore] delete_operator(T, String, String) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
 
 pub fn[T : OperatorStore] deprecate_operator(T, String, String) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
+
+pub fn finish_run_cancelled(@shared.RunRecord, Int64, @shared.ErrorSummary) -> Result[@shared.RunRecord, @shared.OpforgeError]
+
+pub fn finish_run_failed(@shared.RunRecord, Int64, @shared.ErrorSummary) -> Result[@shared.RunRecord, @shared.OpforgeError]
+
+pub fn finish_run_succeeded(@shared.RunRecord, Int64) -> Result[@shared.RunRecord, @shared.OpforgeError]
 
 pub fn[T : OperatorStore] get_operator(T, String, String?) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
 
 pub fn[T : OperatorStore] list_operators(T, OperatorFilter) -> Result[@shared.OperatorListResult, @shared.OpforgeError]
 
+pub fn prepare_step_retry(@shared.RunRecord, String) -> Result[@shared.RunRecord, @shared.OpforgeError]
+
 pub fn[T : OperatorStore] register_operator(T, @shared.OperatorDescriptor) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
+
+pub fn start_run(@shared.RunRecord, Int64) -> Result[@shared.RunRecord, @shared.OpforgeError]
+
+pub fn start_step(@shared.RunRecord, String, Int64) -> Result[@shared.RunRecord, @shared.OpforgeError]
 
 pub fn[T : OperatorStore] update_operator(T, String, String, @shared.OperatorDescriptor) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
 
