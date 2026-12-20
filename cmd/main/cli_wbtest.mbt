@@ -1,0 +1,603 @@
+///|
+fn require_parsed(args : Array[String], env : String?) -> CliParsed {
+  match parse_cli(args, env) {
+    CliParsed(parsed) => parsed
+    CliHelp(text) => abort("unexpected help: \{text[:80]}")
+    CliVersion(text) => abort("unexpected version: \{text}")
+    CliFailed(message) => abort("unexpected parse failure: \{message}")
+  }
+}
+
+///|
+fn require_operation(args : Array[String]) -> CliOperation {
+  require_parsed(args, None).operation
+}
+
+///|
+fn require_build(
+  operation : CliOperation,
+  file_body : String?,
+) -> CliHttpRequest {
+  match build_http_request(operation, file_body) {
+    Ok(request) => request
+    Err(message) => abort("unexpected request build error: \{message}")
+  }
+}
+
+///|
+test "server url resolution honors flag env and default" {
+  assert_eq(
+    resolve_server_url_from(Some("http://cli:9000/"), Some("http://env:8000")),
+    "http://cli:9000",
+  )
+  assert_eq(
+    resolve_server_url_from(None, Some("http://env:8000/")),
+    "http://env:8000",
+  )
+  assert_eq(resolve_server_url_from(Some("  "), Some("")), DEFAULT_SERVER_URL)
+  assert_eq(resolve_server_url_from(None, None), "http://127.0.0.1:8080")
+  assert_eq(
+    build_url("http://127.0.0.1:8080/", "/api/v1/health"),
+    "http://127.0.0.1:8080/api/v1/health",
+  )
+  assert_eq(
+    build_url("http://127.0.0.1:8080", "api/v1/health"),
+    "http://127.0.0.1:8080/api/v1/health",
+  )
+  assert_eq(build_url("http://x", ""), "http://x")
+}
+
+///|
+test "global flags work before and after subcommands" {
+  let before = require_parsed(
+    ["--json", "--server", "http://cli:9000", "operator", "list"],
+    Some("http://env:8000"),
+  )
+  assert_true(before.json)
+  assert_eq(before.server, "http://cli:9000")
+  assert_true(before.operation is OperatorList([]))
+  let after = require_parsed(
+    ["operator", "list", "--json", "--server", "http://cli:9000"],
+    None,
+  )
+  assert_true(after.json)
+  assert_eq(after.server, "http://cli:9000")
+  let from_env = require_parsed(["operator", "list"], Some("http://env:8000"))
+  assert_true(!from_env.json)
+  assert_eq(from_env.server, "http://env:8000")
+}
+
+///|
+test "help version and parse failures" {
+  let help = match parse_cli(["--help"], None) {
+    CliHelp(text) => text
+    _ => abort("expected help")
+  }
+  assert_true(help.contains("Usage"))
+  assert_true(help.contains("operator"))
+  let sub_help = match parse_cli(["run", "start", "--help"], None) {
+    CliHelp(text) => text
+    _ => abort("expected subcommand help")
+  }
+  assert_true(sub_help.contains("pipeline-id"))
+  assert_true(parse_cli([], None) is CliFailed("missing command"))
+  match parse_cli(["nope"], None) {
+    CliFailed(message) => assert_true(message.contains("nope"))
+    _ => abort("expected unknown command failure")
+  }
+  match parse_cli(["operator", "register"], None) {
+    CliFailed(message) => assert_true(message.contains("--file"))
+    _ => abort("expected missing --file failure")
+  }
+  match
+    parse_cli(
+      ["run", "start", "--pipeline-id", "p", "--max-retries", "x"],
+      None,
+    ) {
+    CliFailed(message) => assert_true(message.contains("max-retries"))
+    _ => abort("expected invalid integer failure")
+  }
+}
+
+///|
+test "operator commands parse options and positionals" {
+  let listed = require_operation([
+    "operator", "list", "--status", "active", "--category", "text", "--modality",
+    "text", "--tag", "demo", "--keyword", "len", "--page", "2", "--page-size", "5",
+  ])
+  assert_eq(
+    listed,
+    OperatorList([
+      ("status", "active"),
+      ("category", "text"),
+      ("modality", "text"),
+      ("tag", "demo"),
+      ("keyword", "len"),
+      ("page", "2"),
+      ("page_size", "5"),
+    ]),
+  )
+  assert_eq(
+    require_operation(["operator", "get", "text.length"]),
+    OperatorGet("text.length"),
+  )
+  assert_eq(
+    require_operation(["operator", "get", "text.length", "--version", "1.0.0"]),
+    OperatorGetVersion("text.length", "1.0.0"),
+  )
+  assert_eq(
+    require_operation(["operator", "register", "--file", "op.json"]),
+    OperatorRegister("op.json"),
+  )
+  assert_eq(
+    require_operation(["operator", "activate", "text.length", "1.0.0"]),
+    OperatorActivate("text.length", "1.0.0"),
+  )
+  assert_eq(
+    require_operation(["operator", "deprecate", "text.length", "1.0.0"]),
+    OperatorDeprecate("text.length", "1.0.0"),
+  )
+}
+
+///|
+test "pipeline commands parse files and ids" {
+  assert_eq(
+    require_operation(["pipeline", "validate", "--file", "p.json"]),
+    PipelineValidate("p.json"),
+  )
+  assert_eq(
+    require_operation(["pipeline", "save", "--file", "p.json"]),
+    PipelineSave("p.json"),
+  )
+  assert_eq(require_operation(["pipeline", "list"]), PipelineList)
+  assert_eq(require_operation(["pipeline", "get", "p1"]), PipelineGet("p1"))
+  assert_eq(
+    require_operation(["pipeline", "delete", "p1"]),
+    PipelineDelete("p1"),
+  )
+}
+
+///|
+test "run commands parse start options logs and list filters" {
+  let started = require_operation([
+    "run", "start", "--file", "pipeline.json", "--run-id", "run-1", "--timeout-ms",
+    "150", "--run-timeout-ms", "900", "--max-retries", "2",
+  ])
+  assert_eq(
+    started,
+    RunStart({
+      file: Some("pipeline.json"),
+      pipeline_id: None,
+      run_id: Some("run-1"),
+      timeout_ms: Some(150),
+      run_timeout_ms: Some(900),
+      max_retries: Some(2),
+    }),
+  )
+  assert_eq(
+    require_operation(["run", "start", "--pipeline-id", "p1"]),
+    RunStart({
+      file: None,
+      pipeline_id: Some("p1"),
+      run_id: None,
+      timeout_ms: None,
+      run_timeout_ms: None,
+      max_retries: None,
+    }),
+  )
+  assert_eq(
+    require_operation([
+      "run", "list", "--status", "failed", "--pipeline-id", "p1", "--page", "3",
+      "--page-size", "10",
+    ]),
+    RunList({
+      status: Some("failed"),
+      pipeline_id: Some("p1"),
+      page: Some(3),
+      page_size: Some(10),
+    }),
+  )
+  assert_eq(require_operation(["run", "get", "run-1"]), RunGet("run-1"))
+  assert_eq(
+    require_operation([
+      "run", "logs", "run-1", "--offset", "5", "--step", "step1",
+    ]),
+    RunLogs({ id: "run-1", offset: Some(5), step: Some("step1"), }),
+  )
+  assert_eq(require_operation(["run", "cancel", "run-1"]), RunCancel("run-1"))
+  match parse_cli(["run", "start"], None) {
+    CliFailed(message) =>
+      assert_true(message.contains("--file or --pipeline-id"))
+    _ => abort("expected run start missing source failure")
+  }
+  match
+    parse_cli(["run", "start", "--file", "a.json", "--pipeline-id", "p1"], None) {
+    CliFailed(message) => assert_true(message.contains("not both"))
+    _ => abort("expected run start both sources failure")
+  }
+}
+
+///|
+test "request builder maps operations to methods paths and bodies" {
+  let pipeline_json = @shared.PipelineDefinition::new("p1", "P")
+    .to_json()
+    .stringify()
+  let register = require_build(
+    OperatorRegister("op.json"),
+    Some("{\"id\":\"x\"}"),
+  )
+  assert_eq(register.http_method, "POST")
+  assert_eq(register.path, "/api/v1/operators")
+  assert_eq(register.body, "{\"id\":\"x\"}")
+  let validate = require_build(PipelineValidate("p.json"), Some(pipeline_json))
+  assert_eq(validate.http_method, "POST")
+  assert_eq(validate.path, "/api/v1/pipelines/validate")
+  assert_eq(validate.body, pipeline_json)
+  let save = require_build(PipelineSave("p.json"), Some(pipeline_json))
+  assert_eq(save.path, "/api/v1/pipelines")
+  let put = build_pipeline_put_request("p1", pipeline_json)
+  assert_eq(put.http_method, "PUT")
+  assert_eq(put.path, "/api/v1/pipelines/p1")
+  assert_eq(put.body, pipeline_json)
+  let list = require_build(
+    OperatorList([("status", "active"), ("page", "2")]),
+    None,
+  )
+  assert_eq(list.http_method, "GET")
+  assert_eq(list.path, "/api/v1/operators?status=active&page=2")
+  let pipeline_list = require_build(PipelineList, None)
+  assert_eq(pipeline_list.path, "/api/v1/pipelines")
+  let get = require_build(PipelineGet("p1"), None)
+  assert_eq(get.path, "/api/v1/pipelines/p1")
+  let op_version = require_build(
+    OperatorGetVersion("text.length", "1.0.0"),
+    None,
+  )
+  assert_eq(op_version.path, "/api/v1/operators/text.length/versions/1.0.0")
+  let delete = require_build(PipelineDelete("p1"), None)
+  assert_eq(delete.http_method, "DELETE")
+  assert_eq(delete.path, "/api/v1/pipelines/p1")
+  let runs = require_build(
+    RunList({
+      status: Some("failed"),
+      pipeline_id: Some("p1"),
+      page: Some(2),
+      page_size: Some(5),
+    }),
+    None,
+  )
+  assert_eq(
+    runs.path,
+    "/api/v1/runs?status=failed&pipeline_id=p1&page=2&page_size=5",
+  )
+  let logs = require_build(
+    RunLogs({ id: "run-1", offset: Some(4), step: Some("step1"), }),
+    None,
+  )
+  assert_eq(logs.path, "/api/v1/runs/run-1/steps/step1/logs?offset=4")
+  let run_logs = require_build(
+    RunLogs({ id: "run-1", offset: None, step: None, }),
+    None,
+  )
+  assert_eq(run_logs.path, "/api/v1/runs/run-1/logs")
+  let cancel = require_build(RunCancel("run-1"), None)
+  assert_eq(cancel.http_method, "POST")
+  assert_eq(cancel.path, "/api/v1/runs/run-1/cancel")
+  let activate = require_build(OperatorActivate("text.length", "1.0.0"), None)
+  assert_eq(
+    activate.path,
+    "/api/v1/operators/text.length/versions/1.0.0/activate",
+  )
+  let deprecate = require_build(OperatorDeprecate("text.length", "1.0.0"), None)
+  assert_eq(
+    deprecate.path,
+    "/api/v1/operators/text.length/versions/1.0.0/deprecate",
+  )
+}
+
+///|
+test "request builder handles run start bodies and errors" {
+  let pipeline_json = @shared.PipelineDefinition::new("p1", "P")
+    .to_json()
+    .stringify()
+  let start = require_build(
+    RunStart({
+      file: None,
+      pipeline_id: Some("p1"),
+      run_id: Some("run-1"),
+      timeout_ms: Some(150),
+      run_timeout_ms: Some(900),
+      max_retries: Some(1),
+    }),
+    None,
+  )
+  assert_eq(start.http_method, "POST")
+  assert_eq(start.path, "/api/v1/runs")
+  let decoded : @shared.RunRequest = @json.from_json(@json.parse(start.body))
+  assert_eq(decoded.pipeline_id, Some("p1"))
+  assert_eq(decoded.run_id, Some("run-1"))
+  assert_eq(decoded.timeout_ms, Some(150))
+  assert_eq(decoded.run_timeout_ms, Some(900))
+  assert_eq(decoded.max_retries, Some(1))
+  assert_eq(decoded.pipeline, None)
+  let from_file = require_build(
+    RunStart({
+      file: Some("p.json"),
+      pipeline_id: None,
+      run_id: None,
+      timeout_ms: None,
+      run_timeout_ms: None,
+      max_retries: None,
+    }),
+    Some(pipeline_json),
+  )
+  let decoded_file : @shared.RunRequest = @json.from_json(
+    @json.parse(from_file.body),
+  )
+  match decoded_file.pipeline {
+    Some(pipeline) => assert_eq(pipeline.id, "p1")
+    None => abort("missing inline pipeline in run request")
+  }
+  match
+    build_http_request(
+      RunStart({
+        file: Some("p.json"),
+        pipeline_id: None,
+        run_id: None,
+        timeout_ms: None,
+        run_timeout_ms: None,
+        max_retries: None,
+      }),
+      Some("not json"),
+    ) {
+    Err(message) => assert_true(message.contains("valid pipeline"))
+    Ok(_) => abort("expected invalid run start file error")
+  }
+  match build_http_request(PrintVersion, None) {
+    Err(message) => assert_true(message.contains("version"))
+    Ok(_) => abort("expected version build error")
+  }
+  assert_eq(extract_pipeline_id(pipeline_json), Ok("p1"))
+  match extract_pipeline_id("bad") {
+    Err(message) => assert_true(message.contains("valid pipeline"))
+    Ok(_) => abort("expected invalid pipeline id error")
+  }
+}
+
+///|
+test "status codes map to cli exit codes" {
+  assert_eq(exit_code_for_status(200), 0)
+  assert_eq(exit_code_for_status(201), 0)
+  assert_eq(exit_code_for_status(204), 0)
+  assert_eq(exit_code_for_status(400), 1)
+  assert_eq(exit_code_for_status(404), 1)
+  assert_eq(exit_code_for_status(409), 1)
+  assert_eq(exit_code_for_status(500), 3)
+  assert_eq(exit_code_for_status(503), 3)
+  assert_eq(exit_code_for_status(302), 1)
+}
+
+///|
+test "version and error outputs format for both modes" {
+  let human = format_version_output(false)
+  assert_eq(human.stdout, version_text())
+  assert_eq(human.exit_code, 0)
+  let json = format_version_output(true)
+  let parsed : Json = @json.parse(json.stdout)
+  match parsed {
+    { "version": String(version), .. } =>
+      assert_eq(version, @shared.OPFORGE_VERSION)
+    _ => abort("missing version json")
+  }
+  let local_out = format_error_output(
+    "LOCAL_FILE_ERROR", "missing file", false, 1,
+  )
+  assert_eq(local_out.stdout, "")
+  assert_eq(local_out.stderr, "opforge: missing file")
+  assert_eq(local_out.exit_code, 1)
+  let connection = format_connection_error(
+    "failed to connect to server http://x", true,
+  )
+  assert_eq(connection.exit_code, 3)
+  match @json.parse(connection.stdout) {
+    {
+      "ok": False,
+      "error": { "code": String(code), "message": String(msg), .. },
+      ..
+    } => {
+      assert_eq(code, "CONNECTION_ERROR")
+      assert_true(msg.contains("http://x"))
+    }
+    _ => abort("missing connection error json")
+  }
+}
+
+///|
+test "human formatters decode shared models" {
+  let descriptor = @shared.OperatorDescriptor::new(
+    "text.length", "Text Length", "1.0.0",
+  )
+  let op_envelope : @shared.ApiResponse[@shared.OperatorDescriptor] = @shared.ApiResponse::success(
+    descriptor,
+  )
+  let op_body = @json.ToJson::to_json(op_envelope).stringify()
+  let op_text = format_success_human(OperatorGet("text.length"), op_body)
+  assert_true(op_text.contains("text.length@1.0.0"))
+  assert_true(op_text.contains("draft"))
+  let list_envelope : @shared.ApiResponse[@shared.OperatorListResult] = @shared.ApiResponse::success(
+    @shared.OperatorListResult::new([descriptor], 1, 1, 20),
+  )
+  let list_text = format_success_human(
+    OperatorList([]),
+    @json.ToJson::to_json(list_envelope).stringify(),
+  )
+  assert_true(list_text.contains("total: 1 (page 1, page_size 20)"))
+  assert_true(list_text.contains("Text Length"))
+  let pipeline = @shared.PipelineDefinition::new("p1", "Pipeline One")
+  let pipeline_envelope : @shared.ApiResponse[@shared.PipelineDefinition] = @shared.ApiResponse::success(
+    pipeline,
+  )
+  let pipeline_text = format_success_human(
+    PipelineSave("p.json"),
+    @json.ToJson::to_json(pipeline_envelope).stringify(),
+  )
+  assert_true(pipeline_text.contains("saved pipeline p1: Pipeline One"))
+  let pipeline_list_envelope : @shared.ApiResponse[
+    Array[@shared.PipelineDefinition],
+  ] = @shared.ApiResponse::success([pipeline])
+  let pipeline_list_text = format_success_human(
+    PipelineList,
+    @json.ToJson::to_json(pipeline_list_envelope).stringify(),
+  )
+  assert_true(pipeline_list_text.contains("p1: Pipeline One"))
+  let empty_list_envelope : @shared.ApiResponse[
+    Array[@shared.PipelineDefinition],
+  ] = @shared.ApiResponse::success([])
+  assert_eq(
+    format_success_human(
+      PipelineList,
+      @json.ToJson::to_json(empty_list_envelope).stringify(),
+    ),
+    "no pipelines",
+  )
+  let issue = @shared.ValidationIssue::new(
+    "OPERATOR_NOT_FOUND",
+    Some("step1"),
+    None,
+    "missing operator",
+    @shared.ValidationSeverity::Error,
+  )
+  let invalid_report = @shared.ValidationReport::new([issue], [])
+  let report_envelope : @shared.ApiResponse[@shared.ValidationReport] = @shared.ApiResponse::success(
+    invalid_report,
+  )
+  let report_body = @json.ToJson::to_json(report_envelope).stringify()
+  let report_text = format_success_human(
+    PipelineValidate("p.json"),
+    report_body,
+  )
+  assert_true(report_text.contains("pipeline invalid"))
+  assert_true(report_text.contains("error: OPERATOR_NOT_FOUND [step1]"))
+  assert_true(pipeline_report_is_invalid(report_body))
+  let valid_envelope : @shared.ApiResponse[@shared.ValidationReport] = @shared.ApiResponse::success(
+    @shared.ValidationReport::new([], []),
+  )
+  let valid_body = @json.ToJson::to_json(valid_envelope).stringify()
+  assert_true(!pipeline_report_is_invalid(valid_body))
+  assert_eq(
+    format_success_human(PipelineValidate("p.json"), valid_body),
+    "pipeline valid",
+  )
+  let step = {
+    ..@shared.StepRun::new("step1"),
+    status: @shared.RunStatus::Succeeded,
+    attempts: 2,
+  }
+  let record = {
+    ..@shared.RunRecord::new("run-1", "pipeline-a", 100L),
+    status: @shared.RunStatus::Succeeded,
+    steps: [step],
+  }
+  let run_envelope : @shared.ApiResponse[@shared.RunRecord] = @shared.ApiResponse::success(
+    record,
+  )
+  let run_text = format_success_human(
+    RunGet("run-1"),
+    @json.ToJson::to_json(run_envelope).stringify(),
+  )
+  assert_true(
+    run_text.contains("run run-1 status=succeeded pipeline=pipeline-a"),
+  )
+  assert_true(run_text.contains("step step1 status=succeeded attempts=2"))
+  let run_list_envelope : @shared.ApiResponse[@shared.RunListResult] = @shared.ApiResponse::success(
+    @shared.RunListResult::new([record], 1, 1, 20),
+  )
+  let run_list_text = format_success_human(
+    RunList({ status: None, pipeline_id: None, page: None, page_size: None, }),
+    @json.ToJson::to_json(run_list_envelope).stringify(),
+  )
+  assert_true(run_list_text.contains("total: 1 (page 1, page_size 20)"))
+  let chunk = @shared.LogChunk::new("run-1", 0, 5, "hello", true)
+  let chunk_envelope : @shared.ApiResponse[@shared.LogChunk] = @shared.ApiResponse::success(
+    chunk,
+  )
+  assert_eq(
+    format_success_human(
+      RunLogs({ id: "run-1", offset: None, step: None, }),
+      @json.ToJson::to_json(chunk_envelope).stringify(),
+    ),
+    "hello",
+  )
+  assert_eq(format_success_human(OperatorGet("x"), "not json"), "not json")
+}
+
+///|
+test "http response formatting covers success and error paths" {
+  let ok = format_http_response(OperatorGet("x"), 200, "{\"ok\":true}", true)
+  assert_eq(ok.stdout, "{\"ok\":true}")
+  assert_eq(ok.exit_code, 0)
+  let invalid_report = @shared.ValidationReport::new(
+    [
+      @shared.ValidationIssue::new(
+        "E",
+        None,
+        None,
+        "bad",
+        @shared.ValidationSeverity::Error,
+      ),
+    ],
+    [],
+  )
+  let envelope : @shared.ApiResponse[@shared.ValidationReport] = @shared.ApiResponse::success(
+    invalid_report,
+  )
+  let report_body = @json.ToJson::to_json(envelope).stringify()
+  let invalid = format_http_response(
+    PipelineValidate("p.json"),
+    200,
+    report_body,
+    false,
+  )
+  assert_eq(invalid.exit_code, 1)
+  assert_true(invalid.stdout.contains("pipeline invalid"))
+  let failure : @shared.ApiResponse[String] = @shared.ApiResponse::failure(
+    @shared.OpforgeError::validation("bad input"),
+  )
+  let failure_body = @json.ToJson::to_json(failure).stringify()
+  let human_error = format_http_response(
+    OperatorGet("x"),
+    400,
+    failure_body,
+    false,
+  )
+  assert_eq(human_error.stdout, "")
+  assert_eq(human_error.exit_code, 1)
+  assert_true(human_error.stderr.contains("HTTP 400"))
+  assert_true(human_error.stderr.contains("VALIDATION_ERROR: bad input"))
+  let server_error = format_http_response(
+    OperatorGet("x"),
+    500,
+    failure_body,
+    true,
+  )
+  assert_eq(server_error.stdout, failure_body)
+  assert_eq(server_error.exit_code, 3)
+  let envelope_error = @shared.ApiErrorEnvelope::from_parts(
+    "NOT_FOUND", "route not found: /api/v1/unknown",
+  )
+  let envelope_body = envelope_error.to_json().stringify()
+  assert_eq(
+    api_error_message(envelope_body),
+    "NOT_FOUND: route not found: /api/v1/unknown",
+  )
+  assert_eq(api_error_message("plain"), "plain")
+  assert_eq(api_error_message(failure_body), "VALIDATION_ERROR: bad input")
+}
+
+///|
+test "json flag detection works on raw arguments" {
+  assert_true(args_include_json(["--json", "operator", "list"]))
+  assert_true(args_include_json(["operator", "list", "--json"]))
+  assert_true(!args_include_json(["operator", "list"]))
+  assert_true(!args_include_json([]))
+}
