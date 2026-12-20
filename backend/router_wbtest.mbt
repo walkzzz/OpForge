@@ -17,7 +17,8 @@ test "unknown routes return structured 404 payload" {
     resolve_route("GET", "/api/v1/unknown") is NotFound("/api/v1/unknown"),
   )
   assert_true(
-    resolve_route("POST", "/api/v1/health") is NotFound("/api/v1/health"),
+    resolve_route("POST", "/api/v1/health")
+    is MethodNotAllowed("/api/v1/health"),
   )
   let response = not_found_response("/api/v1/unknown")
   assert_eq(response.status, 404)
@@ -109,13 +110,13 @@ test "operator routes resolve methods and segments" {
   )
   assert_true(
     resolve_route("PUT", "/api/v1/operators/text.length")
-    is NotFound("/api/v1/operators/text.length"),
+    is MethodNotAllowed("/api/v1/operators/text.length"),
   )
   assert_true(
     resolve_route(
       "GET", "/api/v1/operators/text.length/versions/1.0.0/activate",
     )
-    is NotFound("/api/v1/operators/text.length/versions/1.0.0/activate"),
+    is MethodNotAllowed("/api/v1/operators/text.length/versions/1.0.0/activate"),
   )
 }
 
@@ -169,11 +170,11 @@ test "pipeline routes resolve only POST" {
   )
   assert_true(
     resolve_route("GET", "/api/v1/pipelines/validate")
-    is NotFound("/api/v1/pipelines/validate"),
+    is MethodNotAllowed("/api/v1/pipelines/validate"),
   )
   assert_true(
     resolve_route("POST", "/api/v1/pipelines/unknown")
-    is NotFound("/api/v1/pipelines/unknown"),
+    is MethodNotAllowed("/api/v1/pipelines/unknown"),
   )
 }
 
@@ -190,10 +191,71 @@ test "run routes resolve methods and paths" {
     resolve_route("POST", "/api/v1/runs/run-1/cancel") is CancelRun("run-1"),
   )
   assert_true(
-    resolve_route("DELETE", "/api/v1/runs") is NotFound("/api/v1/runs"),
+    resolve_route("DELETE", "/api/v1/runs") is MethodNotAllowed("/api/v1/runs"),
   )
   assert_true(
     resolve_route("GET", "/api/v1/runs/run-1/cancel")
-    is NotFound("/api/v1/runs/run-1/cancel"),
+    is MethodNotAllowed("/api/v1/runs/run-1/cancel"),
   )
+}
+
+///|
+test "pipeline CRUD and step log routes resolve" {
+  assert_true(resolve_route("GET", "/api/v1/pipelines") is ListPipelines)
+  assert_true(resolve_route("POST", "/api/v1/pipelines") is CreatePipeline)
+  assert_true(resolve_route("GET", "/api/v1/pipelines/p1") is GetPipeline("p1"))
+  assert_true(
+    resolve_route("PUT", "/api/v1/pipelines/p1") is UpdatePipeline("p1"),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/pipelines/p1") is DeletePipeline("p1"),
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/runs/r1/steps/s1/logs")
+    is GetRunStepLogs("r1", "s1"),
+  )
+  // Reserved pipeline segments only allow their POST routes.
+  assert_true(
+    resolve_route("GET", "/api/v1/pipelines/plan")
+    is MethodNotAllowed("/api/v1/pipelines/plan"),
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/runs/r1/steps/s1/logs")
+    is MethodNotAllowed("/api/v1/runs/r1/steps/s1/logs"),
+  )
+  // Unknown paths still return NotFound.
+  assert_true(
+    resolve_route("GET", "/api/v1/unknown") is NotFound("/api/v1/unknown"),
+  )
+}
+
+///|
+test "new error codes map to http statuses" {
+  let cases = [
+    (@shared.OpforgeError::invalid_json("j"), 400, "INVALID_JSON"),
+    (@shared.OpforgeError::method_not_allowed("m"), 405, "METHOD_NOT_ALLOWED"),
+    (@shared.OpforgeError::payload_too_large("p"), 413, "PAYLOAD_TOO_LARGE"),
+    (
+      @shared.OpforgeError::unsupported_media_type("u"),
+      415,
+      "UNSUPPORTED_MEDIA_TYPE",
+    ),
+    (
+      @shared.OpforgeError::unprocessable_entity("e"),
+      422,
+      "UNPROCESSABLE_ENTITY",
+    ),
+  ]
+  for case in cases {
+    let (error, expected_status, expected_code) = case
+    let response = error_response(error)
+    assert_eq(response.status, expected_status)
+    let parsed : @shared.ApiResponse[String] = @json.from_json(
+      @json.parse(response.body),
+    )
+    match parsed.error {
+      Some(actual) => assert_eq(actual.code.as_code(), expected_code)
+      None => abort("missing new error payload")
+    }
+  }
 }

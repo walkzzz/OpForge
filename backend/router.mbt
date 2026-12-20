@@ -44,12 +44,19 @@ pub enum Route {
   DeleteOperatorVersion(String, String)
   ValidatePipeline
   PlanPipeline
+  CreatePipeline
+  ListPipelines
+  GetPipeline(String)
+  UpdatePipeline(String)
+  DeletePipeline(String)
   CreateRun
   ListRuns
   GetRun(String)
   GetRunLogs(String)
+  GetRunStepLogs(String, String)
   CancelRun(String)
   NotFound(String)
+  MethodNotAllowed(String)
 }
 
 ///|
@@ -123,6 +130,12 @@ fn resolve_pipeline_route(
   segments : Array[String],
 ) -> Route? {
   match segments {
+    ["api", "v1", "pipelines"] =>
+      match http_method {
+        "GET" => Some(ListPipelines)
+        "POST" => Some(CreatePipeline)
+        _ => None
+      }
     ["api", "v1", "pipelines", "validate"] =>
       if http_method == "POST" {
         Some(ValidatePipeline)
@@ -134,6 +147,17 @@ fn resolve_pipeline_route(
         Some(PlanPipeline)
       } else {
         None
+      }
+    ["api", "v1", "pipelines", id] =>
+      if id == "validate" || id == "plan" {
+        None
+      } else {
+        match http_method {
+          "GET" => Some(GetPipeline(id))
+          "PUT" => Some(UpdatePipeline(id))
+          "DELETE" => Some(DeletePipeline(id))
+          _ => None
+        }
       }
     _ => None
   }
@@ -160,6 +184,12 @@ fn resolve_run_route(http_method : String, segments : Array[String]) -> Route? {
       } else {
         None
       }
+    ["api", "v1", "runs", id, "steps", step_id, "logs"] =>
+      if http_method == "GET" {
+        Some(GetRunStepLogs(id, step_id))
+      } else {
+        None
+      }
     ["api", "v1", "runs", id, "cancel"] =>
       if http_method == "POST" {
         Some(CancelRun(id))
@@ -167,6 +197,29 @@ fn resolve_run_route(http_method : String, segments : Array[String]) -> Route? {
         None
       }
     _ => None
+  }
+}
+
+///|
+fn is_known_path(path : String, segments : Array[String]) -> Bool {
+  match path {
+    "/api/v1/health" | "/" | "/frontend.js" => true
+    _ =>
+      match segments {
+        ["api", "v1", "operators"]
+        | ["api", "v1", "operators", _]
+        | ["api", "v1", "operators", _, "versions", _]
+        | ["api", "v1", "operators", _, "versions", _, "activate"]
+        | ["api", "v1", "operators", _, "versions", _, "deprecate"]
+        | ["api", "v1", "pipelines"]
+        | ["api", "v1", "pipelines", _]
+        | ["api", "v1", "runs"]
+        | ["api", "v1", "runs", _]
+        | ["api", "v1", "runs", _, "logs"]
+        | ["api", "v1", "runs", _, "steps", _, "logs"]
+        | ["api", "v1", "runs", _, "cancel"] => true
+        _ => false
+      }
   }
 }
 
@@ -193,8 +246,13 @@ pub fn resolve_route(http_method : String, raw_path : String) -> Route {
     None => ()
   }
   match resolve_run_route(http_method, segments) {
-    Some(route) => route
-    None => NotFound(path)
+    Some(route) => return route
+    None => ()
+  }
+  if is_known_path(path, segments) {
+    MethodNotAllowed(path)
+  } else {
+    NotFound(path)
   }
 }
 
@@ -258,11 +316,16 @@ pub fn body_of(spec : HttpResponseSpec) -> String {
 fn status_reason_for_error(code : @shared.ErrorCode) -> (Int32, String) {
   match code {
     @shared.ErrorCode::ValidationError => (400, "Bad Request")
+    @shared.ErrorCode::InvalidJson => (400, "Bad Request")
     @shared.ErrorCode::NotFound => (404, "Not Found")
+    @shared.ErrorCode::MethodNotAllowed => (405, "Method Not Allowed")
     @shared.ErrorCode::Conflict => (409, "Conflict")
+    @shared.ErrorCode::PayloadTooLarge => (413, "Payload Too Large")
+    @shared.ErrorCode::UnsupportedMediaType => (415, "Unsupported Media Type")
+    @shared.ErrorCode::UnprocessableEntity => (422, "Unprocessable Entity")
+    @shared.ErrorCode::ExecutionFailed => (500, "Internal Server Error")
     @shared.ErrorCode::Timeout => (408, "Request Timeout")
     @shared.ErrorCode::Cancelled => (409, "Conflict")
-    @shared.ErrorCode::ExecutionFailed => (500, "Internal Server Error")
     @shared.ErrorCode::InternalError => (500, "Internal Server Error")
   }
 }
