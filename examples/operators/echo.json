@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "id": "echo",
+  "name": "Echo",
+  "version": "1.0.0",
+  "category": "text",
+  "modalities": ["text"],
+  "description": "Echo input text through an external process",
+  "tags": ["text", "process"],
+  "runtime_kind": "Process",
+  "params": [
+    {
+      "name": "message",
+      "param_type": "String",
+      "required": true,
+      "description": "Text to echo"
+    }
+  ],
+  "capabilities": {"cpu": true, "gpu": false},
+  "status": "Active",
+  "created_at": "1700000000000",
+  "updated_at": "1700000001000"
+}

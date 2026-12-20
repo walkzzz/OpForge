@@ -177,4 +177,9 @@ specs/
 - 目标版本：`0.1.2`
 - 主题：共享领域模型与协议
 - 状态：`Released`（协议文档 `docs/protocol.md`，质量报告 `docs/quality/sprint-0.1.2.md`）
-- 下一迭代：`0.1.3` 算子注册表（规格包待创建）
+已完成的第三个规格包：[specs/003-sprint-0.1.3-operator-registry/spec.md](../specs/003-sprint-0.1.3-operator-registry/spec.md)
+
+- 目标版本：`0.1.3`
+- 主题：算子注册表与持久化
+- 状态：`Released`（接口文档 `docs/api-operators.md`，质量报告 `docs/quality/sprint-0.1.3.md`）
+- 下一迭代：`0.1.4` 流水线校验与执行计划（规格包待创建）

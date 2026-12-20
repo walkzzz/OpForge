@@ -1,4 +1,10 @@
-// Runtime adapters package (native only).
-// Persistence and process execution adapters will be added from Sprint 3/5 onwards.
+import {
+  "walkzzz/opforge/shared",
+  "walkzzz/opforge/core",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/json",
+  "moonbitlang/core/env",
+}
 
 supported_targets = "native"
