@@ -2,8 +2,13 @@
 test "ErrorCode canonical strings and JSON roundtrip" {
   let codes : Array[(@shared.ErrorCode, String)] = [
     (@shared.ErrorCode::ValidationError, "VALIDATION_ERROR"),
+    (@shared.ErrorCode::InvalidJson, "INVALID_JSON"),
     (@shared.ErrorCode::NotFound, "NOT_FOUND"),
+    (@shared.ErrorCode::MethodNotAllowed, "METHOD_NOT_ALLOWED"),
     (@shared.ErrorCode::Conflict, "CONFLICT"),
+    (@shared.ErrorCode::PayloadTooLarge, "PAYLOAD_TOO_LARGE"),
+    (@shared.ErrorCode::UnsupportedMediaType, "UNSUPPORTED_MEDIA_TYPE"),
+    (@shared.ErrorCode::UnprocessableEntity, "UNPROCESSABLE_ENTITY"),
     (@shared.ErrorCode::ExecutionFailed, "EXECUTION_FAILED"),
     (@shared.ErrorCode::Timeout, "TIMEOUT"),
     (@shared.ErrorCode::Cancelled, "CANCELLED"),
