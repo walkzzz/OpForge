@@ -1,0 +1,29 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/opforge/cmd/main"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub enum CliCommand {
+  Version
+  Help
+  Unknown(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct CliOutput {
+  stdout : String
+  stderr : String
+  exit_code : Int32
+}
+
+// Type aliases
+
+// Traits

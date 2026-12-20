@@ -1,0 +1,403 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/opforge/shared"
+
+import {
+  "moonbitlang/core/debug",
+  "moonbitlang/core/json",
+}
+
+// Values
+pub const OPFORGE_VERSION : String = "0.1.2"
+
+pub const SCHEMA_VERSION : String = "1.0"
+
+pub fn validate_param_value(ParamSpec, ParamValue) -> ParamValidationError?
+
+pub fn validate_params(Array[ParamSpec], Map[String, ParamValue]) -> Array[ParamValidationError]
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ApiError {
+  code : String
+  message : String
+}
+pub fn ApiError::equal(Self, Self) -> Bool
+pub fn ApiError::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ApiError::new(String, String) -> Self
+pub fn ApiError::not_equal(Self, Self) -> Bool
+pub fn ApiError::to_json(Self) -> @json.Json
+pub fn ApiError::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ApiErrorEnvelope {
+  error : ApiError
+}
+pub fn ApiErrorEnvelope::equal(Self, Self) -> Bool
+pub fn ApiErrorEnvelope::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ApiErrorEnvelope::from_parts(String, String) -> Self
+pub fn ApiErrorEnvelope::new(ApiError) -> Self
+pub fn ApiErrorEnvelope::not_equal(Self, Self) -> Bool
+pub fn ApiErrorEnvelope::to_json(Self) -> @json.Json
+pub fn ApiErrorEnvelope::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ApiResponse[T] {
+  ok : Bool
+  data : T?
+  error : OpforgeError?
+}
+pub fn[T] ApiResponse::failure(OpforgeError) -> Self[T]
+pub fn[T] ApiResponse::success(T) -> Self[T]
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct Capabilities {
+  cpu : Bool
+  gpu : Bool
+}
+pub fn Capabilities::equal(Self, Self) -> Bool
+pub fn Capabilities::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn Capabilities::new(Bool, Bool) -> Self
+pub fn Capabilities::not_equal(Self, Self) -> Bool
+pub fn Capabilities::to_json(Self) -> @json.Json
+pub fn Capabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct DataRef {
+  name : String
+  media_type : String?
+}
+pub fn DataRef::equal(Self, Self) -> Bool
+pub fn DataRef::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn DataRef::new(String) -> Self
+pub fn DataRef::not_equal(Self, Self) -> Bool
+pub fn DataRef::to_json(Self) -> @json.Json
+pub fn DataRef::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ErrorCode {
+  ValidationError
+  NotFound
+  Conflict
+  ExecutionFailed
+  Timeout
+  Cancelled
+  InternalError
+}
+pub fn ErrorCode::as_code(Self) -> String
+pub fn ErrorCode::equal(Self, Self) -> Bool
+pub fn ErrorCode::from_code(String) -> Self?
+pub fn ErrorCode::not_equal(Self, Self) -> Bool
+pub fn ErrorCode::to_json(Self) -> @json.Json
+pub fn ErrorCode::to_repr(Self) -> @debug.Repr
+pub impl @json.FromJson for ErrorCode
+pub impl @json.ToJson for ErrorCode
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ErrorSummary {
+  code : String
+  message : String
+  step_id : String?
+}
+pub fn ErrorSummary::equal(Self, Self) -> Bool
+pub fn ErrorSummary::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ErrorSummary::new(String, String) -> Self
+pub fn ErrorSummary::not_equal(Self, Self) -> Bool
+pub fn ErrorSummary::to_json(Self) -> @json.Json
+pub fn ErrorSummary::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct HealthResponse {
+  status : String
+  service : String
+  version : String
+}
+pub fn HealthResponse::equal(Self, Self) -> Bool
+pub fn HealthResponse::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn HealthResponse::not_equal(Self, Self) -> Bool
+pub fn HealthResponse::ok() -> Self
+pub fn HealthResponse::to_json(Self) -> @json.Json
+pub fn HealthResponse::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct LogEvent {
+  run_id : String
+  step_id : String?
+  timestamp : Int64
+  level : LogLevel
+  message : String
+}
+pub fn LogEvent::equal(Self, Self) -> Bool
+pub fn LogEvent::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn LogEvent::new(String, LogLevel, String, Int64) -> Self
+pub fn LogEvent::not_equal(Self, Self) -> Bool
+pub fn LogEvent::to_json(Self) -> @json.Json
+pub fn LogEvent::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum LogLevel {
+  Debug
+  Info
+  Warn
+  Error
+}
+pub fn LogLevel::equal(Self, Self) -> Bool
+pub fn LogLevel::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn LogLevel::not_equal(Self, Self) -> Bool
+pub fn LogLevel::to_json(Self) -> @json.Json
+pub fn LogLevel::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OperatorDescriptor {
+  schema_version : String
+  id : String
+  name : String
+  version : String
+  category : String
+  modalities : Array[String]
+  description : String
+  tags : Array[String]
+  runtime_kind : RuntimeKind
+  params : Array[ParamSpec]
+  capabilities : Capabilities
+  status : OperatorStatus
+  created_at : Int64
+  updated_at : Int64
+}
+pub fn OperatorDescriptor::equal(Self, Self) -> Bool
+pub fn OperatorDescriptor::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn OperatorDescriptor::new(String, String, String) -> Self
+pub fn OperatorDescriptor::not_equal(Self, Self) -> Bool
+pub fn OperatorDescriptor::to_json(Self) -> @json.Json
+pub fn OperatorDescriptor::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OperatorRef {
+  id : String
+  version : String?
+}
+pub fn OperatorRef::equal(Self, Self) -> Bool
+pub fn OperatorRef::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn OperatorRef::new(String) -> Self
+pub fn OperatorRef::not_equal(Self, Self) -> Bool
+pub fn OperatorRef::to_json(Self) -> @json.Json
+pub fn OperatorRef::to_repr(Self) -> @debug.Repr
+pub fn OperatorRef::with_version(String, String) -> Self
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum OperatorStatus {
+  Draft
+  Active
+  Deprecated
+}
+pub fn OperatorStatus::equal(Self, Self) -> Bool
+pub fn OperatorStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn OperatorStatus::not_equal(Self, Self) -> Bool
+pub fn OperatorStatus::to_json(Self) -> @json.Json
+pub fn OperatorStatus::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OpforgeError {
+  code : ErrorCode
+  message : String
+}
+pub fn OpforgeError::cancelled(String) -> Self
+pub fn OpforgeError::conflict(String) -> Self
+pub fn OpforgeError::equal(Self, Self) -> Bool
+pub fn OpforgeError::execution_failed(String) -> Self
+pub fn OpforgeError::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn OpforgeError::internal(String) -> Self
+pub fn OpforgeError::new(ErrorCode, String) -> Self
+pub fn OpforgeError::not_equal(Self, Self) -> Bool
+pub fn OpforgeError::not_found(String) -> Self
+pub fn OpforgeError::timeout(String) -> Self
+pub fn OpforgeError::to_json(Self) -> @json.Json
+pub fn OpforgeError::to_repr(Self) -> @debug.Repr
+pub fn OpforgeError::validation(String) -> Self
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum ParamErrorKind {
+  MissingRequired
+  UnknownParameter
+  TypeMismatch
+  EnumOutOfRange
+  RangeViolation
+  PathInvalid
+}
+pub fn ParamErrorKind::equal(Self, Self) -> Bool
+pub fn ParamErrorKind::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ParamErrorKind::not_equal(Self, Self) -> Bool
+pub fn ParamErrorKind::to_json(Self) -> @json.Json
+pub fn ParamErrorKind::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ParamSpec {
+  name : String
+  param_type : ParamType
+  required : Bool
+  default_value : ParamValue?
+  min_value : Double?
+  max_value : Double?
+  description : String
+}
+pub fn ParamSpec::equal(Self, Self) -> Bool
+pub fn ParamSpec::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ParamSpec::new(String, ParamType, Bool, String) -> Self
+pub fn ParamSpec::not_equal(Self, Self) -> Bool
+pub fn ParamSpec::to_json(Self) -> @json.Json
+pub fn ParamSpec::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum ParamType {
+  String
+  Int
+  Float
+  Bool
+  Enum(Array[String])
+  Json
+  Path
+}
+pub fn ParamType::equal(Self, Self) -> Bool
+pub fn ParamType::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ParamType::not_equal(Self, Self) -> Bool
+pub fn ParamType::to_json(Self) -> @json.Json
+pub fn ParamType::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ParamValidationError {
+  param_name : String
+  kind : ParamErrorKind
+  message : String
+}
+pub fn ParamValidationError::equal(Self, Self) -> Bool
+pub fn ParamValidationError::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ParamValidationError::new(String, ParamErrorKind, String) -> Self
+pub fn ParamValidationError::not_equal(Self, Self) -> Bool
+pub fn ParamValidationError::to_json(Self) -> @json.Json
+pub fn ParamValidationError::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum ParamValue {
+  StringValue(String)
+  IntValue(Int32)
+  FloatValue(Double)
+  BoolValue(Bool)
+  EnumValue(String)
+  JsonValue(@json.Json)
+  PathValue(String)
+}
+pub fn ParamValue::equal(Self, Self) -> Bool
+pub fn ParamValue::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ParamValue::not_equal(Self, Self) -> Bool
+pub fn ParamValue::to_json(Self) -> @json.Json
+pub fn ParamValue::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PipelineDefinition {
+  schema_version : String
+  id : String
+  name : String
+  description : String
+  steps : Array[StepSpec]
+  edges : Array[StepEdge]
+}
+pub fn PipelineDefinition::equal(Self, Self) -> Bool
+pub fn PipelineDefinition::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn PipelineDefinition::linear(String, String, Array[StepSpec]) -> Self
+pub fn PipelineDefinition::new(String, String) -> Self
+pub fn PipelineDefinition::not_equal(Self, Self) -> Bool
+pub fn PipelineDefinition::to_json(Self) -> @json.Json
+pub fn PipelineDefinition::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RunRecord {
+  schema_version : String
+  id : String
+  pipeline_id : String
+  status : RunStatus
+  created_at : Int64
+  started_at : Int64?
+  finished_at : Int64?
+  steps : Array[StepRun]
+  error : ErrorSummary?
+}
+pub fn RunRecord::equal(Self, Self) -> Bool
+pub fn RunRecord::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RunRecord::new(String, String, Int64) -> Self
+pub fn RunRecord::not_equal(Self, Self) -> Bool
+pub fn RunRecord::to_json(Self) -> @json.Json
+pub fn RunRecord::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum RunStatus {
+  Pending
+  Running
+  Succeeded
+  Failed
+  Cancelled
+}
+pub fn RunStatus::equal(Self, Self) -> Bool
+pub fn RunStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RunStatus::not_equal(Self, Self) -> Bool
+pub fn RunStatus::to_json(Self) -> @json.Json
+pub fn RunStatus::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum RuntimeKind {
+  Builtin
+  Process
+}
+pub fn RuntimeKind::equal(Self, Self) -> Bool
+pub fn RuntimeKind::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RuntimeKind::not_equal(Self, Self) -> Bool
+pub fn RuntimeKind::to_json(Self) -> @json.Json
+pub fn RuntimeKind::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct StepEdge {
+  from_step : String
+  to_step : String
+}
+pub fn StepEdge::equal(Self, Self) -> Bool
+pub fn StepEdge::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn StepEdge::new(String, String) -> Self
+pub fn StepEdge::not_equal(Self, Self) -> Bool
+pub fn StepEdge::to_json(Self) -> @json.Json
+pub fn StepEdge::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct StepRun {
+  step_id : String
+  status : RunStatus
+  started_at : Int64?
+  finished_at : Int64?
+  output_refs : Array[DataRef]
+  error : ErrorSummary?
+  attempts : Int32
+}
+pub fn StepRun::equal(Self, Self) -> Bool
+pub fn StepRun::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn StepRun::new(String) -> Self
+pub fn StepRun::not_equal(Self, Self) -> Bool
+pub fn StepRun::to_json(Self) -> @json.Json
+pub fn StepRun::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct StepSpec {
+  id : String
+  operator_ref : OperatorRef
+  params : Map[String, ParamValue]
+  inputs : Array[DataRef]
+  outputs : Array[DataRef]
+}
+pub fn StepSpec::equal(Self, Self) -> Bool
+pub fn StepSpec::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn StepSpec::new(String, OperatorRef) -> Self
+pub fn StepSpec::not_equal(Self, Self) -> Bool
+pub fn StepSpec::to_json(Self) -> @json.Json
+pub fn StepSpec::to_repr(Self) -> @debug.Repr
+
+// Type aliases
+
+// Traits

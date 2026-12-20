@@ -1,0 +1,32 @@
+{
+  "schema_version": "1.0",
+  "id": "text.length",
+  "name": "Text Length",
+  "version": "1.0.0",
+  "category": "text",
+  "modalities": ["text"],
+  "description": "Count characters in text",
+  "tags": ["text", "basic"],
+  "runtime_kind": "Builtin",
+  "params": [
+    {
+      "name": "text",
+      "param_type": "String",
+      "required": true,
+      "description": "Input text"
+    },
+    {
+      "name": "max_chars",
+      "param_type": "Int",
+      "required": false,
+      "default_value": ["IntValue", 1000],
+      "min_value": 1,
+      "max_value": 100000,
+      "description": "Maximum chars"
+    }
+  ],
+  "capabilities": {"cpu": true, "gpu": false},
+  "status": "Active",
+  "created_at": "1700000000000",
+  "updated_at": "1700000001000"
+}

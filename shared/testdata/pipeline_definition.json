@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "id": "pipeline-1",
+  "name": "Trim and count",
+  "description": "",
+  "steps": [
+    {
+      "id": "clean",
+      "operator_ref": {"id": "text.trim", "version": "1.0.0"},
+      "params": {},
+      "inputs": [{"name": "raw_text"}],
+      "outputs": [{"name": "clean_text"}]
+    },
+    {
+      "id": "count",
+      "operator_ref": {"id": "text.length"},
+      "params": {"max_chars": ["IntValue", 100]},
+      "inputs": [{"name": "clean_text"}],
+      "outputs": [{"name": "stats"}]
+    }
+  ],
+  "edges": [{"from_step": "clean", "to_step": "count"}]
+}

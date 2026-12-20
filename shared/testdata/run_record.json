@@ -1,0 +1,36 @@
+{
+  "schema_version": "1.0",
+  "id": "run-1",
+  "pipeline_id": "pipeline-1",
+  "status": "Failed",
+  "created_at": "1700000100000",
+  "started_at": "1700000101000",
+  "finished_at": "1700000103000",
+  "steps": [
+    {
+      "step_id": "clean",
+      "status": "Succeeded",
+      "started_at": "1700000101000",
+      "finished_at": "1700000102000",
+      "output_refs": [{"name": "clean_text"}],
+      "attempts": 1
+    },
+    {
+      "step_id": "count",
+      "status": "Failed",
+      "started_at": "1700000102000",
+      "finished_at": "1700000103000",
+      "output_refs": [],
+      "error": {
+        "code": "EXECUTION_FAILED",
+        "message": "step count failed",
+        "step_id": "count"
+      },
+      "attempts": 2
+    }
+  ],
+  "error": {
+    "code": "EXECUTION_FAILED",
+    "message": "run failed"
+  }
+}

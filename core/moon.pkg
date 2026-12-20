@@ -1,0 +1,2 @@
+// Core domain logic package (pure logic, no IO).
+// Business logic will be added from Sprint 2 onwards.

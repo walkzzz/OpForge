@@ -1,0 +1,4 @@
+// Runtime adapters package (native only).
+// Persistence and process execution adapters will be added from Sprint 3/5 onwards.
+
+supported_targets = "native"
