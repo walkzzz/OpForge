@@ -152,7 +152,7 @@ test "query parsing and operator filter validation" {
 test "descriptor body decoding rejects invalid input" {
   let invalid = decode_operator_descriptor_from_text("not json")
   match invalid {
-    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::InvalidJson)
     Ok(_) => abort("expected invalid JSON error")
   }
   let missing = decode_operator_descriptor_from_text("{\"id\":\"x\"}")
@@ -174,7 +174,7 @@ test "descriptor body decoding rejects invalid input" {
 test "pipeline body decoding rejects invalid input" {
   let invalid = decode_pipeline_from_text("not json")
   match invalid {
-    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::InvalidJson)
     Ok(_) => abort("expected invalid JSON error")
   }
   let missing = decode_pipeline_from_text("{\"id\":\"p\"}")
@@ -215,7 +215,7 @@ test "run request decoding handles direct pipeline and wrapper" {
     Err(error) => abort("wrapper decode failed: \{error.message}")
   }
   match decode_run_request_from_text("not json") {
-    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::InvalidJson)
     Ok(_) => abort("expected invalid run request")
   }
   match decode_run_request_from_text("{\"unexpected\":true}") {
@@ -225,4 +225,15 @@ test "run request decoding handles direct pipeline and wrapper" {
     }
     Err(_) => abort("expected permissive wrapper decode")
   }
+}
+
+///|
+test "max body bytes configuration falls back to default" {
+  assert_eq(resolve_max_body_bytes_from(None), DEFAULT_MAX_BODY_BYTES)
+  assert_eq(resolve_max_body_bytes_from(Some("2048")), 2048)
+  assert_eq(resolve_max_body_bytes_from(Some(" 64 ")), 64)
+  assert_eq(resolve_max_body_bytes_from(Some("0")), DEFAULT_MAX_BODY_BYTES)
+  assert_eq(resolve_max_body_bytes_from(Some("-5")), DEFAULT_MAX_BODY_BYTES)
+  assert_eq(resolve_max_body_bytes_from(Some("abc")), DEFAULT_MAX_BODY_BYTES)
+  assert_eq(resolve_max_body_bytes_from(Some("")), DEFAULT_MAX_BODY_BYTES)
 }
