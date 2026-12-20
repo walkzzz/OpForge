@@ -58,6 +58,8 @@ pub enum Route {
   ActivateOperatorVersion(String, String)
   DeprecateOperatorVersion(String, String)
   DeleteOperatorVersion(String, String)
+  ValidatePipeline
+  PlanPipeline
   NotFound(String)
 }
 

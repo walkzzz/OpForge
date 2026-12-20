@@ -42,6 +42,8 @@ pub enum Route {
   ActivateOperatorVersion(String, String)
   DeprecateOperatorVersion(String, String)
   DeleteOperatorVersion(String, String)
+  ValidatePipeline
+  PlanPipeline
   NotFound(String)
 }
 
@@ -111,7 +113,29 @@ fn resolve_operator_route(
 }
 
 ///|
-/// Pure route resolution for static pages, health and operator APIs.
+fn resolve_pipeline_route(
+  http_method : String,
+  segments : Array[String],
+) -> Route? {
+  match segments {
+    ["api", "v1", "pipelines", "validate"] =>
+      if http_method == "POST" {
+        Some(ValidatePipeline)
+      } else {
+        None
+      }
+    ["api", "v1", "pipelines", "plan"] =>
+      if http_method == "POST" {
+        Some(PlanPipeline)
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
+/// Pure route resolution for static pages, health, operator and pipeline APIs.
 pub fn resolve_route(http_method : String, raw_path : String) -> Route {
   let path = path_only(raw_path)
   if http_method == "GET" {
@@ -124,6 +148,10 @@ pub fn resolve_route(http_method : String, raw_path : String) -> Route {
   }
   let segments = path_segments(path)
   match resolve_operator_route(http_method, segments) {
+    Some(route) => return route
+    None => ()
+  }
+  match resolve_pipeline_route(http_method, segments) {
     Some(route) => route
     None => NotFound(path)
   }
