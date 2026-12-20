@@ -122,6 +122,8 @@ async fn handle_api_route(
     DeleteOperatorVersion(id, version) =>
       handle_delete_operator(store, id, version)
     ValidatePipeline | PlanPipeline => handle_pipeline_route(route, conn, store)
+    CreateRun | ListRuns | GetRun(_) | GetRunLogs(_) | CancelRun(_) =>
+      handle_run_route(route, raw_path, conn, store)
     _ => internal_error_response()
   }
 }
@@ -503,5 +505,237 @@ fn handle_plan_pipeline(
       error_response(
         @shared.OpforgeError::validation(validation_report_message(report)),
       )
+  }
+}
+
+///|
+async fn handle_run_route(
+  route : Route,
+  raw_path : String,
+  conn : @http.ServerConnection,
+  store : @runtime.FileOperatorStore,
+) -> HttpResponseSpec {
+  match route {
+    CreateRun =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_create_run(store, body)
+      }
+    ListRuns => handle_list_runs(store)
+    GetRun(id) => handle_get_run(store, id)
+    GetRunLogs(id) => handle_get_run_logs(store, id, raw_path)
+    CancelRun(id) => handle_cancel_run(store, id)
+    _ => internal_error_response()
+  }
+}
+
+///|
+fn decode_run_request_from_text(
+  text : String,
+) -> Result[@shared.RunRequest, @shared.OpforgeError] {
+  let pipeline_parsed : @shared.PipelineDefinition? = Some(
+    @json.from_json(@json.parse(text)),
+  ) catch {
+    _ => None
+  }
+  match pipeline_parsed {
+    Some(pipeline) =>
+      Ok({ ..@shared.RunRequest::new(), pipeline: Some(pipeline), })
+    None => {
+      let request_parsed : @shared.RunRequest? = Some(
+        @json.from_json(@json.parse(text)),
+      ) catch {
+        _ => None
+      }
+      match request_parsed {
+        Some(request) => Ok(request)
+        None =>
+          Err(
+            @shared.OpforgeError::validation(
+              "request body is not a valid pipeline definition or run request",
+            ),
+          )
+      }
+    }
+  }
+}
+
+///|
+async fn resolve_submitted_pipeline(
+  store : @runtime.FileOperatorStore,
+  request : @shared.RunRequest,
+) -> Result[@shared.PipelineDefinition, @shared.OpforgeError] {
+  match request.pipeline {
+    Some(pipeline) => Ok(pipeline)
+    None =>
+      match request.pipeline_id {
+        Some(pipeline_id) =>
+          @runtime.load_pipeline_by_id(store.data_dir(), pipeline_id)
+        None =>
+          Err(
+            @shared.OpforgeError::validation(
+              "run request must include pipeline or pipeline_id",
+            ),
+          )
+      }
+  }
+}
+
+///|
+fn parse_run_options(
+  request : @shared.RunRequest,
+) -> Result[@runtime.RunOptions, @shared.OpforgeError] {
+  match request.timeout_ms {
+    Some(value) if value <= 0 =>
+      return Err(
+        @shared.OpforgeError::validation(
+          "timeout_ms must be a positive integer",
+        ),
+      )
+    _ => ()
+  }
+  match request.run_timeout_ms {
+    Some(value) if value <= 0 =>
+      return Err(
+        @shared.OpforgeError::validation(
+          "run_timeout_ms must be a positive integer",
+        ),
+      )
+    _ => ()
+  }
+  let max_retries = match request.max_retries {
+    Some(value) if value < 0 =>
+      return Err(
+        @shared.OpforgeError::validation("max_retries must be non-negative"),
+      )
+    Some(value) => value
+    None => 0
+  }
+  Ok({
+    timeout_ms: request.timeout_ms,
+    run_timeout_ms: request.run_timeout_ms,
+    max_retries,
+  })
+}
+
+///|
+fn parse_log_offset(raw_path : String) -> Result[Int32, @shared.OpforgeError] {
+  let params = parse_query_map(raw_path)
+  match optional_query_value(params, "offset") {
+    None => Ok(0)
+    Some(raw) => {
+      let parsed : Int32? = Some(@string.parse_int(raw)) catch { _ => None }
+      match parsed {
+        Some(value) if value >= 0 => Ok(value)
+        _ =>
+          Err(
+            @shared.OpforgeError::validation(
+              "offset must be a non-negative integer",
+            ),
+          )
+      }
+    }
+  }
+}
+
+///|
+async fn handle_create_run(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let request = match decode_run_request_from_text(body) {
+    Err(error) => return error_response(error)
+    Ok(request) => request
+  }
+  let pipeline = match resolve_submitted_pipeline(store, request) {
+    Err(error) => return error_response(error)
+    Ok(pipeline) => pipeline
+  }
+  let plan = match @core.build_execution_plan(store, pipeline) {
+    Ok(plan) => plan
+    Err(report) =>
+      return error_response(
+        @shared.OpforgeError::validation(validation_report_message(report)),
+      )
+  }
+  let options = match parse_run_options(request) {
+    Err(error) => return error_response(error)
+    Ok(options) => options
+  }
+  let run_id = match request.run_id {
+    Some(raw) =>
+      if raw.trim().is_empty() {
+        return error_response(
+          @shared.OpforgeError::validation("run_id must not be empty"),
+        )
+      } else {
+        raw.trim().to_owned()
+      }
+    None => @runtime.generate_run_id(store.data_dir())
+  }
+  match
+    @runtime.execute_pipeline_run(
+      store,
+      store.data_dir(),
+      pipeline,
+      plan,
+      run_id,
+      options,
+    ) {
+    Ok(record) => success_response(200, "OK", record)
+    Err(error) => error_response(error)
+  }
+}
+
+///|
+async fn handle_list_runs(
+  store : @runtime.FileOperatorStore,
+) -> HttpResponseSpec {
+  match @runtime.list_run_records(store.data_dir()) {
+    Ok(records) => success_response(200, "OK", records)
+    Err(error) => error_response(error)
+  }
+}
+
+///|
+async fn handle_get_run(
+  store : @runtime.FileOperatorStore,
+  run_id : String,
+) -> HttpResponseSpec {
+  match @runtime.load_run_record(store.data_dir(), run_id) {
+    Ok(record) => success_response(200, "OK", record)
+    Err(error) => error_response(error)
+  }
+}
+
+///|
+async fn handle_get_run_logs(
+  store : @runtime.FileOperatorStore,
+  run_id : String,
+  raw_path : String,
+) -> HttpResponseSpec {
+  let offset = match parse_log_offset(raw_path) {
+    Err(error) => return error_response(error)
+    Ok(offset) => offset
+  }
+  match @runtime.read_run_logs(store.data_dir(), run_id, offset) {
+    Ok(chunk) => success_response(200, "OK", chunk)
+    Err(error) => error_response(error)
+  }
+}
+
+///|
+async fn handle_cancel_run(
+  store : @runtime.FileOperatorStore,
+  run_id : String,
+) -> HttpResponseSpec {
+  let data_dir = store.data_dir()
+  match @runtime.load_run_record(data_dir, run_id) {
+    Err(error) => error_response(error)
+    Ok(record) =>
+      match @runtime.request_run_cancel(data_dir, run_id) {
+        Err(error) => error_response(error)
+        Ok(_) => success_response(200, "OK", record)
+      }
   }
 }
