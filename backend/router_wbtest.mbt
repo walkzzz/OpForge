@@ -158,3 +158,21 @@ test "success_response wraps data with ok envelope" {
   assert_eq(parsed.data, Some("hello"))
   assert_eq(parsed.error, None)
 }
+
+///|
+test "pipeline routes resolve only POST" {
+  assert_true(
+    resolve_route("POST", "/api/v1/pipelines/validate") is ValidatePipeline,
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/pipelines/plan?dry=1") is PlanPipeline,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/pipelines/validate")
+    is NotFound("/api/v1/pipelines/validate"),
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/pipelines/unknown")
+    is NotFound("/api/v1/pipelines/unknown"),
+  )
+}

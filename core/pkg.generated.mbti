@@ -9,6 +9,10 @@ import {
 // Values
 pub fn[T : OperatorStore] activate_operator(T, String, String) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
 
+pub fn[T : OperatorStore] build_execution_plan(T, @shared.PipelineDefinition) -> Result[@shared.ExecutionPlan, @shared.ValidationReport]
+
+pub fn[T : OperatorStore] build_execution_plan_with_options(T, @shared.PipelineDefinition, ValidationOptions) -> Result[@shared.ExecutionPlan, @shared.ValidationReport]
+
 pub fn compare_versions(String, String) -> Int32
 
 pub fn[T : OperatorStore] delete_operator(T, String, String) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
@@ -24,6 +28,10 @@ pub fn[T : OperatorStore] register_operator(T, @shared.OperatorDescriptor) -> Re
 pub fn[T : OperatorStore] update_operator(T, String, String, @shared.OperatorDescriptor) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
 
 pub fn validate_descriptor(@shared.OperatorDescriptor) -> Result[Unit, @shared.OpforgeError]
+
+pub fn[T : OperatorStore] validate_pipeline(T, @shared.PipelineDefinition) -> @shared.ValidationReport
+
+pub fn[T : OperatorStore] validate_pipeline_with_options(T, @shared.PipelineDefinition, ValidationOptions) -> @shared.ValidationReport
 
 // Errors
 
@@ -46,6 +54,12 @@ pub(all) struct OperatorFilter {
   page_size : Int32
 }
 pub fn OperatorFilter::new() -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) struct ValidationOptions {
+  allow_isolated_steps : Bool
+}
+pub fn ValidationOptions::new() -> Self
 
 // Type aliases
 
