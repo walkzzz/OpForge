@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub const OPFORGE_VERSION : String = "0.1.4"
+pub const OPFORGE_VERSION : String = "0.1.5"
 
 pub const SCHEMA_VERSION : String = "1.0"
 
@@ -149,6 +149,21 @@ pub fn HealthResponse::to_json(Self) -> @json.Json
 pub fn HealthResponse::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct LogChunk {
+  run_id : String
+  offset : Int32
+  next_offset : Int32
+  content : String
+  eof : Bool
+}
+pub fn LogChunk::equal(Self, Self) -> Bool
+pub fn LogChunk::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn LogChunk::new(String, Int32, Int32, String, Bool) -> Self
+pub fn LogChunk::not_equal(Self, Self) -> Bool
+pub fn LogChunk::to_json(Self) -> @json.Json
+pub fn LogChunk::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct LogEvent {
   run_id : String
   step_id : String?
@@ -192,6 +207,7 @@ pub(all) struct OperatorDescriptor {
   status : OperatorStatus
   created_at : Int64
   updated_at : Int64
+  process_command : ProcessCommand?
 }
 pub fn OperatorDescriptor::equal(Self, Self) -> Bool
 pub fn OperatorDescriptor::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -379,6 +395,18 @@ pub fn PlannedStep::to_json(Self) -> @json.Json
 pub fn PlannedStep::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ProcessCommand {
+  program : String
+  args : Array[String]
+}
+pub fn ProcessCommand::equal(Self, Self) -> Bool
+pub fn ProcessCommand::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ProcessCommand::new(String, Array[String]) -> Self
+pub fn ProcessCommand::not_equal(Self, Self) -> Bool
+pub fn ProcessCommand::to_json(Self) -> @json.Json
+pub fn ProcessCommand::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct RunRecord {
   schema_version : String
   id : String
@@ -396,6 +424,22 @@ pub fn RunRecord::new(String, String, Int64) -> Self
 pub fn RunRecord::not_equal(Self, Self) -> Bool
 pub fn RunRecord::to_json(Self) -> @json.Json
 pub fn RunRecord::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RunRequest {
+  run_id : String?
+  pipeline_id : String?
+  pipeline : PipelineDefinition?
+  timeout_ms : Int32?
+  run_timeout_ms : Int32?
+  max_retries : Int32?
+}
+pub fn RunRequest::equal(Self, Self) -> Bool
+pub fn RunRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RunRequest::new() -> Self
+pub fn RunRequest::not_equal(Self, Self) -> Bool
+pub fn RunRequest::to_json(Self) -> @json.Json
+pub fn RunRequest::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) enum RunStatus {
