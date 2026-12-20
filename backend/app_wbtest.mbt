@@ -189,3 +189,40 @@ test "pipeline body decoding rejects invalid input" {
     Err(error) => abort("expected valid pipeline: \{error.message}")
   }
 }
+
+///|
+test "run request decoding handles direct pipeline and wrapper" {
+  let pipeline = @shared.PipelineDefinition::new("p", "Pipeline")
+  let direct = decode_run_request_from_text(pipeline.to_json().stringify())
+  match direct {
+    Ok(request) =>
+      match request.pipeline {
+        Some(value) => assert_eq(value.id, "p")
+        None => abort("missing direct pipeline")
+      }
+    Err(error) => abort("direct decode failed: \{error.message}")
+  }
+  let wrapper = decode_run_request_from_text(
+    "{\"run_id\":\"run-1\",\"pipeline_id\":\"p\",\"max_retries\":2,\"timeout_ms\":500}",
+  )
+  match wrapper {
+    Ok(request) => {
+      assert_eq(request.run_id, Some("run-1"))
+      assert_eq(request.pipeline_id, Some("p"))
+      assert_eq(request.max_retries, Some(2))
+      assert_eq(request.timeout_ms, Some(500))
+    }
+    Err(error) => abort("wrapper decode failed: \{error.message}")
+  }
+  match decode_run_request_from_text("not json") {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected invalid run request")
+  }
+  match decode_run_request_from_text("{\"unexpected\":true}") {
+    Ok(request) => {
+      assert_eq(request.pipeline, None)
+      assert_eq(request.pipeline_id, None)
+    }
+    Err(_) => abort("expected permissive wrapper decode")
+  }
+}

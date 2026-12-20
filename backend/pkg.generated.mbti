@@ -60,6 +60,11 @@ pub enum Route {
   DeleteOperatorVersion(String, String)
   ValidatePipeline
   PlanPipeline
+  CreateRun
+  ListRuns
+  GetRun(String)
+  GetRunLogs(String)
+  CancelRun(String)
   NotFound(String)
 }
 

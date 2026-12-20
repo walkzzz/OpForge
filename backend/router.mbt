@@ -44,6 +44,11 @@ pub enum Route {
   DeleteOperatorVersion(String, String)
   ValidatePipeline
   PlanPipeline
+  CreateRun
+  ListRuns
+  GetRun(String)
+  GetRunLogs(String)
+  CancelRun(String)
   NotFound(String)
 }
 
@@ -135,7 +140,39 @@ fn resolve_pipeline_route(
 }
 
 ///|
-/// Pure route resolution for static pages, health, operator and pipeline APIs.
+fn resolve_run_route(http_method : String, segments : Array[String]) -> Route? {
+  match segments {
+    ["api", "v1", "runs"] =>
+      match http_method {
+        "POST" => Some(CreateRun)
+        "GET" => Some(ListRuns)
+        _ => None
+      }
+    ["api", "v1", "runs", id] =>
+      if http_method == "GET" {
+        Some(GetRun(id))
+      } else {
+        None
+      }
+    ["api", "v1", "runs", id, "logs"] =>
+      if http_method == "GET" {
+        Some(GetRunLogs(id))
+      } else {
+        None
+      }
+    ["api", "v1", "runs", id, "cancel"] =>
+      if http_method == "POST" {
+        Some(CancelRun(id))
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
+/// Pure route resolution for static pages, health, operator, pipeline and run
+/// APIs.
 pub fn resolve_route(http_method : String, raw_path : String) -> Route {
   let path = path_only(raw_path)
   if http_method == "GET" {
@@ -152,6 +189,10 @@ pub fn resolve_route(http_method : String, raw_path : String) -> Route {
     None => ()
   }
   match resolve_pipeline_route(http_method, segments) {
+    Some(route) => return route
+    None => ()
+  }
+  match resolve_run_route(http_method, segments) {
     Some(route) => route
     None => NotFound(path)
   }
