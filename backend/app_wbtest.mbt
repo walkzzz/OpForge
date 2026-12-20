@@ -169,3 +169,23 @@ test "descriptor body decoding rejects invalid input" {
     Err(error) => abort("expected valid descriptor: \{error.message}")
   }
 }
+
+///|
+test "pipeline body decoding rejects invalid input" {
+  let invalid = decode_pipeline_from_text("not json")
+  match invalid {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected invalid JSON error")
+  }
+  let missing = decode_pipeline_from_text("{\"id\":\"p\"}")
+  match missing {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected missing field error")
+  }
+  let pipeline = @shared.PipelineDefinition::new("p", "Pipeline")
+  let valid = decode_pipeline_from_text(pipeline.to_json().stringify())
+  match valid {
+    Ok(value) => assert_eq(value.id, "p")
+    Err(error) => abort("expected valid pipeline: \{error.message}")
+  }
+}

@@ -54,13 +54,54 @@ async fn handle_request(
 ) -> Unit {
   let http_method = request.meth.to_string()
   let route = resolve_route(http_method, request.path)
-  let spec = match route {
+  let spec = response_for_request(route, request.path, conn, store)
+  send_spec(conn, spec)
+  println(request_log_message(http_method, request.path, spec.status))
+}
+
+///|
+async fn response_for_request(
+  route : Route,
+  raw_path : String,
+  conn : @http.ServerConnection,
+  store : @runtime.FileOperatorStore,
+) -> HttpResponseSpec {
+  match route {
     Health => health_response()
     Index => response_for_route(Index, INDEX_HTML_PATH, FRONTEND_JS_PATH)
     FrontendJs =>
       response_for_route(FrontendJs, INDEX_HTML_PATH, FRONTEND_JS_PATH)
     NotFound(path) => not_found_response(path)
-    ListOperators => handle_list_operators(store, request.path)
+    _ => handle_api_route(route, raw_path, conn, store)
+  }
+}
+
+///|
+async fn handle_pipeline_route(
+  route : Route,
+  conn : @http.ServerConnection,
+  store : @runtime.FileOperatorStore,
+) -> HttpResponseSpec {
+  let body = match read_request_body(conn) {
+    Err(error) => return error_response(error)
+    Ok(text) => text
+  }
+  match route {
+    ValidatePipeline => handle_validate_pipeline(store, body)
+    PlanPipeline => handle_plan_pipeline(store, body)
+    _ => internal_error_response()
+  }
+}
+
+///|
+async fn handle_api_route(
+  route : Route,
+  raw_path : String,
+  conn : @http.ServerConnection,
+  store : @runtime.FileOperatorStore,
+) -> HttpResponseSpec {
+  match route {
+    ListOperators => handle_list_operators(store, raw_path)
     GetOperator(id) => handle_get_operator(store, id)
     GetOperatorVersion(id, version) =>
       handle_get_operator_version(store, id, version)
@@ -80,9 +121,9 @@ async fn handle_request(
       handle_deprecate_operator(store, id, version)
     DeleteOperatorVersion(id, version) =>
       handle_delete_operator(store, id, version)
+    ValidatePipeline | PlanPipeline => handle_pipeline_route(route, conn, store)
+    _ => internal_error_response()
   }
-  send_spec(conn, spec)
-  println(request_log_message(http_method, request.path, spec.status))
 }
 
 ///|
@@ -400,5 +441,67 @@ fn handle_get_operator_version(
   match @core.get_operator(store, id, Some(version)) {
     Err(error) => error_response(error)
     Ok(descriptor) => success_response(200, "OK", descriptor)
+  }
+}
+
+///|
+fn decode_pipeline_from_text(
+  text : String,
+) -> Result[@shared.PipelineDefinition, @shared.OpforgeError] {
+  let parsed : @shared.PipelineDefinition? = Some(
+    @json.from_json(@json.parse(text)),
+  ) catch {
+    _ => None
+  }
+  match parsed {
+    Some(pipeline) => Ok(pipeline)
+    None =>
+      Err(
+        @shared.OpforgeError::validation(
+          "request body is not a valid pipeline definition",
+        ),
+      )
+  }
+}
+
+///|
+fn validation_report_message(report : @shared.ValidationReport) -> String {
+  let count = report.errors.length()
+  if count == 0 {
+    "pipeline validation failed"
+  } else {
+    let first = report.errors[0]
+    "pipeline validation failed (\{count} error(s)): \{first.code}: \{first.message}"
+  }
+}
+
+///|
+fn handle_validate_pipeline(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let pipeline = match decode_pipeline_from_text(body) {
+    Err(error) => return error_response(error)
+    Ok(pipeline) => pipeline
+  }
+  let report = @core.validate_pipeline(store, pipeline)
+  success_response(200, "OK", report)
+}
+
+///|
+fn handle_plan_pipeline(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let pipeline = match decode_pipeline_from_text(body) {
+    Err(error) => return error_response(error)
+    Ok(pipeline) => pipeline
+  }
+  match @core.build_execution_plan(store, pipeline) {
+    Ok(plan) => success_response(200, "OK", plan)
+    Err(report) =>
+      error_response(
+        @shared.OpforgeError::validation(validation_report_message(report)),
+      )
   }
 }
