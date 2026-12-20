@@ -182,4 +182,10 @@ specs/
 - 目标版本：`0.1.3`
 - 主题：算子注册表与持久化
 - 状态：`Released`（接口文档 `docs/api-operators.md`，质量报告 `docs/quality/sprint-0.1.3.md`）
-- 下一迭代：`0.1.4` 流水线校验与执行计划（规格包待创建）
+
+已完成的第四个规格包：[specs/004-sprint-0.1.4-pipeline-planning/spec.md](../specs/004-sprint-0.1.4-pipeline-planning/spec.md)
+
+- 目标版本：`0.1.4`
+- 主题：流水线校验与执行计划
+- 状态：`Released`（DSL 文档 `docs/pipeline-dsl.md`，质量报告 `docs/quality/sprint-0.1.4.md`）
+- 下一迭代：`0.1.5` 执行引擎 MVP 与 Worker 适配（规格包待创建）

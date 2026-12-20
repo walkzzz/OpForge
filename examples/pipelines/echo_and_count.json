@@ -1,0 +1,37 @@
+{
+  "schema_version": "1.0",
+  "id": "pipeline-echo-count",
+  "name": "Echo and count",
+  "description": "Echo input text then count characters",
+  "steps": [
+    {
+      "id": "echo",
+      "operator_ref": {"id": "echo"},
+      "params": {
+        "message": ["StringValue", "hello"]
+      },
+      "inputs": [
+        {"name": "raw_text"}
+      ],
+      "outputs": [
+        {"name": "echoed_text"}
+      ]
+    },
+    {
+      "id": "count",
+      "operator_ref": {"id": "text.length"},
+      "params": {
+        "text": ["StringValue", "hello"]
+      },
+      "inputs": [
+        {"name": "echoed_text"}
+      ],
+      "outputs": [
+        {"name": "stats"}
+      ]
+    }
+  ],
+  "edges": [
+    {"from_step": "echo", "to_step": "count"}
+  ]
+}
