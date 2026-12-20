@@ -18,4 +18,6 @@ To use this pre-commit hook:
    git config core.hooksPath .githooks
    ```
 
-3. The hook will automatically run when you execute `git commit`
+3. The hook will automatically run when you execute `git commit`.
+
+The hook runs `moon check --deny-warn --target all`.

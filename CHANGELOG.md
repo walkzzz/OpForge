@@ -1,0 +1,75 @@
+# Changelog
+
+本文件记录 opforge 的所有重要变更，格式遵循 Keep a Changelog，版本号遵循 0.1.x 迭代计划（见 [roadmap.md](roadmap.md)）。
+
+## [Unreleased]
+
+### Added
+
+- 本地推送脚本：`scripts/push.ps1`、`scripts/push.cmd`、`scripts/push.sh`（校验分支/远端/工作区、fetch 落后检查、一次推送分支与全部标签、支持 `--dry-run`）
+
+### Planned
+
+- Sprint 3 (0.1.3)：算子注册表
+
+## [0.1.2] - 0.1.x Sprint 2
+
+### Added
+
+- `shared` 参数协议：`ParamType`、`ParamValue`、`ParamSpec`、`ParamErrorKind`、`ParamValidationError`
+- 参数校验纯函数：`validate_param_value`、`validate_params`（必填/类型/枚举/范围/未知参数/空路径）
+- 算子模型：`OperatorDescriptor`、`RuntimeKind`、`OperatorStatus`、`Capabilities`
+- 流水线模型：`OperatorRef`、`DataRef`、`StepSpec`、`StepEdge`、`PipelineDefinition`（支持线性与显式 DAG）
+- 运行模型：`RunStatus`、`LogLevel`、`ErrorSummary`、`StepRun`、`RunRecord`、`LogEvent`
+- 统一协议：`ErrorCode`（7 种标准错误码）、`OpforgeError`、`ApiResponse[T]`
+- `SCHEMA_VERSION = "1.0"`，聚合模型携带 `schema_version`
+- 契约测试（全模型 JSON 往返、非法输入失败、参数校验矩阵）与 5 份黄金样例 `shared/testdata/`
+- `docs/protocol.md` 协议文档与 SDD 规格包 `specs/002-sprint-0.1.2-domain-protocol/`
+- 质量报告 `docs/quality/sprint-0.1.2.md` 与验证记录 `verification.md`
+
+### Changed
+
+- `moon.mod` 与 `OPFORGE_VERSION` 提升为 `0.1.2`
+
+## [0.1.1] - 0.1.x Sprint 1
+
+- 测试系统规范 `docs/testing-system.md` 与质量报告模板 `docs/templates/sprint-quality-report.md`
+- 质量工具包 `tools/quality/`：MoonBit 实现的圈复杂度检查与变异测试（含词法分析器与白盒测试）
+- Makefile `test-fast`、`coverage`、`complexity`、`mutation`、`quality`、`gate` 目标
+- CI 增加圈复杂度与覆盖率步骤，新增周度/手动 `quality.yml` 变异测试工作流
+- Sprint 1 质量报告 `docs/quality/sprint-0.1.1.md`
+- 测试系统落地：覆盖率驱动补齐 backend/cmd 错误分支与入口内纯函数测试
+- 本地终端质量脚本：`scripts/quality.ps1`、`scripts/quality.cmd`、`scripts/quality.sh`（复杂度/变异/覆盖率/门禁任务）
+
+### Changed
+
+- `docs/sdd.md`、`specs/constitution.md`、`roadmap.md`、`README.mbt.md` 纳入测试系统四层模型、双环反馈与质量报告要求
+
+### Planned
+
+- Sprint 2 (0.1.2)：共享领域模型与协议
+
+## [0.1.1] - 0.1.x Sprint 1
+
+### Added
+
+- MoonBit 单模块多 target 全栈骨架：`shared` / `core` / `runtime` / `backend` / `frontend` / `cmd/main`
+- `shared`：`HealthResponse`、`ApiError`、`ApiErrorEnvelope`、`OPFORGE_VERSION` 及 JSON 契约测试
+- `backend`：native HTTP 服务、`GET /api/v1/health`、统一 404 JSON 错误、静态资源托管（`/` 与 `/frontend.js`）、前端未构建提示（503）与 HTTP 集成测试
+- `frontend`：Rabbita JS 页面，加载/成功/失败状态与重试，同源调用健康检查接口
+- `cmd/main`：`opforge version`、帮助与未知子命令处理（退出码 2）
+- `Makefile`、增强的 CI 工作流（全 target 检查/测试、前端构建、格式检查）
+- 架构文档 `docs/architecture.md`、README 快速开始、SDD 规格与验证记录
+
+### Changed
+
+- `moon.mod`：`preferred_target` 改为 `native`，增加 `supported_targets`，引入 `moonbit-community/rabbita@0.18.0`
+- `.githooks/pre-commit` 改为 `moon check --deny-warn --target all`
+
+## [0.1.0] - 基线
+
+### Added
+
+- MoonBit 项目模板初始化（`walkzzz/opforge`）
+- 产品技术可行性与价值评估报告
+- 0.1.x 迭代路线图与 Sprint 计划文档
