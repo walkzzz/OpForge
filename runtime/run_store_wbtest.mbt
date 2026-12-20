@@ -181,3 +181,117 @@ async test "saved pipeline lookup validates id and content" {
     }
   })
 }
+
+///|
+async test "pipeline save list delete and reserved ids" {
+  with_run_temp_dir(async fn(dir) {
+    match list_pipelines(dir) {
+      Ok(pipelines) => assert_eq(pipelines.length(), 0)
+      Err(error) => abort("empty list failed: \{error.message}")
+    }
+    let beta = @shared.PipelineDefinition::linear("beta-pipeline", "Beta", [
+      @shared.StepSpec::new("s", @shared.OperatorRef::new("text.length")),
+    ])
+    let alpha = @shared.PipelineDefinition::linear("alpha-pipeline", "Alpha", [
+      @shared.StepSpec::new("s", @shared.OperatorRef::new("text.length")),
+    ])
+    match save_pipeline(dir, beta) {
+      Ok(_) => ()
+      Err(error) => abort("save beta failed: \{error.message}")
+    }
+    match save_pipeline(dir, alpha) {
+      Ok(_) => ()
+      Err(error) => abort("save alpha failed: \{error.message}")
+    }
+    assert_true(pipeline_exists(dir, "alpha-pipeline"))
+    assert_true(!pipeline_exists(dir, "missing"))
+    assert_true(!pipeline_exists(dir, "validate"))
+    let listed = match list_pipelines(dir) {
+      Ok(pipelines) => pipelines
+      Err(error) => abort("list pipelines failed: \{error.message}")
+    }
+    assert_eq(listed.length(), 2)
+    assert_eq(listed[0].id, "alpha-pipeline")
+    assert_eq(listed[1].id, "beta-pipeline")
+    let deleted = match delete_pipeline(dir, "alpha-pipeline") {
+      Ok(pipeline) => pipeline
+      Err(error) => abort("delete pipeline failed: \{error.message}")
+    }
+    assert_eq(deleted.id, "alpha-pipeline")
+    assert_true(!pipeline_exists(dir, "alpha-pipeline"))
+    match delete_pipeline(dir, "alpha-pipeline") {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::NotFound)
+      Ok(_) => abort("expected missing delete error")
+    }
+    // Reserved and unsafe pipeline ids are rejected.
+    let reserved = @shared.PipelineDefinition::new("validate", "Reserved")
+    match save_pipeline(dir, reserved) {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Ok(_) => abort("expected reserved id error")
+    }
+    let unsafe_pipeline = @shared.PipelineDefinition::new("../bad", "Unsafe")
+    match save_pipeline(dir, unsafe_pipeline) {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Ok(_) => abort("expected unsafe id error")
+    }
+    match load_pipeline_by_id(dir, "plan") {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Ok(_) => abort("expected reserved load error")
+    }
+  })
+}
+
+///|
+async test "per-step logs read offsets and errors" {
+  with_run_temp_dir(async fn(dir) {
+    let record = @core.create_run_record(
+      "run-step-logs",
+      "pipeline-logs",
+      100L,
+      ["step1", "step2"],
+    )
+    match save_run_record(dir, record) {
+      Ok(_) => ()
+      Err(error) => abort("save run failed: \{error.message}")
+    }
+    append_step_log(dir, "run-step-logs", "step1", "one\n")
+    append_step_log(dir, "run-step-logs", "step2", "two\n")
+    let chunk = match read_step_logs(dir, "run-step-logs", "step1", 0) {
+      Ok(chunk) => chunk
+      Err(error) => abort("read step logs failed: \{error.message}")
+    }
+    assert_eq(chunk.content, "one\n")
+    assert_eq(chunk.offset, 0)
+    assert_eq(chunk.next_offset, 4)
+    assert_true(!chunk.eof)
+    let partial = match read_step_logs(dir, "run-step-logs", "step2", 1) {
+      Ok(chunk) => chunk
+      Err(error) => abort("read partial step logs failed: \{error.message}")
+    }
+    assert_eq(partial.content, "wo\n")
+    assert_eq(partial.next_offset, 4)
+    let missing_step = match read_step_logs(dir, "run-step-logs", "nope", 0) {
+      Ok(_) => abort("expected missing step error")
+      Err(error) => error
+    }
+    assert_eq(missing_step.code, @shared.ErrorCode::NotFound)
+    match read_step_logs(dir, "missing-run", "step1", 0) {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::NotFound)
+      Ok(_) => abort("expected missing run error")
+    }
+    let finished = {
+      ..record,
+      status: @shared.RunStatus::Succeeded,
+      finished_at: Some(200L),
+    }
+    match save_run_record(dir, finished) {
+      Ok(_) => ()
+      Err(error) => abort("save finished failed: \{error.message}")
+    }
+    let terminal = match read_step_logs(dir, "run-step-logs", "step1", 0) {
+      Ok(chunk) => chunk
+      Err(error) => abort("read terminal step logs failed: \{error.message}")
+    }
+    assert_true(terminal.eof)
+  })
+}
