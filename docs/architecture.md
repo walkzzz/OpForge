@@ -94,6 +94,16 @@ options("allow-experimental-packages": true)
     -> runtime 顺序执行器（内置 text.length / 无 shell 子进程 Worker）
     -> runtime 持久化（runs/<id>/run.json、logs/<step>.log、steps/<step>/{input,output}）
     -> 超时/取消/重试与增量日志 LogChunk
+完整 API 与 CLI（v0.1.6）
+  POST/GET /api/v1/pipelines, GET/PUT/DELETE /api/v1/pipelines/{id}
+    -> backend 解码/请求体限制/Content-Type/统一错误映射（413/415/405/422/400）
+    -> core build_execution_plan 保存前校验
+    -> runtime save_pipeline/list_pipelines/delete_pipeline（pipelines/<id>.json）
+  GET /api/v1/runs?status=&pipeline_id=&page=&page_size= 与 .../steps/{step}/logs
+    -> runtime list_run_records 过滤分页 / read_step_logs
+  CLI（cmd/main，argparse）
+    -> 全局 --server/--json/OPFORGE_SERVER；pipeline save 409 自动 PUT
+    -> 人类可读摘要或原样 JSON；退出码 0/1/2/3；连接失败明确提示
 ```
 
 静态资源路径常量集中在 `backend/router.mbt`：
@@ -101,7 +111,7 @@ options("allow-experimental-packages": true)
 - `INDEX_HTML_PATH = "backend/index.html"`
 - `FRONTEND_JS_PATH = "_build/js/debug/build/frontend/frontend.js"`
 
-后端默认监听 `127.0.0.1:8080`，可通过环境变量 `OPFORGE_ADDR` 覆盖（格式 `ip:port`）。算子注册表数据目录默认 `data`，可通过 `OPFORGE_DATA_DIR` 覆盖；首次空库启动默认写入 `examples/operators/` 种子，设置 `OPFORGE_NO_SEED=1` 可关闭。接口说明见 [api-operators.md](api-operators.md)。
+后端默认监听 `127.0.0.1:8080`，可通过环境变量 `OPFORGE_ADDR` 覆盖（格式 `ip:port`）。算子注册表数据目录默认 `data`，可通过 `OPFORGE_DATA_DIR` 覆盖；首次空库启动默认写入 `examples/operators/` 种子，设置 `OPFORGE_NO_SEED=1` 可关闭。请求体默认上限 1 MiB，可通过 `OPFORGE_MAX_BODY_BYTES` 覆盖。CLI 默认服务地址为 `http://127.0.0.1:8080`，可通过 `--server` 或 `OPFORGE_SERVER` 覆盖。接口说明见 [api.md](api.md)。
 
 ## 6. 常用命令
 
@@ -127,16 +137,20 @@ moon run tools/quality --target native -- mutation --list
 moon run tools/quality --target native -- mutation --max-mutants 20 --min-score 60
 ```
 
-测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.5.md](quality/sprint-0.1.5.md)。
+测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.6.md](quality/sprint-0.1.6.md)。
 
 CLI：
 
 ```bash
 moon run cmd/main --target native -- version
+moon run cmd/main --target native -- operator list --json
+moon run cmd/main --target native -- pipeline validate --file examples/pipelines/count_text.json
+moon run cmd/main --target native -- run start --pipeline-id pipeline-count-text --run-id demo-run --json
+sh scripts/e2e.sh
 ```
 
 ## 7. 当前迭代与后续扩展
 
-- 当前：Sprint 5 / v0.1.5 执行引擎 MVP 与 Worker 适配（[规格](../specs/005-sprint-0.1.5-execution-engine/spec.md)）
-- 已落地：`shared` `ProcessCommand`/`RunRequest`/`LogChunk`；`core` 运行状态机；`runtime` 运行记录/日志/取消持久化、内置与子进程执行器、超时/取消/重试；`backend` 运行 API 与端到端测试；`docs/execution.md`。
-- 后续：Sprint 6 完整 REST API 与 CLI，Sprint 7 Web 控制台，Sprint 8 MCP 服务端。
+- 当前：Sprint 6 / v0.1.6 完整 REST API 与 CLI（[规格](../specs/006-sprint-0.1.6-api-cli/spec.md)）
+- 已落地：流水线 CRUD API 与持久化；运行列表分页/过滤与单步骤日志；统一请求体限制/Content-Type/405/422/400 状态码映射；完整 `argparse` CLI 与退出码/JSON 输出；`docs/api.md`、`scripts/e2e.sh`。
+- 后续：Sprint 7 Rabbita Web 控制台，Sprint 8 MCP 服务端。

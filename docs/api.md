@@ -1,0 +1,189 @@
+# opforge REST API（v0.1.6）
+
+本文档汇总 opforge 后端全部 HTTP 接口、状态码与错误码。协议模型见 [protocol.md](protocol.md)，算子字段细节见 [api-operators.md](api-operators.md)，流水线 DSL 见 [pipeline-dsl.md](pipeline-dsl.md)，执行与进程契约见 [execution.md](execution.md)。
+
+- 基础地址默认：`http://127.0.0.1:8080`（`OPFORGE_ADDR` 可覆盖）
+- API 前缀：`/api/v1`
+- 编码：UTF-8 JSON
+- 成功响应：`ApiResponse[T]` → `{"ok":true,"data":...}`
+- 失败响应：`ApiResponse[T]` → `{"ok":false,"error":{"code":"...","message":"..."}}`
+- 例外：未知路由保留 Sprint 1 的 `ApiErrorEnvelope` → `{"error":{"code":"NOT_FOUND","message":"route not found: ..."}}`
+
+## 1. 通用约定
+
+### 1.1 请求体
+
+- 默认最大请求体 `1,048,576` 字节；环境变量 `OPFORGE_MAX_BODY_BYTES` 可覆盖，非法值或非正数回退默认。
+- 超限返回 `413 PAYLOAD_TOO_LARGE`。
+- 仅 `POST` / `PUT` 校验 `Content-Type`：空值接受；包含 `application/json` 或 `text/plain` 接受；其它返回 `415 UNSUPPORTED_MEDIA_TYPE`。
+- JSON 解析失败返回 `400 INVALID_JSON`；JSON 合法但模型/参数非法返回 `400 VALIDATION_ERROR`。
+
+### 1.2 状态码与错误码
+
+| HTTP | code | 场景 |
+| --- | --- | --- |
+| 400 | `INVALID_JSON` | 请求体不是合法 JSON |
+| 400 | `VALIDATION_ERROR` | 字段/参数/分页/请求选项非法、路径 id 非法 |
+| 404 | `NOT_FOUND` | 资源/运行/步骤/流水线/算子不存在；未知路由 |
+| 405 | `METHOD_NOT_ALLOWED` | 已知路径使用了不支持的方法 |
+| 408 | `TIMEOUT` | 超时 |
+| 409 | `CONFLICT` | 重复创建、运行 id 已存在、非法状态迁移、`CANCELLED` |
+| 413 | `PAYLOAD_TOO_LARGE` | 请求体超限 |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` | Content-Type 不支持 |
+| 422 | `UNPROCESSABLE_ENTITY` | 流水线创建/更新语义校验失败 |
+| 500 | `EXECUTION_FAILED` / `INTERNAL_ERROR` | 执行失败 / 内部错误 |
+
+### 1.3 分页参数
+
+列表接口使用 `page`（`>= 1`，默认 1）与 `page_size`（`1..100`，默认 20）。非法值返回 `400 VALIDATION_ERROR`。
+
+## 2. 健康检查与静态资源
+
+| 方法 | 路径 | 说明 | 成功 |
+| --- | --- | --- | --- |
+| GET | `/api/v1/health` | 健康检查 | 200 `HealthResponse` |
+| GET | `/` | Web 页面（`backend/index.html`） | 200 HTML |
+| GET | `/frontend.js` | 前端 JS 构建产物 | 200 JS / 503 `FRONTEND_NOT_BUILT` |
+
+```bash
+curl http://127.0.0.1:8080/api/v1/health
+# {"status":"ok","service":"opforge","version":"0.1.6"}
+```
+
+## 3. 算子 API
+
+| 方法 | 路径 | 说明 | 成功 |
+| --- | --- | --- | --- |
+| POST | `/api/v1/operators` | 注册算子 | 201 `OperatorDescriptor` |
+| GET | `/api/v1/operators` | 列表/筛选/分页 | 200 `OperatorListResult` |
+| GET | `/api/v1/operators/{id}` | 最新 active 版本 | 200 `OperatorDescriptor` |
+| GET | `/api/v1/operators/{id}/versions/{ver}` | 指定版本 | 200 `OperatorDescriptor` |
+| PUT | `/api/v1/operators/{id}/versions/{ver}` | 更新草稿/定义 | 200 `OperatorDescriptor` |
+| POST | `/api/v1/operators/{id}/versions/{ver}/activate` | 激活 | 200 `OperatorDescriptor` |
+| POST | `/api/v1/operators/{id}/versions/{ver}/deprecate` | 废弃 | 200 `OperatorDescriptor` |
+| DELETE | `/api/v1/operators/{id}/versions/{ver}` | 删除 | 200 `OperatorDescriptor` |
+
+列表查询参数：`status`（`draft|active|deprecated`，大小写不敏感）、`category`、`modality`、`tag`、`keyword`、`page`、`page_size`。
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/v1/operators \
+  -H "Content-Type: application/json" \
+  -d @examples/operators/text_length.json
+```
+
+字段与生命周期规则见 [api-operators.md](api-operators.md)。
+
+## 4. 流水线 API
+
+| 方法 | 路径 | 说明 | 成功 |
+| --- | --- | --- | --- |
+| POST | `/api/v1/pipelines/validate` | 校验流水线（返回报告，无论有效与否均 200） | 200 `ValidationReport` |
+| POST | `/api/v1/pipelines/plan` | 生成执行计划；语义非法 400 | 200 `ExecutionPlan` |
+| POST | `/api/v1/pipelines` | 创建并保存（保存前校验） | 201 `PipelineDefinition` |
+| GET | `/api/v1/pipelines` | 列出全部已保存流水线（按 id 字典序升序） | 200 `Array[PipelineDefinition]` |
+| GET | `/api/v1/pipelines/{id}` | 查看指定流水线 | 200 `PipelineDefinition` |
+| PUT | `/api/v1/pipelines/{id}` | 更新（body.id 必须等于路径 id，重新校验） | 200 `PipelineDefinition` |
+| DELETE | `/api/v1/pipelines/{id}` | 删除并返回被删定义 | 200 `PipelineDefinition` |
+
+持久化路径：`{data_dir}/pipelines/<id>.json`（临时文件 + 原子 rename）。保留 id `validate`、`plan` 与非安全路径 id 返回 `400 VALIDATION_ERROR`。
+
+创建/更新错误语义：
+
+- 已存在同名 id（POST）：`409 CONFLICT`
+- 语义校验失败（POST/PUT）：`422 UNPROCESSABLE_ENTITY`（message 含首个校验问题）
+- 更新/查询/删除不存在：`404 NOT_FOUND`
+- PUT body.id 与路径不一致：`400 VALIDATION_ERROR`
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/v1/pipelines \
+  -H "Content-Type: application/json" \
+  -d @examples/pipelines/count_text.json
+
+curl http://127.0.0.1:8080/api/v1/pipelines
+curl http://127.0.0.1:8080/api/v1/pipelines/pipeline-count-text
+curl -X DELETE http://127.0.0.1:8080/api/v1/pipelines/pipeline-count-text
+```
+
+## 5. 运行 API
+
+| 方法 | 路径 | 说明 | 成功 |
+| --- | --- | --- | --- |
+| POST | `/api/v1/runs` | 提交运行（内联 `pipeline` 或已保存 `pipeline_id`） | 200 `RunRecord` |
+| GET | `/api/v1/runs` | 运行列表（过滤/分页） | 200 `RunListResult` |
+| GET | `/api/v1/runs/{id}` | 运行详情 | 200 `RunRecord` |
+| GET | `/api/v1/runs/{id}/logs?offset=` | 全运行日志增量 | 200 `LogChunk` |
+| GET | `/api/v1/runs/{id}/steps/{step_id}/logs?offset=` | 单步骤日志增量 | 200 `LogChunk` |
+| POST | `/api/v1/runs/{id}/cancel` | 请求取消运行 | 200 `RunRecord`（当前记录） |
+
+运行列表查询参数：
+
+- `status`：`Pending|Running|Succeeded|Failed|Cancelled`（大小写不敏感）
+- `pipeline_id`：按流水线 id 过滤
+- `page` / `page_size`
+
+响应形状（`RunListResult`）：
+
+```json
+{
+  "ok": true,
+  "data": {
+    "items": [ ...RunRecord... ],
+    "total": 3,
+    "page": 1,
+    "page_size": 20
+  }
+}
+```
+
+排序：`created_at` 降序、`id` 升序。`offset` 必须为非负整数，否则 `400 VALIDATION_ERROR`；运行或步骤不存在 `404 NOT_FOUND`。
+
+```bash
+# 使用已保存流水线运行（外部输入放 data/inputs/raw_text）
+curl -X POST http://127.0.0.1:8080/api/v1/runs \
+  -H "Content-Type: application/json" \
+  -d '{"run_id":"demo-run","pipeline_id":"pipeline-count-text","timeout_ms":5000}'
+
+curl "http://127.0.0.1:8080/api/v1/runs?status=succeeded&page=1&page_size=20"
+curl http://127.0.0.1:8080/api/v1/runs/demo-run
+curl "http://127.0.0.1:8080/api/v1/runs/demo-run/logs?offset=0"
+curl "http://127.0.0.1:8080/api/v1/runs/demo-run/steps/count/logs?offset=0"
+curl -X POST http://127.0.0.1:8080/api/v1/runs/demo-run/cancel
+```
+
+字段与执行规则见 [execution.md](execution.md)。
+
+## 6. 方法与路由边界
+
+- 已知路径使用了不支持的方法（例如 `GET /api/v1/pipelines/validate`、`DELETE /api/v1/runs`）返回 `405 METHOD_NOT_ALLOWED`（`ApiResponse` 包装）。
+- 未知路径返回 `404`（保留 `ApiErrorEnvelope` 兼容形状）。
+- 非法 JSON 请求体返回 `400 INVALID_JSON`；合法 JSON 但字段缺失/类型不符返回 `400 VALIDATION_ERROR`。
+
+## 7. 环境变量
+
+| 变量 | 默认 | 说明 |
+| --- | --- | --- |
+| `OPFORGE_ADDR` | `127.0.0.1:8080` | 后端监听地址 `ip:port` |
+| `OPFORGE_DATA_DIR` | `data` | 数据目录（注册表、运行、日志、已保存流水线） |
+| `OPFORGE_NO_SEED` | 未设置 | 设为 `1`/`true` 禁止首次空库写入示例算子 |
+| `OPFORGE_MAX_BODY_BYTES` | `1048576` | 请求体大小上限（UTF-8 字节） |
+| `OPFORGE_SERVER` | `http://127.0.0.1:8080` | CLI 默认服务端地址 |
+
+## 8. CLI 对应关系
+
+CLI 通过 `--server <url>`（或 `OPFORGE_SERVER`）访问上述 API，`--json` 原样输出 API 响应 JSON：
+
+| CLI | API |
+| --- | --- |
+| `opforge version` | 无（本地版本；`--json` 输出 `{"version":"0.1.6"}`） |
+| `opforge operator list` | `GET /api/v1/operators` |
+| `opforge operator get <id> [--version <ver>]` | `GET /api/v1/operators/{id}[/versions/{ver}]` |
+| `opforge operator register --file <path>` | `POST /api/v1/operators` |
+| `opforge operator activate <id> <ver>` | `POST /api/v1/operators/{id}/versions/{ver}/activate` |
+| `opforge operator deprecate <id> <ver>` | `POST /api/v1/operators/{id}/versions/{ver}/deprecate` |
+| `opforge pipeline validate --file <path>` | `POST /api/v1/pipelines/validate`（报告无效退出码 1） |
+| `opforge pipeline save --file <path>` | 先 `POST /api/v1/pipelines`，409 时自动 `PUT /api/v1/pipelines/{id}` |
+| `opforge pipeline list|get|delete` | `GET /api/v1/pipelines[/{id}]` / `DELETE /api/v1/pipelines/{id}` |
+| `opforge run start` | `POST /api/v1/runs` |
+| `opforge run list|get|logs|cancel` | 对应运行接口（`run logs` 支持 `--offset`、`--step`） |
+
+退出码：`0` 成功；`1` 通用错误/本地文件失败/HTTP 4xx/`pipeline validate` 报告无效；`2` 参数错误；`3` HTTP 5xx 或连接失败。
