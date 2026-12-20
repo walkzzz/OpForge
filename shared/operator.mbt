@@ -65,6 +65,35 @@ pub fn Capabilities::new(cpu : Bool, gpu : Bool) -> Capabilities {
 }
 
 ///|
+/// Command template for a process-based operator. Arguments are executed as an
+/// argv array without a shell; placeholders are expanded by the runtime.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct ProcessCommand {
+  program : String
+  args : Array[String]
+}
+
+///|
+pub extend ProcessCommand with Eq::{not_equal, equal}
+
+///|
+pub extend ProcessCommand with Debug::{to_repr}
+
+///|
+pub extend ProcessCommand with ToJson::{to_json}
+
+///|
+pub extend ProcessCommand with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+pub fn ProcessCommand::new(
+  program : String,
+  args : Array[String],
+) -> ProcessCommand {
+  { program, args, }
+}
+
+///|
 /// Complete operator descriptor shared by registry, planner, API and MCP.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct OperatorDescriptor {
@@ -82,6 +111,7 @@ pub(all) struct OperatorDescriptor {
   status : OperatorStatus
   created_at : Int64
   updated_at : Int64
+  process_command : ProcessCommand?
 }
 
 ///|
@@ -117,5 +147,6 @@ pub fn OperatorDescriptor::new(
     status: Draft,
     created_at: 0L,
     updated_at: 0L,
+    process_command: None,
   }
 }
