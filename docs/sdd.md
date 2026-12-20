@@ -194,4 +194,10 @@ specs/
 - 目标版本：`0.1.5`
 - 主题：执行引擎 MVP 与 Worker 适配
 - 状态：`Released`（执行文档 `docs/execution.md`，质量报告 `docs/quality/sprint-0.1.5.md`）
-- 下一迭代：`0.1.6` 完整 REST API 与 CLI（规格包待创建）
+
+已完成的第六个规格包：[specs/006-sprint-0.1.6-api-cli/spec.md](../specs/006-sprint-0.1.6-api-cli/spec.md)
+
+- 目标版本：`0.1.6`
+- 主题：完整 REST API 与 CLI
+- 状态：`Released`（接口文档 `docs/api.md`，质量报告 `docs/quality/sprint-0.1.6.md`）
+- 下一迭代：`0.1.7` Rabbita Web 控制台
