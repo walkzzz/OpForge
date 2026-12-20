@@ -3,6 +3,7 @@
 - 周期：第 5–6 周（2 周）
 - 前置版本：`v0.1.2`
 - 里程碑：M2 领域核心可用
+- 状态：`Done`（`v0.1.3` 已发布，规格包 [specs/003-sprint-0.1.3-operator-registry/](../specs/003-sprint-0.1.3-operator-registry/spec.md)，接口文档 [docs/api-operators.md](../docs/api-operators.md)，质量报告 [docs/quality/sprint-0.1.3.md](../docs/quality/sprint-0.1.3.md)）
 - 关联文档：[roadmap.md](../roadmap.md)
 
 ## 目标
@@ -27,12 +28,12 @@
 
 ## 任务清单
 
-- [ ] **S3-T1** `core` 定义 `OperatorStore` 接口（按 id/version 读写、列举、删除），以依赖注入方式供注册表使用，便于测试替换内存实现。
-- [ ] **S3-T2** 注册表服务：`register`（校验 `OperatorDescriptor` 合法性、处理同 id 多版本）、`get(id, version?)`（缺省取最新 active）、`list(filter)`（category/modality/tag/status、关键字、分页排序）、`update`、`deprecate`、`delete`（仅 draft 可物理删除）。
-- [ ] **S3-T3** 生命周期状态机：`draft -> active -> deprecated`，非法迁移返回冲突错误；`active` 版本唯一性规则与版本号比较策略。
-- [ ] **S3-T4** `runtime` JSON 持久化：数据目录约定（`data/operators.json`，支持 `OPFORGE_DATA_DIR` 覆盖）、临时文件 + 原子 rename、加载校验、损坏文件备份与明确报错。
-- [ ] **S3-T5** 种子数据：启动时若注册表为空，写入内置示例算子（如 `text.length` 进程内、`echo` 子进程），数据放入 `examples/`。
-- [ ] **S3-T6** 后端 API：
+- [x] **S3-T1** `core` 定义 `OperatorStore` 接口（按 id/version 读写、列举、删除），以依赖注入方式供注册表使用，便于测试替换内存实现。
+- [x] **S3-T2** 注册表服务：`register`（校验 `OperatorDescriptor` 合法性、处理同 id 多版本）、`get(id, version?)`（缺省取最新 active）、`list(filter)`（category/modality/tag/status、关键字、分页排序）、`update`、`deprecate`、`delete`（仅 draft 可物理删除）。
+- [x] **S3-T3** 生命周期状态机：`draft -> active -> deprecated`，非法迁移返回冲突错误；`active` 版本唯一性规则与版本号比较策略。
+- [x] **S3-T4** `runtime` JSON 持久化：数据目录约定（`data/operators.json`，支持 `OPFORGE_DATA_DIR` 覆盖）、临时文件 + 原子 rename、加载校验、损坏文件备份与明确报错。
+- [x] **S3-T5** 种子数据：启动时若注册表为空，写入内置示例算子（如 `text.length` 进程内、`echo` 子进程），数据放入 `examples/`。
+- [x] **S3-T6** 后端 API：
   - `POST /api/v1/operators` 注册
   - `GET /api/v1/operators` 列表筛选
   - `GET /api/v1/operators/{id}`、`GET /api/v1/operators/{id}/versions/{ver}`
@@ -40,8 +41,8 @@
   - `POST /api/v1/operators/{id}/versions/{ver}/activate|deprecate`
   - `DELETE /api/v1/operators/{id}/versions/{ver}`
   - 统一 `ApiResponse` 包装、错误码映射 HTTP 状态码。
-- [ ] **S3-T7** 测试：注册表单元测试（版本、状态迁移、筛选、重复注册、并发写保护）；持久化往返与损坏恢复测试；API 端到端测试（合法/非法/不存在/冲突）。
-- [ ] **S3-T8** 文档：`docs/api-operators.md` 接口说明与示例请求/响应。
+- [x] **S3-T7** 测试：注册表单元测试（版本、状态迁移、筛选、重复注册、并发写保护）；持久化往返与损坏恢复测试；API 端到端测试（合法/非法/不存在/冲突）。
+- [x] **S3-T8** 文档：`docs/api-operators.md` 接口说明与示例请求/响应。
 
 ## 交付物
 
@@ -51,18 +52,18 @@
 
 ## 验收标准
 
-- [ ] 可注册新算子、激活、废弃、查询列表与详情，操作结果重启后端后仍存在
-- [ ] 同 id 多版本互不覆盖；重复注册同版本返回冲突错误
-- [ ] 非法生命周期迁移返回 409 并带明确错误码
-- [ ] 筛选与分页结果正确、排序稳定
-- [ ] 数据文件损坏时服务不崩溃，保留备份并返回可读日志
-- [ ] 端到端测试通过；`make verify` 全绿
+- [x] 可注册新算子、激活、废弃、查询列表与详情，操作结果重启后端后仍存在
+- [x] 同 id 多版本互不覆盖；重复注册同版本返回冲突错误
+- [x] 非法生命周期迁移返回 409 并带明确错误码
+- [x] 筛选与分页结果正确、排序稳定
+- [x] 数据文件损坏时服务不崩溃，保留备份并返回可读日志
+- [x] 端到端测试通过；`make verify` 全绿
 
 ## 发布动作
 
-- [ ] `CHANGELOG.md` 更新 `0.1.3`
-- [ ] `moon.mod` 版本更新为 `0.1.3`
-- [ ] 打 tag：`v0.1.3`
+- [x] `CHANGELOG.md` 更新 `0.1.3`
+- [x] `moon.mod` 版本更新为 `0.1.3`
+- [x] 打 tag：`v0.1.3`
 
 ## 风险与缓解
 
