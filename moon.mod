@@ -15,7 +15,7 @@ version = "0.1.2"
 
 readme = "README.mbt.md"
 
-repository = ""
+repository = "https://github.com/walkzzz/OpForge"
 
 license = "Apache-2.0"
 
