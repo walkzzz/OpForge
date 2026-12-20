@@ -110,6 +110,7 @@
 | `capabilities` | `Capabilities` | 能力声明 |
 | `status` | `OperatorStatus` | 生命周期状态 |
 | `created_at` / `updated_at` | `Int64` | 毫秒时间戳（JSON 为字符串） |
+| `process_command` | `ProcessCommand?` | 可选（Sprint 5 新增）；进程算子命令模板 `{ program, args }`，省略时为 `None` |
 
 构造函数：`OperatorDescriptor::new(id, name, version)` 提供安全默认值（`schema_version="1.0"`、`Builtin`、`Draft`、CPU 能力、空参数等）。
 
@@ -337,3 +338,59 @@ moon test --deny-warn --target native backend --filter "golden"
 - `DataBinding`：`step_id`、`input_name`、`source_step?`（省略表示外部输入）。
 - `step_params`：`Map[String, Map[String, ParamValue]]`，包含步骤参数与填充的默认值。
 - `ordered_steps` 为按步骤声明顺序稳定排序的拓扑序。
+---
+
+## 11. 运行提交与日志协议（v0.1.5，`shared/execution.mbt`）
+
+执行模型、数据目录布局、子进程算子契约与错误码详见 [docs/execution.md](execution.md)。
+
+### 11.1 ProcessCommand
+
+```json
+{
+  "program": "git",
+  "args": ["-C", "{data_dir}/repo", "bundle", "create", "{output_dir}/out.bundle", "--all"]
+}
+```
+
+- `program` 与 `args` 直接作为 argv 执行，不经过 shell；占位符见执行文档。
+- 作为 `OperatorDescriptor.process_command` 可选字段保存；旧 JSON 省略该字段时解码为 `None`。
+
+### 11.2 RunRequest
+
+```json
+{
+  "run_id": "run-1",
+  "pipeline_id": "saved-pipeline",
+  "pipeline": null,
+  "timeout_ms": 1000,
+  "run_timeout_ms": 5000,
+  "max_retries": 2
+}
+```
+
+- 全部字段可选；`pipeline` 与 `pipeline_id` 至少提供一个。
+- `timeout_ms`（步骤超时）、`run_timeout_ms`（运行总超时）须为正整数；`max_retries` 须非负。
+- 运行接口详见 [specs/005-sprint-0.1.5-execution-engine/contracts/run-api.md](../specs/005-sprint-0.1.5-execution-engine/contracts/run-api.md)。
+
+### 11.3 LogChunk
+
+```json
+{
+  "run_id": "run-1",
+  "offset": 0,
+  "next_offset": 123,
+  "content": "...",
+  "eof": true
+}
+```
+
+- 按 `offset` 从步骤日志顺序拼接结果中读取增量；`eof` 在运行终态且已读到当前日志末尾时为 `true`。
+
+### 11.4 运行数据目录
+
+- `runs/<run_id>/run.json`：`RunRecord`（原子写）。
+- `runs/<run_id>/logs/<step_id>.log`：步骤日志（追加）。
+- `runs/<run_id>/steps/<step_id>/{input,output}`：数据文件目录。
+- `runs/<run_id>/cancel`：取消标记。
+- `inputs/<name>`：外部输入；`pipelines/<pipeline_id>.json`：保存的流水线。
