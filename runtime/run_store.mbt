@@ -322,12 +322,12 @@ pub async fn load_pipeline_by_id(
   data_dir : String,
   pipeline_id : String,
 ) -> Result[@shared.PipelineDefinition, @shared.OpforgeError] {
-  if !is_safe_component(pipeline_id) {
+  if !is_safe_component(pipeline_id) || is_reserved_pipeline_id(pipeline_id) {
     return Err(
       @shared.OpforgeError::validation("invalid pipeline id '\{pipeline_id}'"),
     )
   }
-  let path = join_path(join_path(data_dir, "pipelines"), "\{pipeline_id}.json")
+  let path = pipeline_file_path(data_dir, pipeline_id)
   let exists = @fs.exists(path) catch { _ => false }
   if !exists {
     return Err(
@@ -353,5 +353,182 @@ pub async fn load_pipeline_by_id(
       Err(
         @shared.OpforgeError::internal("pipeline '\{pipeline_id}' is corrupt"),
       )
+  }
+}
+
+///|
+/// Pipeline ids `validate` and `plan` are reserved by the validation/planning
+/// routes.
+pub fn is_reserved_pipeline_id(pipeline_id : String) -> Bool {
+  pipeline_id == "validate" || pipeline_id == "plan"
+}
+
+///|
+/// Path of a saved pipeline definition file.
+pub fn pipeline_file_path(data_dir : String, pipeline_id : String) -> String {
+  join_path(join_path(data_dir, "pipelines"), "\{pipeline_id}.json")
+}
+
+///|
+/// Whether a saved pipeline file exists.
+pub async fn pipeline_exists(data_dir : String, pipeline_id : String) -> Bool {
+  if !is_safe_component(pipeline_id) || is_reserved_pipeline_id(pipeline_id) {
+    return false
+  }
+  @fs.exists(pipeline_file_path(data_dir, pipeline_id)) catch {
+    _ => false
+  }
+}
+
+///|
+/// Persist a pipeline definition atomically to `pipelines/<id>.json`.
+pub async fn save_pipeline(
+  data_dir : String,
+  pipeline : @shared.PipelineDefinition,
+) -> Result[Unit, @shared.OpforgeError] {
+  if !is_safe_component(pipeline.id) || is_reserved_pipeline_id(pipeline.id) {
+    return Err(
+      @shared.OpforgeError::validation("invalid pipeline id '\{pipeline.id}'"),
+    )
+  }
+  let dir = join_path(data_dir, "pipelines")
+  let path = pipeline_file_path(data_dir, pipeline.id)
+  let tmp_path = "\{path}.tmp"
+  match ensure_data_dir(dir) {
+    Some(message) => return Err(@shared.OpforgeError::internal(message))
+    None => ()
+  }
+  let text = pipeline.to_json().stringify()
+  match write_temp_file(tmp_path, text) {
+    Some(message) => return Err(@shared.OpforgeError::internal(message))
+    None => ()
+  }
+  match replace_file(tmp_path, path) {
+    Some(message) => {
+      @fs.remove(tmp_path, allow_missing=true) catch {
+        _ => ()
+      }
+      Err(@shared.OpforgeError::internal(message))
+    }
+    None => Ok(())
+  }
+}
+
+///|
+/// List all saved pipelines sorted by id.
+pub async fn list_pipelines(
+  data_dir : String,
+) -> Result[Array[@shared.PipelineDefinition], @shared.OpforgeError] {
+  let root = join_path(data_dir, "pipelines")
+  let exists = @fs.exists(root) catch { _ => false }
+  if !exists {
+    return Ok([])
+  }
+  let names = @fs.readdir(root, sort=true) catch {
+    _ =>
+      return Err(
+        @shared.OpforgeError::internal("failed to list pipelines directory"),
+      )
+  }
+  let pipelines : Array[@shared.PipelineDefinition] = []
+  for name in names {
+    if name.has_suffix(".json") {
+      let id = name[:name.length() - 5].to_owned()
+      match load_pipeline_by_id(data_dir, id) {
+        Ok(pipeline) => pipelines.push(pipeline)
+        Err(error) =>
+          eprintln(
+            "opforge runtime: skipping pipeline '\{id}': \{error.message}",
+          )
+      }
+    }
+  }
+  pipelines.sort_by((a, b) => compare_pipeline_ids(a.id, b.id))
+  Ok(pipelines)
+}
+
+///|
+/// Delete a saved pipeline and return the deleted definition.
+pub async fn delete_pipeline(
+  data_dir : String,
+  pipeline_id : String,
+) -> Result[@shared.PipelineDefinition, @shared.OpforgeError] {
+  let pipeline = match load_pipeline_by_id(data_dir, pipeline_id) {
+    Ok(pipeline) => pipeline
+    Err(error) => return Err(error)
+  }
+  let path = pipeline_file_path(data_dir, pipeline_id)
+  @fs.remove(path, allow_missing=true) catch {
+    _ =>
+      return Err(
+        @shared.OpforgeError::internal(
+          "failed to delete pipeline '\{pipeline_id}'",
+        ),
+      )
+  }
+  Ok(pipeline)
+}
+
+///|
+/// Read logs for one step of a run from `offset`.
+pub async fn read_step_logs(
+  data_dir : String,
+  run_id : String,
+  step_id : String,
+  offset : Int32,
+) -> Result[@shared.LogChunk, @shared.OpforgeError] {
+  let record = match load_run_record(data_dir, run_id) {
+    Ok(record) => record
+    Err(error) => return Err(error)
+  }
+  let mut found = false
+  for step in record.steps {
+    if step.step_id == step_id {
+      found = true
+    }
+  }
+  if !found {
+    return Err(
+      @shared.OpforgeError::not_found(
+        "step '\{step_id}' not found in run '\{run_id}'",
+      ),
+    )
+  }
+  if !is_safe_component(step_id) {
+    return Err(@shared.OpforgeError::validation("invalid step id '\{step_id}'"))
+  }
+  let path = step_log_path(data_dir, run_id, step_id)
+  let exists = @fs.exists(path) catch { _ => false }
+  let full = if exists { @fs.read_text(path) catch { _ => "" } } else { "" }
+  let total = full.length()
+  let start = if offset < 0 {
+    0
+  } else if offset > total {
+    total
+  } else {
+    offset
+  }
+  let content = full[start:total].to_owned()
+  let eof = run_is_terminal(record.status)
+  Ok(@shared.LogChunk::new(run_id, start, total, content, eof))
+}
+
+///|
+/// Lexicographic comparison for pipeline ids (String::compare is SHORTLEX).
+fn compare_pipeline_ids(a : String, b : String) -> Int32 {
+  let limit = if a.length() < b.length() { a.length() } else { b.length() }
+  for i = 0; i < limit; i = i + 1 {
+    if a[i] != b[i] {
+      return if a[i] < b[i] { -1 } else { 1 }
+    }
+  }
+  let a_len = a.length()
+  let b_len = b.length()
+  if a_len == b_len {
+    0
+  } else if a_len < b_len {
+    -1
+  } else {
+    1
   }
 }
