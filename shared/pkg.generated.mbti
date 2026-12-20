@@ -7,7 +7,7 @@ import {
 }
 
 // Values
-pub const OPFORGE_VERSION : String = "0.1.3"
+pub const OPFORGE_VERSION : String = "0.1.4"
 
 pub const SCHEMA_VERSION : String = "1.0"
 
@@ -64,6 +64,19 @@ pub fn Capabilities::to_json(Self) -> @json.Json
 pub fn Capabilities::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct DataBinding {
+  step_id : String
+  input_name : String
+  source_step : String?
+}
+pub fn DataBinding::equal(Self, Self) -> Bool
+pub fn DataBinding::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn DataBinding::new(String, String, String?) -> Self
+pub fn DataBinding::not_equal(Self, Self) -> Bool
+pub fn DataBinding::to_json(Self) -> @json.Json
+pub fn DataBinding::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct DataRef {
   name : String
   media_type : String?
@@ -106,6 +119,21 @@ pub fn ErrorSummary::new(String, String) -> Self
 pub fn ErrorSummary::not_equal(Self, Self) -> Bool
 pub fn ErrorSummary::to_json(Self) -> @json.Json
 pub fn ErrorSummary::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ExecutionPlan {
+  schema_version : String
+  pipeline_id : String
+  ordered_steps : Array[PlannedStep]
+  step_params : Map[String, Map[String, ParamValue]]
+  data_bindings : Array[DataBinding]
+}
+pub fn ExecutionPlan::equal(Self, Self) -> Bool
+pub fn ExecutionPlan::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ExecutionPlan::new(String, Array[PlannedStep], Map[String, Map[String, ParamValue]], Array[DataBinding]) -> Self
+pub fn ExecutionPlan::not_equal(Self, Self) -> Bool
+pub fn ExecutionPlan::to_json(Self) -> @json.Json
+pub fn ExecutionPlan::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct HealthResponse {
@@ -337,6 +365,20 @@ pub fn PipelineDefinition::to_json(Self) -> @json.Json
 pub fn PipelineDefinition::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PlannedStep {
+  step_id : String
+  operator_id : String
+  operator_version : String
+  runtime_kind : RuntimeKind
+}
+pub fn PlannedStep::equal(Self, Self) -> Bool
+pub fn PlannedStep::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn PlannedStep::new(String, String, String, RuntimeKind) -> Self
+pub fn PlannedStep::not_equal(Self, Self) -> Bool
+pub fn PlannedStep::to_json(Self) -> @json.Json
+pub fn PlannedStep::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct RunRecord {
   schema_version : String
   id : String
@@ -416,6 +458,7 @@ pub(all) struct StepSpec {
   params : Map[String, ParamValue]
   inputs : Array[DataRef]
   outputs : Array[DataRef]
+  required_capabilities : Capabilities?
 }
 pub fn StepSpec::equal(Self, Self) -> Bool
 pub fn StepSpec::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -423,6 +466,45 @@ pub fn StepSpec::new(String, OperatorRef) -> Self
 pub fn StepSpec::not_equal(Self, Self) -> Bool
 pub fn StepSpec::to_json(Self) -> @json.Json
 pub fn StepSpec::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ValidationIssue {
+  code : String
+  step_id : String?
+  field : String?
+  message : String
+  severity : ValidationSeverity
+}
+pub fn ValidationIssue::equal(Self, Self) -> Bool
+pub fn ValidationIssue::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ValidationIssue::new(String, String?, String?, String, ValidationSeverity) -> Self
+pub fn ValidationIssue::not_equal(Self, Self) -> Bool
+pub fn ValidationIssue::to_json(Self) -> @json.Json
+pub fn ValidationIssue::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct ValidationReport {
+  valid : Bool
+  errors : Array[ValidationIssue]
+  warnings : Array[ValidationIssue]
+}
+pub fn ValidationReport::equal(Self, Self) -> Bool
+pub fn ValidationReport::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ValidationReport::new(Array[ValidationIssue], Array[ValidationIssue]) -> Self
+pub fn ValidationReport::not_equal(Self, Self) -> Bool
+pub fn ValidationReport::to_json(Self) -> @json.Json
+pub fn ValidationReport::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum ValidationSeverity {
+  Error
+  Warning
+}
+pub fn ValidationSeverity::equal(Self, Self) -> Bool
+pub fn ValidationSeverity::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn ValidationSeverity::not_equal(Self, Self) -> Bool
+pub fn ValidationSeverity::to_json(Self) -> @json.Json
+pub fn ValidationSeverity::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 
