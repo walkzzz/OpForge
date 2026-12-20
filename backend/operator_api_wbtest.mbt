@@ -331,10 +331,7 @@ async test "operator API filters, sorts and reports errors" {
       "not json",
     )
     assert_eq(bad_json_header.code, 400)
-    assert_error_payload(
-      bad_json_body.text(),
-      @shared.ErrorCode::ValidationError,
-    )
+    assert_error_payload(bad_json_body.text(), @shared.ErrorCode::InvalidJson)
     // Missing operator.
     let (missing_header, missing_body) = @http.get(
       "\{base}/api/v1/operators/missing",
