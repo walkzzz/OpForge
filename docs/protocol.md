@@ -157,8 +157,13 @@
 | 枚举 | 线上字符串（JSON） | 语义 |
 | --- | --- | --- |
 | `ValidationError` | `"VALIDATION_ERROR"` | 参数/输入校验失败 |
+| `InvalidJson` | `"INVALID_JSON"` | 请求体不是合法 JSON |
 | `NotFound` | `"NOT_FOUND"` | 资源/路由/算子不存在 |
+| `MethodNotAllowed` | `"METHOD_NOT_ALLOWED"` | 已知路径方法不支持 |
 | `Conflict` | `"CONFLICT"` | 版本/状态冲突 |
+| `PayloadTooLarge` | `"PAYLOAD_TOO_LARGE"` | 请求体超过大小限制 |
+| `UnsupportedMediaType` | `"UNSUPPORTED_MEDIA_TYPE"` | Content-Type 不支持 |
+| `UnprocessableEntity` | `"UNPROCESSABLE_ENTITY"` | 流水线语义校验失败 |
 | `ExecutionFailed` | `"EXECUTION_FAILED"` | 算子或步骤执行失败 |
 | `Timeout` | `"TIMEOUT"` | 超时 |
 | `Cancelled` | `"CANCELLED"` | 用户/系统取消 |
@@ -172,7 +177,7 @@
 {"code": "NOT_FOUND", "message": "operator not found"}
 ```
 
-构造函数：`new(code, message)` 及 `validation` / `not_found` / `conflict` / `execution_failed` / `timeout` / `cancelled` / `internal`。
+构造函数：`new(code, message)` 及 `validation` / `invalid_json` / `not_found` / `method_not_allowed` / `conflict` / `payload_too_large` / `unsupported_media_type` / `unprocessable_entity` / `execution_failed` / `timeout` / `cancelled` / `internal`。
 
 ### 6.3 ApiResponse[T]
 
@@ -387,7 +392,24 @@ moon test --deny-warn --target native backend --filter "golden"
 
 - 按 `offset` 从步骤日志顺序拼接结果中读取增量；`eof` 在运行终态且已读到当前日志末尾时为 `true`。
 
-### 11.4 运行数据目录
+### 11.4 RunListResult（v0.1.6）
+
+`GET /api/v1/runs` 的分页/过滤结果模型：
+
+```json
+{
+  "items": [ ...RunRecord... ],
+  "total": 3,
+  "page": 1,
+  "page_size": 20
+}
+```
+
+- 支持查询参数 `status`（`Pending|Running|Succeeded|Failed|Cancelled`，大小写不敏感）、`pipeline_id`、`page`（>=1）、`page_size`（1..100）。
+- 排序保持 `created_at` 降序、`id` 升序；过滤后分页。
+- `GET /api/v1/runs/{id}/steps/{step_id}/logs?offset=` 返回单步骤 `LogChunk`（同全运行日志结构）。
+
+### 11.5 运行数据目录
 
 - `runs/<run_id>/run.json`：`RunRecord`（原子写）。
 - `runs/<run_id>/logs/<step_id>.log`：步骤日志（追加）。
