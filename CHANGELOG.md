@@ -6,7 +6,34 @@
 
 ### Planned
 
-- Sprint 6 (0.1.6)：完整 REST API 与 CLI
+- Sprint 7 (0.1.7)：Rabbita Web 控制台
+
+## [0.1.6] - 0.1.x Sprint 6
+
+### Added
+
+- `shared` 新错误码 `InvalidJson`、`MethodNotAllowed`、`PayloadTooLarge`、`UnsupportedMediaType`、`UnprocessableEntity` 及构造器；新增 `RunListResult { items, total, page, page_size }`
+- `runtime` 流水线持久化：`save_pipeline`（原子写 `pipelines/<id>.json`）、`pipeline_exists`、`list_pipelines`、`delete_pipeline`、`read_step_logs`、保留 id `validate`/`plan` 与安全 id 校验
+- 后端流水线 CRUD API：`POST/GET /api/v1/pipelines`、`GET/PUT/DELETE /api/v1/pipelines/{id}`（创建/更新保存前校验，201/409/422/404/200）
+- 运行 API 完整化：`GET /api/v1/runs?status=&pipeline_id=&page=&page_size=` 返回 `RunListResult`；`GET /api/v1/runs/{id}/steps/{step_id}/logs?offset=`
+- 请求边界统一：请求体上限（默认 1 MiB，`OPFORGE_MAX_BODY_BYTES` 可覆盖）→ 413；非法 JSON → `INVALID_JSON`；已知路径错误方法 → 405；非 JSON `Content-Type` → 415；流水线语义校验失败 → 422
+- 完整 `opforge` CLI（`argparse`）：全局 `--server`/`--json`、`OPFORGE_SERVER`；`version`、`operator list|get|register|activate|deprecate`、`pipeline validate|save|list|get|delete`、`run start|list|get|logs|cancel`；`pipeline save` 遇 409 自动 PUT；退出码 0/1/2/3 与 `--json` 原样输出
+- 文档：`docs/api.md`、README CLI 快速开始、`scripts/e2e.sh` 端到端脚本；SDD 规格包 `specs/006-sprint-0.1.6-api-cli/` 与质量报告 `docs/quality/sprint-0.1.6.md`
+
+### Changed
+
+- `moon.mod` 与 `OPFORGE_VERSION` 提升为 `0.1.6`；`shared` 健康检查黄金字符串更新为 `0.1.6`
+- `docs/protocol.md` 错误码表与运行列表/步骤日志协议更新；`docs/architecture.md`、`roadmap.md`、`docs/sdd.md` 更新
+- 已知路径使用不支持的方法从 404 调整为 405 `METHOD_NOT_ALLOWED`（未知路径仍 404）
+- 非法 JSON 请求体从 `VALIDATION_ERROR` 细分为 `INVALID_JSON`
+
+### Breaking
+
+- `GET /api/v1/runs` 响应 `data` 从 `Array[RunRecord]` 升级为 `RunListResult { items, total, page, page_size }`；分页/过滤参数与算子列表一致，CLI 与文档已同步
+
+### Fixed
+
+- 修复 `core.start_step` 尝试计数（`attempts`）递增方向错误导致重试次数判断异常/无限重试的问题，并补齐回归覆盖
 
 ## [0.1.5] - 0.1.x Sprint 5
 

@@ -2,7 +2,7 @@
 
 opforge 是一个使用 MoonBit 全栈开发的通用异构数据处理算子库与智能编排平台（`0.1.x` 迭代中）。
 
-当前版本（`0.1.5`）：在 `0.1.4` 流水线校验与执行计划基础上实现执行引擎 MVP（运行状态机、顺序执行、内置 `text.length` 与无 shell 子进程 Worker、数据文件传递、超时/取消/重试、日志增量读取）及运行 REST API，执行模型与子进程契约见 [docs/execution.md](docs/execution.md)，DSL 规则见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)。
+当前版本（`0.1.6`）：在 `0.1.5` 执行引擎基础上补齐完整 REST API（流水线 CRUD、运行列表分页/过滤、单步骤日志、请求体限制与统一错误码/状态码）以及基于 `argparse` 的完整 `opforge` CLI（`operator`/`pipeline`/`run` 全命令、`--json` 输出与退出码规范）。全接口文档见 [docs/api.md](docs/api.md)，执行模型与子进程契约见 [docs/execution.md](docs/execution.md)，DSL 规则见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)。
 
 ## 快速开始
 
@@ -21,8 +21,23 @@ moon run backend --target native
 # 流水线校验/计划：POST /api/v1/pipelines/validate、/api/v1/pipelines/plan
 # 运行流水线：POST /api/v1/runs（外部输入放 data/inputs/，日志 GET /api/v1/runs/{id}/logs）
 
-# CLI 版本
+# CLI 版本与帮助
 moon run cmd/main --target native -- version
+moon run cmd/main --target native -- --help
+
+# CLI 快速开始（默认 server http://127.0.0.1:8080，可用 --server 或 OPFORGE_SERVER 覆盖）
+moon run cmd/main --target native -- operator list --json
+moon run cmd/main --target native -- operator register --file examples/operators/text_length.json
+moon run cmd/main --target native -- pipeline validate --file examples/pipelines/count_text.json
+moon run cmd/main --target native -- pipeline save --file examples/pipelines/count_text.json
+# 准备外部输入后再运行：data/inputs/raw_text
+moon run cmd/main --target native -- run start --pipeline-id pipeline-count-text --run-id demo-run --json
+moon run cmd/main --target native -- run get demo-run
+moon run cmd/main --target native -- run logs demo-run --offset 0
+moon run cmd/main --target native -- run cancel demo-run
+
+# 端到端脚本（自启停后端、临时数据目录与随机端口）
+sh scripts/e2e.sh
 ```
 
 也可以使用 Makefile：
@@ -110,6 +125,8 @@ sh scripts/push.sh
 - `OPFORGE_ADDR`：后端监听地址，默认 `127.0.0.1:8080`，示例 `OPFORGE_ADDR=127.0.0.1:9090`。
 - `OPFORGE_DATA_DIR`：算子注册表数据目录，默认 `data`（数据文件 `data/operators.json`）。
 - `OPFORGE_NO_SEED`：设为 `1`/`true` 时禁止首次空库写入 `examples/operators/` 种子算子。
+- `OPFORGE_MAX_BODY_BYTES`：请求体大小上限（UTF-8 字节），默认 `1048576`；非法值回退默认。
+- `OPFORGE_SERVER`：CLI 默认服务端地址，默认 `http://127.0.0.1:8080`；`--server` 优先。
 
 详细命令见 [quickstart](specs/001-sprint-0.1.1-fullstack-skeleton/quickstart.md)。
 
@@ -133,13 +150,14 @@ sh scripts/push.sh
 - 迭代路线图：[roadmap.md](roadmap.md)
 - SDD 开发流程：[docs/sdd.md](docs/sdd.md)
 - 共享协议文档：[docs/protocol.md](docs/protocol.md)
+- 完整 REST API 文档：[docs/api.md](docs/api.md)
 - 算子 API 文档：[docs/api-operators.md](docs/api-operators.md)
 - 流水线 DSL 与校验规则：[docs/pipeline-dsl.md](docs/pipeline-dsl.md)
 - 执行模型与子进程契约：[docs/execution.md](docs/execution.md)
 - 测试系统规范：[docs/testing-system.md](docs/testing-system.md)
 - 架构说明：[docs/architecture.md](docs/architecture.md)
-- 当前迭代规格：[specs/005-sprint-0.1.5-execution-engine/spec.md](specs/005-sprint-0.1.5-execution-engine/spec.md)
-- 当前质量报告：[docs/quality/sprint-0.1.5.md](docs/quality/sprint-0.1.5.md)
+- 当前迭代规格：[specs/006-sprint-0.1.6-api-cli/spec.md](specs/006-sprint-0.1.6-api-cli/spec.md)
+- 当前质量报告：[docs/quality/sprint-0.1.6.md](docs/quality/sprint-0.1.6.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 版本与质量门禁
