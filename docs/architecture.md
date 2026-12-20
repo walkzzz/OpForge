@@ -88,6 +88,12 @@ options("allow-experimental-packages": true)
     -> backend 解码 PipelineDefinition
     -> core 校验器（算子解析/参数默认值/DAG/数据契约/能力）与稳定拓扑计划
     -> 统一 ApiResponse[T]（校验报告/执行计划）
+运行 API（v0.1.5）
+  POST /api/v1/runs, GET /api/v1/runs[/{id}[/logs]], POST .../cancel
+    -> core 运行状态机（Pending/Running/Succeeded/Failed/Cancelled）
+    -> runtime 顺序执行器（内置 text.length / 无 shell 子进程 Worker）
+    -> runtime 持久化（runs/<id>/run.json、logs/<step>.log、steps/<step>/{input,output}）
+    -> 超时/取消/重试与增量日志 LogChunk
 ```
 
 静态资源路径常量集中在 `backend/router.mbt`：
@@ -121,7 +127,7 @@ moon run tools/quality --target native -- mutation --list
 moon run tools/quality --target native -- mutation --max-mutants 20 --min-score 60
 ```
 
-测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.4.md](quality/sprint-0.1.4.md)。
+测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.5.md](quality/sprint-0.1.5.md)。
 
 CLI：
 
@@ -131,6 +137,6 @@ moon run cmd/main --target native -- version
 
 ## 7. 当前迭代与后续扩展
 
-- 当前：Sprint 4 / v0.1.4 流水线校验与执行计划（[规格](../specs/004-sprint-0.1.4-pipeline-planning/spec.md)）
-- 已落地：`shared` 校验报告/执行计划模型与 `StepSpec.required_capabilities`；`core` 静态校验器与稳定拓扑计划；`backend` 流水线校验/计划 API 与端到端测试；`docs/pipeline-dsl.md`。
-- 后续：Sprint 5 执行引擎 MVP 与子进程 Worker 适配，Sprint 6+ 完整 API/CLI/Web/MCP。
+- 当前：Sprint 5 / v0.1.5 执行引擎 MVP 与 Worker 适配（[规格](../specs/005-sprint-0.1.5-execution-engine/spec.md)）
+- 已落地：`shared` `ProcessCommand`/`RunRequest`/`LogChunk`；`core` 运行状态机；`runtime` 运行记录/日志/取消持久化、内置与子进程执行器、超时/取消/重试；`backend` 运行 API 与端到端测试；`docs/execution.md`。
+- 后续：Sprint 6 完整 REST API 与 CLI，Sprint 7 Web 控制台，Sprint 8 MCP 服务端。
