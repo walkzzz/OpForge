@@ -1,7 +1,7 @@
 ///|
 /// Shared version constant for opforge.
 /// Must stay in sync with `moon.mod` and `CHANGELOG.md` on release.
-pub const OPFORGE_VERSION : String = "0.1.3"
+pub const OPFORGE_VERSION : String = "0.1.4"
 
 ///|
 /// Schema version carried by persisted/serialized aggregate models.
