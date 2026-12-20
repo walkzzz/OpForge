@@ -74,3 +74,87 @@ test "path_only strips query and fragment" {
   assert_eq(path_only("/a/b#frag"), "/a/b")
   assert_eq(path_only("/a/b?x=1#frag"), "/a/b")
 }
+
+///|
+test "operator routes resolve methods and segments" {
+  assert_true(resolve_route("POST", "/api/v1/operators") is RegisterOperator)
+  assert_true(resolve_route("GET", "/api/v1/operators?x=1") is ListOperators)
+  assert_true(
+    resolve_route("GET", "/api/v1/operators/text.length")
+    is GetOperator("text.length"),
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/operators/text.length/versions/1.0.0")
+    is GetOperatorVersion("text.length", "1.0.0"),
+  )
+  assert_true(
+    resolve_route("PUT", "/api/v1/operators/text.length/versions/1.0.0")
+    is UpdateOperatorVersion("text.length", "1.0.0"),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/operators/text.length/versions/1.0.0")
+    is DeleteOperatorVersion("text.length", "1.0.0"),
+  )
+  assert_true(
+    resolve_route(
+      "POST", "/api/v1/operators/text.length/versions/1.0.0/activate",
+    )
+    is ActivateOperatorVersion("text.length", "1.0.0"),
+  )
+  assert_true(
+    resolve_route(
+      "POST", "/api/v1/operators/text.length/versions/1.0.0/deprecate",
+    )
+    is DeprecateOperatorVersion("text.length", "1.0.0"),
+  )
+  assert_true(
+    resolve_route("PUT", "/api/v1/operators/text.length")
+    is NotFound("/api/v1/operators/text.length"),
+  )
+  assert_true(
+    resolve_route(
+      "GET", "/api/v1/operators/text.length/versions/1.0.0/activate",
+    )
+    is NotFound("/api/v1/operators/text.length/versions/1.0.0/activate"),
+  )
+}
+
+///|
+test "error_response maps codes to statuses and unified envelope" {
+  let cases = [
+    (@shared.OpforgeError::validation("v"), 400, "VALIDATION_ERROR"),
+    (@shared.OpforgeError::not_found("n"), 404, "NOT_FOUND"),
+    (@shared.OpforgeError::conflict("c"), 409, "CONFLICT"),
+    (@shared.OpforgeError::execution_failed("e"), 500, "EXECUTION_FAILED"),
+    (@shared.OpforgeError::timeout("t"), 408, "TIMEOUT"),
+    (@shared.OpforgeError::cancelled("x"), 409, "CANCELLED"),
+    (@shared.OpforgeError::internal("i"), 500, "INTERNAL_ERROR"),
+  ]
+  for case in cases {
+    let (error, expected_status, expected_code) = case
+    let response = error_response(error)
+    assert_eq(response.status, expected_status)
+    let parsed : @shared.ApiResponse[String] = @json.from_json(
+      @json.parse(response.body),
+    )
+    assert_true(!parsed.ok)
+    assert_eq(parsed.data, None)
+    match parsed.error {
+      Some(actual) => assert_eq(actual.code.as_code(), expected_code)
+      None => abort("missing error payload")
+    }
+  }
+}
+
+///|
+test "success_response wraps data with ok envelope" {
+  let response = success_response(201, "Created", "hello")
+  assert_eq(response.status, 201)
+  assert_eq(response.reason, "Created")
+  let parsed : @shared.ApiResponse[String] = @json.from_json(
+    @json.parse(response.body),
+  )
+  assert_true(parsed.ok)
+  assert_eq(parsed.data, Some("hello"))
+  assert_eq(parsed.error, None)
+}

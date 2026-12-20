@@ -1,12 +1,58 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "walkzzz/opforge/core"
 
+import {
+  "moonbitlang/core/debug",
+  "walkzzz/opforge/shared",
+}
+
 // Values
+pub fn[T : OperatorStore] activate_operator(T, String, String) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
+
+pub fn compare_versions(String, String) -> Int32
+
+pub fn[T : OperatorStore] delete_operator(T, String, String) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
+
+pub fn[T : OperatorStore] deprecate_operator(T, String, String) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
+
+pub fn[T : OperatorStore] get_operator(T, String, String?) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
+
+pub fn[T : OperatorStore] list_operators(T, OperatorFilter) -> Result[@shared.OperatorListResult, @shared.OpforgeError]
+
+pub fn[T : OperatorStore] register_operator(T, @shared.OperatorDescriptor) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
+
+pub fn[T : OperatorStore] update_operator(T, String, String, @shared.OperatorDescriptor) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
+
+pub fn validate_descriptor(@shared.OperatorDescriptor) -> Result[Unit, @shared.OpforgeError]
 
 // Errors
 
 // Types and methods
+pub struct MemoryOperatorStore {
+  operators : Array[@shared.OperatorDescriptor]
+}
+pub fn MemoryOperatorStore::from_operators(Array[@shared.OperatorDescriptor]) -> Self
+pub fn MemoryOperatorStore::new() -> Self
+pub impl OperatorStore for MemoryOperatorStore
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OperatorFilter {
+  category : String?
+  modality : String?
+  tag : String?
+  status : @shared.OperatorStatus?
+  keyword : String?
+  page : Int32
+  page_size : Int32
+}
+pub fn OperatorFilter::new() -> Self
 
 // Type aliases
 
 // Traits
+pub(open) trait OperatorStore {
+  fn list(Self) -> Array[@shared.OperatorDescriptor]
+  fn get(Self, String, String) -> @shared.OperatorDescriptor?
+  fn put(Self, @shared.OperatorDescriptor) -> Unit
+  fn remove(Self, String, String) -> Unit
+}

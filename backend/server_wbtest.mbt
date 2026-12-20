@@ -1,10 +1,13 @@
 ///|
 async test "server integration: health, index and unknown route" {
+  let dir = @fs.tmpdir(prefix="opforge-server-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  let store = @runtime.FileOperatorStore::empty(dir)
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
   let port = server.local_addr().port
   @async.with_task_group <| group => {
     group.spawn_bg(no_wait=true) <| () => {
-      server.run_forever((request, conn) => handle_request(request, conn))
+      server.run_forever((request, conn) => handle_request(request, conn, store))
     }
     let base = "http://127.0.0.1:\{port}"
 

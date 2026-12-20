@@ -34,6 +34,14 @@ pub enum Route {
   Health
   Index
   FrontendJs
+  RegisterOperator
+  ListOperators
+  GetOperator(String)
+  GetOperatorVersion(String, String)
+  UpdateOperatorVersion(String, String)
+  ActivateOperatorVersion(String, String)
+  DeprecateOperatorVersion(String, String)
+  DeleteOperatorVersion(String, String)
   NotFound(String)
 }
 
@@ -51,17 +59,73 @@ fn path_only(raw_path : String) -> String {
 }
 
 ///|
-/// Pure route resolution: only `GET` requests are supported in Sprint 1.
+fn path_segments(path : String) -> Array[String] {
+  let segments : Array[String] = []
+  for part in path.split("/") {
+    if !part.is_empty() {
+      segments.push(part.to_owned())
+    }
+  }
+  segments
+}
+
+///|
+fn resolve_operator_route(
+  http_method : String,
+  segments : Array[String],
+) -> Route? {
+  match segments {
+    ["api", "v1", "operators"] =>
+      match http_method {
+        "GET" => Some(ListOperators)
+        "POST" => Some(RegisterOperator)
+        _ => None
+      }
+    ["api", "v1", "operators", id] =>
+      if http_method == "GET" {
+        Some(GetOperator(id))
+      } else {
+        None
+      }
+    ["api", "v1", "operators", id, "versions", version] =>
+      match http_method {
+        "GET" => Some(GetOperatorVersion(id, version))
+        "PUT" => Some(UpdateOperatorVersion(id, version))
+        "DELETE" => Some(DeleteOperatorVersion(id, version))
+        _ => None
+      }
+    ["api", "v1", "operators", id, "versions", version, "activate"] =>
+      if http_method == "POST" {
+        Some(ActivateOperatorVersion(id, version))
+      } else {
+        None
+      }
+    ["api", "v1", "operators", id, "versions", version, "deprecate"] =>
+      if http_method == "POST" {
+        Some(DeprecateOperatorVersion(id, version))
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
+/// Pure route resolution for static pages, health and operator APIs.
 pub fn resolve_route(http_method : String, raw_path : String) -> Route {
   let path = path_only(raw_path)
-  if http_method != "GET" {
-    return NotFound(path)
+  if http_method == "GET" {
+    match path {
+      "/api/v1/health" => return Health
+      "/" => return Index
+      "/frontend.js" => return FrontendJs
+      _ => ()
+    }
   }
-  match path {
-    "/api/v1/health" => Health
-    "/" => Index
-    "/frontend.js" => FrontendJs
-    _ => NotFound(path)
+  let segments = path_segments(path)
+  match resolve_operator_route(http_method, segments) {
+    Some(route) => route
+    None => NotFound(path)
   }
 }
 
@@ -119,4 +183,38 @@ pub fn internal_error_response() -> HttpResponseSpec {
 /// Render the JSON body of a response spec (used by router tests).
 pub fn body_of(spec : HttpResponseSpec) -> String {
   spec.body
+}
+
+///|
+fn status_reason_for_error(code : @shared.ErrorCode) -> (Int32, String) {
+  match code {
+    @shared.ErrorCode::ValidationError => (400, "Bad Request")
+    @shared.ErrorCode::NotFound => (404, "Not Found")
+    @shared.ErrorCode::Conflict => (409, "Conflict")
+    @shared.ErrorCode::Timeout => (408, "Request Timeout")
+    @shared.ErrorCode::Cancelled => (409, "Conflict")
+    @shared.ErrorCode::ExecutionFailed => (500, "Internal Server Error")
+    @shared.ErrorCode::InternalError => (500, "Internal Server Error")
+  }
+}
+
+///|
+/// Render a unified failure response with the mapped HTTP status.
+pub fn error_response(error : @shared.OpforgeError) -> HttpResponseSpec {
+  let (status, reason) = status_reason_for_error(error.code)
+  let envelope : @shared.ApiResponse[String] = @shared.ApiResponse::failure(
+    error,
+  )
+  json_response(status, reason, @json.ToJson::to_json(envelope).stringify())
+}
+
+///|
+/// Render a unified success response with the given HTTP status.
+pub fn[T : @json.ToJson] success_response(
+  status : Int32,
+  reason : String,
+  data : T,
+) -> HttpResponseSpec {
+  let envelope = @shared.ApiResponse::success(data)
+  json_response(status, reason, @json.ToJson::to_json(envelope).stringify())
 }
