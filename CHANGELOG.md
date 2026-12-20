@@ -4,13 +4,28 @@
 
 ## [Unreleased]
 
-### Added
-
-- 本地推送脚本：`scripts/push.ps1`、`scripts/push.cmd`、`scripts/push.sh`（校验分支/远端/工作区、fetch 落后检查、一次推送分支与全部标签、支持 `--dry-run`）
-
 ### Planned
 
-- Sprint 3 (0.1.3)：算子注册表
+- Sprint 4 (0.1.4)：流水线校验与执行计划
+
+## [0.1.3] - 0.1.x Sprint 3
+
+### Added
+
+- `shared` 注册表协议：`OperatorListResult`、`OperatorSnapshot` 及 JSON 契约测试
+- `core` 注册表服务：`OperatorStore` trait、`MemoryOperatorStore`、注册/查询/更新/激活/废弃/删除、筛选分页与版本语义比较
+- 生命周期状态机 `draft -> active -> deprecated`、active 唯一性自动降级、非法迁移冲突错误
+- `runtime` `FileOperatorStore`：`data/operators.json`（`OPFORGE_DATA_DIR` 覆盖）、临时文件 + 原子 rename、启动加载、损坏文件备份 `.corrupt` 与可读日志恢复
+- 种子算子 `examples/operators/text.length.json`（Builtin）与 `echo.json`（Process），空库写入并支持 `OPFORGE_NO_SEED`
+- 后端算子 REST API（注册/列表筛选/详情/更新草稿/激活/废弃/删除）、统一 `ApiResponse` 与错误码到 HTTP 状态映射
+- `docs/api-operators.md` 接口文档、SDD 规格包 `specs/003-sprint-0.1.3-operator-registry/`、质量报告 `docs/quality/sprint-0.1.3.md`
+- 本地推送脚本：`scripts/push.ps1`、`scripts/push.cmd`、`scripts/push.sh`（校验分支/远端/工作区、fetch 落后检查、一次推送分支与全部标签、支持 `--dry-run`）
+
+### Changed
+
+- `moon.mod` 与 `OPFORGE_VERSION` 提升为 `0.1.3`
+- `shared` 版本常量与健康检查黄金字符串更新为 `0.1.3`
+- `docs/protocol.md` 增加注册表与持久化协议章节；`README.mbt.md`、`docs/architecture.md`、`roadmap.md`、`docs/sdd.md` 更新
 
 ## [0.1.2] - 0.1.x Sprint 2
 

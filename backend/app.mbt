@@ -30,6 +30,7 @@ async fn response_for_route(
         None => frontend_not_built_response()
       }
     NotFound(path) => not_found_response(path)
+    _ => internal_error_response()
   }
 }
 
@@ -49,13 +50,39 @@ async fn send_spec(
 async fn handle_request(
   request : @http.RequestHeader,
   conn : @http.ServerConnection,
+  store : @runtime.FileOperatorStore,
 ) -> Unit {
-  let route = resolve_route(request.meth.to_string(), request.path)
-  let spec = response_for_route(route, INDEX_HTML_PATH, FRONTEND_JS_PATH)
+  let http_method = request.meth.to_string()
+  let route = resolve_route(http_method, request.path)
+  let spec = match route {
+    Health => health_response()
+    Index => response_for_route(Index, INDEX_HTML_PATH, FRONTEND_JS_PATH)
+    FrontendJs =>
+      response_for_route(FrontendJs, INDEX_HTML_PATH, FRONTEND_JS_PATH)
+    NotFound(path) => not_found_response(path)
+    ListOperators => handle_list_operators(store, request.path)
+    GetOperator(id) => handle_get_operator(store, id)
+    GetOperatorVersion(id, version) =>
+      handle_get_operator_version(store, id, version)
+    RegisterOperator =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_register_operator(store, body)
+      }
+    UpdateOperatorVersion(id, version) =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_update_operator(store, id, version, body)
+      }
+    ActivateOperatorVersion(id, version) =>
+      handle_activate_operator(store, id, version)
+    DeprecateOperatorVersion(id, version) =>
+      handle_deprecate_operator(store, id, version)
+    DeleteOperatorVersion(id, version) =>
+      handle_delete_operator(store, id, version)
+  }
   send_spec(conn, spec)
-  println(
-    request_log_message(request.meth.to_string(), request.path, spec.status),
-  )
+  println(request_log_message(http_method, request.path, spec.status))
 }
 
 ///|
@@ -106,5 +133,272 @@ fn resolve_addr_text() -> String {
 fn parse_listen_addr(addr_text : String) -> @socket.Addr? {
   Some(@socket.Addr::parse(addr_text)) catch {
     _ => None
+  }
+}
+
+///|
+fn query_string(raw_path : String) -> String {
+  match raw_path.find("?") {
+    Some(index) => {
+      let rest = raw_path[index + 1:].to_owned()
+      match rest.find("#") {
+        Some(end) => rest[:end].to_owned()
+        None => rest
+      }
+    }
+    None => ""
+  }
+}
+
+///|
+fn parse_query_map(raw_path : String) -> Map[String, String] {
+  let params : Map[String, String] = Map([])
+  let query = query_string(raw_path)
+  if query.is_empty() {
+    return params
+  }
+  for pair in query.split("&") {
+    match pair.split_once("=") {
+      Some((key, value)) =>
+        if !key.is_empty() {
+          params.set(key.to_owned(), value.to_owned())
+        }
+      None => if !pair.is_empty() { params.set(pair.to_owned(), "") }
+    }
+  }
+  params
+}
+
+///|
+fn optional_query_value(params : Map[String, String], key : String) -> String? {
+  match params.get(key) {
+    Some(value) if !value.trim().is_empty() => Some(value.trim().to_owned())
+    _ => None
+  }
+}
+
+///|
+fn parse_pagination_value(
+  params : Map[String, String],
+  key : String,
+  default_value : Int32,
+) -> Result[Int32, @shared.OpforgeError] {
+  match optional_query_value(params, key) {
+    None => Ok(default_value)
+    Some(raw) => {
+      let parsed : Int32? = Some(@string.parse_int(raw)) catch { _ => None }
+      match parsed {
+        Some(value) => Ok(value)
+        None =>
+          Err(@shared.OpforgeError::validation("\{key} must be an integer"))
+      }
+    }
+  }
+}
+
+///|
+fn parse_status_filter(
+  value : String,
+) -> Result[@shared.OperatorStatus, @shared.OpforgeError] {
+  if value.equal_ignore_ascii_case("draft") {
+    Ok(@shared.OperatorStatus::Draft)
+  } else if value.equal_ignore_ascii_case("active") {
+    Ok(@shared.OperatorStatus::Active)
+  } else if value.equal_ignore_ascii_case("deprecated") {
+    Ok(@shared.OperatorStatus::Deprecated)
+  } else {
+    Err(@shared.OpforgeError::validation("unknown status filter: \{value}"))
+  }
+}
+
+///|
+fn parse_operator_filter(
+  raw_path : String,
+) -> Result[@core.OperatorFilter, @shared.OpforgeError] {
+  let params = parse_query_map(raw_path)
+  let page = match parse_pagination_value(params, "page", 1) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let page_size = match parse_pagination_value(params, "page_size", 20) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let status = match optional_query_value(params, "status") {
+    None => None
+    Some(raw) =>
+      match parse_status_filter(raw) {
+        Err(error) => return Err(error)
+        Ok(value) => Some(value)
+      }
+  }
+  Ok({
+    category: optional_query_value(params, "category"),
+    modality: optional_query_value(params, "modality"),
+    tag: optional_query_value(params, "tag"),
+    status,
+    keyword: optional_query_value(params, "keyword"),
+    page,
+    page_size,
+  })
+}
+
+///|
+async fn read_request_body(
+  conn : @http.ServerConnection,
+) -> Result[String, @shared.OpforgeError] {
+  let mut failure : String? = None
+  let body = conn.text.read_all() catch {
+    _ => {
+      failure = Some("failed to read request body")
+      ""
+    }
+  }
+  match failure {
+    Some(message) => Err(@shared.OpforgeError::validation(message))
+    None => Ok(body)
+  }
+}
+
+///|
+fn decode_operator_descriptor_from_text(
+  text : String,
+) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError] {
+  let parsed : @shared.OperatorDescriptor? = Some(
+    @json.from_json(@json.parse(text)),
+  ) catch {
+    _ => None
+  }
+  match parsed {
+    Some(descriptor) => Ok(descriptor)
+    None =>
+      Err(
+        @shared.OpforgeError::validation(
+          "request body is not a valid operator descriptor",
+        ),
+      )
+  }
+}
+
+///|
+async fn respond_persisted(
+  store : @runtime.FileOperatorStore,
+  status : Int32,
+  reason : String,
+  result : Result[@shared.OperatorDescriptor, @shared.OpforgeError],
+) -> HttpResponseSpec {
+  match result {
+    Err(error) => error_response(error)
+    Ok(descriptor) =>
+      match @runtime.save_operator_store(store) {
+        Err(error) => error_response(error)
+        Ok(_) => success_response(status, reason, descriptor)
+      }
+  }
+}
+
+///|
+async fn handle_register_operator(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let descriptor = match decode_operator_descriptor_from_text(body) {
+    Err(error) => return error_response(error)
+    Ok(value) => value
+  }
+  store.lock()
+  defer store.unlock()
+  let result = @core.register_operator(store, descriptor)
+  respond_persisted(store, 201, "Created", result)
+}
+
+///|
+async fn handle_update_operator(
+  store : @runtime.FileOperatorStore,
+  id : String,
+  version : String,
+  body : String,
+) -> HttpResponseSpec {
+  let updated = match decode_operator_descriptor_from_text(body) {
+    Err(error) => return error_response(error)
+    Ok(value) => value
+  }
+  store.lock()
+  defer store.unlock()
+  let result = @core.update_operator(store, id, version, updated)
+  respond_persisted(store, 200, "OK", result)
+}
+
+///|
+async fn handle_activate_operator(
+  store : @runtime.FileOperatorStore,
+  id : String,
+  version : String,
+) -> HttpResponseSpec {
+  store.lock()
+  defer store.unlock()
+  let result = @core.activate_operator(store, id, version)
+  respond_persisted(store, 200, "OK", result)
+}
+
+///|
+async fn handle_deprecate_operator(
+  store : @runtime.FileOperatorStore,
+  id : String,
+  version : String,
+) -> HttpResponseSpec {
+  store.lock()
+  defer store.unlock()
+  let result = @core.deprecate_operator(store, id, version)
+  respond_persisted(store, 200, "OK", result)
+}
+
+///|
+async fn handle_delete_operator(
+  store : @runtime.FileOperatorStore,
+  id : String,
+  version : String,
+) -> HttpResponseSpec {
+  store.lock()
+  defer store.unlock()
+  let result = @core.delete_operator(store, id, version)
+  respond_persisted(store, 200, "OK", result)
+}
+
+///|
+fn handle_list_operators(
+  store : @runtime.FileOperatorStore,
+  raw_path : String,
+) -> HttpResponseSpec {
+  let filter = match parse_operator_filter(raw_path) {
+    Err(error) => return error_response(error)
+    Ok(value) => value
+  }
+  match @core.list_operators(store, filter) {
+    Err(error) => error_response(error)
+    Ok(result) => success_response(200, "OK", result)
+  }
+}
+
+///|
+fn handle_get_operator(
+  store : @runtime.FileOperatorStore,
+  id : String,
+) -> HttpResponseSpec {
+  match @core.get_operator(store, id, None) {
+    Err(error) => error_response(error)
+    Ok(descriptor) => success_response(200, "OK", descriptor)
+  }
+}
+
+///|
+fn handle_get_operator_version(
+  store : @runtime.FileOperatorStore,
+  id : String,
+  version : String,
+) -> HttpResponseSpec {
+  match @core.get_operator(store, id, Some(version)) {
+    Err(error) => error_response(error)
+    Ok(descriptor) => success_response(200, "OK", descriptor)
   }
 }

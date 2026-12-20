@@ -2,7 +2,7 @@
 
 opforge 是一个使用 MoonBit 全栈开发的通用异构数据处理算子库与智能编排平台（`0.1.x` 迭代中）。
 
-当前版本（`0.1.2`）：在 `0.1.1` 全栈骨架上建立共享领域模型与协议（算子/参数/流水线/运行/统一错误与 `ApiResponse[T]`），协议文档见 [docs/protocol.md](docs/protocol.md)。
+当前版本（`0.1.3`）：在 `0.1.2` 共享领域模型与协议基础上实现算子注册表（版本/生命周期/筛选分页）、`runtime` JSON 文件原子持久化与损坏恢复、内置种子算子与算子 REST API，接口文档见 [docs/api-operators.md](docs/api-operators.md)，协议文档见 [docs/protocol.md](docs/protocol.md)。
 
 ## 快速开始
 
@@ -17,6 +17,7 @@ moon run backend --target native
 
 # 浏览器打开 http://127.0.0.1:8080/
 # 健康检查：http://127.0.0.1:8080/api/v1/health
+# 算子列表（首次启动含内置种子）：http://127.0.0.1:8080/api/v1/operators
 
 # CLI 版本
 moon run cmd/main --target native -- version
@@ -105,6 +106,8 @@ sh scripts/push.sh
 环境变量：
 
 - `OPFORGE_ADDR`：后端监听地址，默认 `127.0.0.1:8080`，示例 `OPFORGE_ADDR=127.0.0.1:9090`。
+- `OPFORGE_DATA_DIR`：算子注册表数据目录，默认 `data`（数据文件 `data/operators.json`）。
+- `OPFORGE_NO_SEED`：设为 `1`/`true` 时禁止首次空库写入 `examples/operators/` 种子算子。
 
 详细命令见 [quickstart](specs/001-sprint-0.1.1-fullstack-skeleton/quickstart.md)。
 
@@ -113,8 +116,8 @@ sh scripts/push.sh
 | 目录 | 说明 |
 | --- | --- |
 | `shared/` | 共享领域模型、协议与版本常量（target 无关） |
-| `core/` | 核心业务逻辑（纯逻辑，后续迭代实现） |
-| `runtime/` | native 运行时适配（持久化、子进程，后续迭代实现） |
+| `core/` | 核心业务逻辑：算子注册表服务、校验与状态机（纯逻辑，`OperatorStore` 可注入） |
+| `runtime/` | native 运行时适配：JSON 文件持久化 `FileOperatorStore`、损坏恢复与种子（子进程适配后续迭代） |
 | `backend/` | native HTTP API 与静态资源服务 |
 | `frontend/` | JS Rabbita Web 界面 |
 | `cmd/main/` | 命令行工具 |
@@ -128,10 +131,11 @@ sh scripts/push.sh
 - 迭代路线图：[roadmap.md](roadmap.md)
 - SDD 开发流程：[docs/sdd.md](docs/sdd.md)
 - 共享协议文档：[docs/protocol.md](docs/protocol.md)
+- 算子 API 文档：[docs/api-operators.md](docs/api-operators.md)
 - 测试系统规范：[docs/testing-system.md](docs/testing-system.md)
 - 架构说明：[docs/architecture.md](docs/architecture.md)
-- 当前迭代规格：[specs/001-sprint-0.1.1-fullstack-skeleton/spec.md](specs/001-sprint-0.1.1-fullstack-skeleton/spec.md)
-- 当前质量报告：[docs/quality/sprint-0.1.2.md](docs/quality/sprint-0.1.2.md)
+- 当前迭代规格：[specs/003-sprint-0.1.3-operator-registry/spec.md](specs/003-sprint-0.1.3-operator-registry/spec.md)
+- 当前质量报告：[docs/quality/sprint-0.1.3.md](docs/quality/sprint-0.1.3.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 版本与质量门禁
