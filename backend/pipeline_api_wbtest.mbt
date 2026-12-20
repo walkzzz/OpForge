@@ -216,7 +216,7 @@ async test "pipeline invalid requests return reports and validation errors" {
     let bad_json = pipeline_error_payload(bad_json_body.text())
     assert_true(!bad_json.ok)
     match bad_json.error {
-      Some(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::InvalidJson)
       None => abort("missing bad json error")
     }
   })
@@ -265,6 +265,228 @@ async test "example pipeline validates against seeded operators" {
         assert_eq(plan.ordered_steps[1].operator_id, "text.length")
       }
       None => abort("missing example plan")
+    }
+  })
+}
+
+///|
+fn parse_pipeline_payload(
+  text : String,
+) -> @shared.ApiResponse[@shared.PipelineDefinition] raise {
+  @json.from_json(@json.parse(text))
+}
+
+///|
+fn parse_pipeline_list_payload(
+  text : String,
+) -> @shared.ApiResponse[Array[@shared.PipelineDefinition]] raise {
+  @json.from_json(@json.parse(text))
+}
+
+///|
+async test "pipeline CRUD API persists validates and reports errors" {
+  let dir = @fs.tmpdir(prefix="opforge-pipeline-crud-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  let store = pipeline_api_store(dir)
+  let pipeline = @shared.PipelineDefinition::linear(
+    "crud-pipeline",
+    "CRUD pipeline",
+    pipeline_steps(),
+  )
+  with_pipeline_server(store, async fn(base) {
+    // Create.
+    let (create_header, create_body) = @http.post_text(
+      "\{base}/api/v1/pipelines",
+      pipeline_body(pipeline),
+    )
+    assert_eq(create_header.code, 201)
+    let created = parse_pipeline_payload(create_body.text())
+    assert_true(created.ok)
+    match created.data {
+      Some(value) => assert_eq(value.id, "crud-pipeline")
+      None => abort("missing created pipeline")
+    }
+    // Duplicate id conflicts.
+    let (dup_header, dup_body) = @http.post_text(
+      "\{base}/api/v1/pipelines",
+      pipeline_body(pipeline),
+    )
+    assert_eq(dup_header.code, 409)
+    match pipeline_error_payload(dup_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::Conflict)
+      None => abort("missing conflict error")
+    }
+    // List.
+    let (list_header, list_body) = @http.get("\{base}/api/v1/pipelines")
+    assert_eq(list_header.code, 200)
+    match parse_pipeline_list_payload(list_body.text()).data {
+      Some(list) => {
+        assert_eq(list.length(), 1)
+        assert_eq(list[0].id, "crud-pipeline")
+      }
+      None => abort("missing pipeline list")
+    }
+    // Get one.
+    let (get_header, get_body) = @http.get(
+      "\{base}/api/v1/pipelines/crud-pipeline",
+    )
+    assert_eq(get_header.code, 200)
+    match parse_pipeline_payload(get_body.text()).data {
+      Some(value) => assert_eq(value.name, "CRUD pipeline")
+      None => abort("missing fetched pipeline")
+    }
+    // Update.
+    let updated = { ..pipeline, name: "CRUD pipeline v2", }
+    let (update_header, update_body) = @http.put_text(
+      "\{base}/api/v1/pipelines/crud-pipeline",
+      pipeline_body(updated),
+    )
+    assert_eq(update_header.code, 200)
+    match parse_pipeline_payload(update_body.text()).data {
+      Some(value) => assert_eq(value.name, "CRUD pipeline v2")
+      None => abort("missing updated pipeline")
+    }
+    let (again_header, again_body) = @http.get(
+      "\{base}/api/v1/pipelines/crud-pipeline",
+    )
+    assert_eq(again_header.code, 200)
+    match parse_pipeline_payload(again_body.text()).data {
+      Some(value) => assert_eq(value.name, "CRUD pipeline v2")
+      None => abort("missing persisted pipeline")
+    }
+    // Update with mismatched body id is rejected.
+    let other = { ..pipeline, id: "other-pipeline", }
+    let (other_header, other_body) = @http.put_text(
+      "\{base}/api/v1/pipelines/crud-pipeline",
+      pipeline_body(other),
+    )
+    assert_eq(other_header.code, 400)
+    match pipeline_error_payload(other_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      None => abort("missing mismatch id error")
+    }
+    // Updating a missing pipeline is 404.
+    let missing_update = { ..pipeline, id: "missing-pipeline", }
+    let (missing_put_header, missing_put_body) = @http.put_text(
+      "\{base}/api/v1/pipelines/missing-pipeline",
+      pipeline_body(missing_update),
+    )
+    assert_eq(missing_put_header.code, 404)
+    match pipeline_error_payload(missing_put_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::NotFound)
+      None => abort("missing pipeline 404 error")
+    }
+    // Semantically invalid pipeline is 422.
+    let invalid = @shared.PipelineDefinition::linear(
+      "invalid-pipeline",
+      "Invalid",
+      [
+        {
+          ..@shared.StepSpec::new(
+            "bad",
+            @shared.OperatorRef::with_version("missing.op", "1.0.0"),
+          ),
+          outputs: [@shared.DataRef::new("out.txt")],
+        },
+      ],
+    )
+    let (invalid_header, invalid_body) = @http.post_text(
+      "\{base}/api/v1/pipelines",
+      pipeline_body(invalid),
+    )
+    assert_eq(invalid_header.code, 422)
+    match pipeline_error_payload(invalid_body.text()).error {
+      Some(error) =>
+        assert_eq(error.code, @shared.ErrorCode::UnprocessableEntity)
+      None => abort("missing unprocessable pipeline error")
+    }
+    // Invalid JSON is 400 INVALID_JSON.
+    let (bad_json_header, bad_json_body) = @http.post_text(
+      "\{base}/api/v1/pipelines",
+      "{not json",
+    )
+    assert_eq(bad_json_header.code, 400)
+    match pipeline_error_payload(bad_json_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::InvalidJson)
+      None => abort("missing invalid json error")
+    }
+    // Reserved pipeline ids are rejected.
+    let reserved = { ..pipeline, id: "validate", }
+    let (reserved_header, reserved_body) = @http.post_text(
+      "\{base}/api/v1/pipelines",
+      pipeline_body(reserved),
+    )
+    assert_eq(reserved_header.code, 400)
+    match pipeline_error_payload(reserved_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      None => abort("missing reserved id error")
+    }
+    // Unsupported content type is 415.
+    let (media_header, media_body) = @http.post_text(
+      "\{base}/api/v1/pipelines",
+      pipeline_body(pipeline),
+      headers={ "Content-Type": "application/xml" },
+    )
+    assert_eq(media_header.code, 415)
+    match pipeline_error_payload(media_body.text()).error {
+      Some(error) =>
+        assert_eq(error.code, @shared.ErrorCode::UnsupportedMediaType)
+      None => abort("missing unsupported media type error")
+    }
+    // Known paths with wrong method return 405.
+    let (method_header, method_body) = @http.get(
+      "\{base}/api/v1/pipelines/validate",
+    )
+    assert_eq(method_header.code, 405)
+    match pipeline_error_payload(method_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::MethodNotAllowed)
+      None => abort("missing method not allowed error")
+    }
+    // Body size limit returns 413.
+    let previous = @env.get_env_var("OPFORGE_MAX_BODY_BYTES")
+    defer (match previous {
+      Some(value) => @env.set_env_var("OPFORGE_MAX_BODY_BYTES", value)
+      None => @env.unset_env_var("OPFORGE_MAX_BODY_BYTES")
+    })
+    @env.set_env_var("OPFORGE_MAX_BODY_BYTES", "16")
+    let (large_header, large_body) = @http.post_text(
+      "\{base}/api/v1/pipelines",
+      pipeline_body(pipeline),
+    )
+    assert_eq(large_header.code, 413)
+    match pipeline_error_payload(large_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::PayloadTooLarge)
+      None => abort("missing payload too large error")
+    }
+    @env.unset_env_var("OPFORGE_MAX_BODY_BYTES")
+    // Delete.
+    let (delete_header, delete_body) = @http.request_text(
+      @http.RequestMethod::Delete,
+      "\{base}/api/v1/pipelines/crud-pipeline",
+      "",
+    )
+    assert_eq(delete_header.code, 200)
+    match parse_pipeline_payload(delete_body.text()).data {
+      Some(value) => assert_eq(value.id, "crud-pipeline")
+      None => abort("missing deleted pipeline")
+    }
+    let (second_delete_header, second_delete_body) = @http.request_text(
+      @http.RequestMethod::Delete,
+      "\{base}/api/v1/pipelines/crud-pipeline",
+      "",
+    )
+    assert_eq(second_delete_header.code, 404)
+    match pipeline_error_payload(second_delete_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::NotFound)
+      None => abort("missing second delete error")
+    }
+    let (missing_get_header, missing_get_body) = @http.get(
+      "\{base}/api/v1/pipelines/crud-pipeline",
+    )
+    assert_eq(missing_get_header.code, 404)
+    match pipeline_error_payload(missing_get_body.text()).error {
+      Some(error) => assert_eq(error.code, @shared.ErrorCode::NotFound)
+      None => abort("missing get error")
     }
   })
 }
