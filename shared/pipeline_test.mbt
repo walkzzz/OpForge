@@ -29,6 +29,7 @@ test "Pipeline model constructors provide safe defaults" {
   assert_eq(step.params.length(), 0)
   assert_eq(step.inputs.length(), 0)
   assert_eq(step.outputs.length(), 0)
+  assert_eq(step.required_capabilities, None)
   let edge = @shared.StepEdge::new("a", "b")
   assert_eq(edge.from_step, "a")
   assert_eq(edge.to_step, "b")
@@ -89,4 +90,25 @@ test "PipelineDefinition JSON errors are structured" {
     _ => true
   }
   assert_true(malformed)
+}
+
+///|
+test "StepSpec optional required_capabilities is backward compatible" {
+  // JSON without required_capabilities decodes to None.
+  let legacy = "{\"id\":\"s\",\"operator_ref\":{\"id\":\"op\"},\"params\":{},\"inputs\":[],\"outputs\":[]}"
+  let parsed : @shared.StepSpec = @json.from_json(@json.parse(legacy))
+  assert_eq(parsed.required_capabilities, None)
+  // Explicit capability requirement survives roundtrip.
+  let step : @shared.StepSpec = {
+    ..@shared.StepSpec::new("s", @shared.OperatorRef::new("op")),
+    required_capabilities: Some(@shared.Capabilities::new(true, true)),
+  }
+  let roundtrip : @shared.StepSpec = @json.from_json(
+    @json.parse(step.to_json().stringify()),
+  )
+  assert_eq(roundtrip, step)
+  assert_eq(
+    roundtrip.required_capabilities,
+    Some(@shared.Capabilities::new(true, true)),
+  )
 }

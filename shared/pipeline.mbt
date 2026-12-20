@@ -62,6 +62,7 @@ pub(all) struct StepSpec {
   params : Map[String, ParamValue]
   inputs : Array[DataRef]
   outputs : Array[DataRef]
+  required_capabilities : Capabilities?
 }
 
 ///|
@@ -78,7 +79,14 @@ pub extend StepSpec with @moonbitlang/core/json.FromJson::{from_json}
 
 ///|
 pub fn StepSpec::new(id : String, operator_ref : OperatorRef) -> StepSpec {
-  { id, operator_ref, params: Map([]), inputs: [], outputs: [], }
+  {
+    id,
+    operator_ref,
+    params: Map([]),
+    inputs: [],
+    outputs: [],
+    required_capabilities: None,
+  }
 }
 
 ///|
