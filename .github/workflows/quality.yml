@@ -1,0 +1,31 @@
+name: quality
+
+on:
+  schedule:
+    - cron: "0 2 * * 1"
+  workflow_dispatch:
+
+jobs:
+  mutation:
+    name: mutation (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: moon update
+        run: moon update
+
+      - name: mutation testing
+        run: moon run tools/quality --target native -- mutation --max-mutants 20 --min-score 80
+
+      - name: coverage report
+        run: moon coverage analyze
