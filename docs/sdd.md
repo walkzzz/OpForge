@@ -188,4 +188,10 @@ specs/
 - 目标版本：`0.1.4`
 - 主题：流水线校验与执行计划
 - 状态：`Released`（DSL 文档 `docs/pipeline-dsl.md`，质量报告 `docs/quality/sprint-0.1.4.md`）
-- 下一迭代：`0.1.5` 执行引擎 MVP 与 Worker 适配（规格包待创建）
+
+已完成的第五个规格包：[specs/005-sprint-0.1.5-execution-engine/spec.md](../specs/005-sprint-0.1.5-execution-engine/spec.md)
+
+- 目标版本：`0.1.5`
+- 主题：执行引擎 MVP 与 Worker 适配
+- 状态：`Released`（执行文档 `docs/execution.md`，质量报告 `docs/quality/sprint-0.1.5.md`）
+- 下一迭代：`0.1.6` 完整 REST API 与 CLI（规格包待创建）

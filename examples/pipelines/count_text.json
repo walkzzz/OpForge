@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0",
+  "id": "pipeline-count-text",
+  "name": "Count text",
+  "description": "Count characters in an external raw_text input",
+  "steps": [
+    {
+      "id": "count",
+      "operator_ref": {"id": "text.length"},
+      "params": {
+        "text": ["StringValue", "hello"]
+      },
+      "inputs": [
+        {"name": "raw_text"}
+      ],
+      "outputs": [
+        {"name": "stats"}
+      ]
+    }
+  ],
+  "edges": []
+}

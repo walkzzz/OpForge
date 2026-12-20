@@ -1,0 +1,27 @@
+{
+  "schema_version": "1.0",
+  "id": "git.bundle",
+  "name": "Git Bundle",
+  "version": "1.0.0",
+  "category": "vcs",
+  "modalities": ["binary"],
+  "description": "Create a git bundle from a repository under {data_dir}/repo",
+  "tags": ["process", "git"],
+  "runtime_kind": "Process",
+  "params": [],
+  "capabilities": {"cpu": true, "gpu": false},
+  "status": "Active",
+  "created_at": "1700000000000",
+  "updated_at": "1700000001000",
+  "process_command": {
+    "program": "git",
+    "args": [
+      "-C",
+      "{data_dir}/repo",
+      "bundle",
+      "create",
+      "{output_dir}/out.bundle",
+      "--all"
+    ]
+  }
+}
