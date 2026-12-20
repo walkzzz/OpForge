@@ -1,10 +1,11 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-opforge 本地推送脚本（Windows PowerShell）
+opforge local push script (Windows PowerShell)
 
 .DESCRIPTION
-检查工作区与分支状态，先 fetch 远端，然后一次性推送当前分支与全部本地标签：
+Checks the working tree and branch, fetches the remote, then pushes the
+current branch and all local tags in one command:
   git push <remote> <branch> --tags
 
 .EXAMPLE
@@ -25,30 +26,30 @@ $AllowDirty = $false
 
 function Show-Usage {
     Write-Host @"
-opforge 推送脚本
+opforge push script
 
-用法：
+Usage:
   .\scripts\push.cmd [options]
 
-选项（PowerShell 风格与 GNU 风格均可用）：
-  --dry-run / -DryRun        只预览将要推送的引用，不实际推送
-  --allow-dirty / -AllowDirty 允许工作区存在未提交改动（不建议）
-  --remote <name> / -Remote <name>   远端名（默认 origin）
-  --branch <name> / -Branch <name>   分支名（默认 main）
-  -h, --help                 显示帮助
+Options (PowerShell style and GNU style are both accepted):
+  --dry-run / -DryRun          Preview refs without pushing
+  --allow-dirty / -AllowDirty  Allow uncommitted changes (not recommended)
+  --remote <name> / -Remote <name>   Remote name (default: origin)
+  --branch <name> / -Branch <name>   Branch name (default: main)
+  -h, --help                   Show this help
 
-脚本行为：
-  1. 校验 git、仓库、当前分支与远端；
-  2. 若工作区有未提交改动则中止（除非 --allow-dirty）；
-  3. git fetch 后检查是否落后远端（落后则中止，避免覆盖他人提交）；
-  4. git push <remote> <branch> --tags 一次性推送提交与全部标签；
-  5. 打印推送后的状态、最近提交与远端引用。
+Behavior:
+  1. Validate git, repository, current branch and remote.
+  2. Abort if the working tree has uncommitted changes (unless --allow-dirty).
+  3. Fetch remote and abort if local is behind remote (no force push).
+  4. Push branch and all tags together: git push <remote> <branch> --tags.
+  5. Print status, recent commits and remote refs after success.
 "@
 }
 
 function Fail {
     param([string]$Message)
-    Write-Host "[push] $Message" -ForegroundColor Red
+    Write-Host ("[push] " + $Message) -ForegroundColor Red
     exit 1
 }
 
@@ -60,12 +61,12 @@ while ($i -lt $scriptArgs.Count) {
         '^(--dry-run|-DryRun)$' { $DryRun = $true }
         '^(--allow-dirty|-AllowDirty)$' { $AllowDirty = $true }
         '^(--remote|-Remote)$' {
-            if ($i + 1 -ge $scriptArgs.Count) { Fail "$arg 需要参数" }
+            if ($i + 1 -ge $scriptArgs.Count) { Fail ($arg + " requires a value") }
             $i++
             $Remote = [string]$scriptArgs[$i]
         }
         '^(--branch|-Branch)$' {
-            if ($i + 1 -ge $scriptArgs.Count) { Fail "$arg 需要参数" }
+            if ($i + 1 -ge $scriptArgs.Count) { Fail ($arg + " requires a value") }
             $i++
             $Branch = [string]$scriptArgs[$i]
         }
@@ -74,7 +75,7 @@ while ($i -lt $scriptArgs.Count) {
             exit 0
         }
         default {
-            Write-Host "[push] 未知参数：$arg" -ForegroundColor Red
+            Write-Host ("[push] Unknown argument: " + $arg) -ForegroundColor Red
             Show-Usage
             exit 2
         }
@@ -84,7 +85,7 @@ while ($i -lt $scriptArgs.Count) {
 
 function Require-Git {
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
-        Fail "未找到 git 命令，请先安装 Git 并加入 PATH。"
+        Fail "git command not found; install Git and add it to PATH."
     }
 }
 
@@ -104,9 +105,9 @@ function Invoke-GitChecked {
     $code = $LASTEXITCODE
     if ($code -ne 0) {
         if ($FailureHint -ne "") {
-            Write-Host "[push] $FailureHint" -ForegroundColor Yellow
+            Write-Host ("[push] " + $FailureHint) -ForegroundColor Yellow
         }
-        Write-Host ("[push] 失败，退出码 {0}" -f $code) -ForegroundColor Red
+        Write-Host ("[push] Failed with exit code " + $code) -ForegroundColor Red
         exit $code
     }
 }
@@ -115,80 +116,80 @@ try {
     Require-Git
 
     if ((Get-GitOutput -GitArgs @("rev-parse", "--is-inside-work-tree")) -ne "true") {
-        Fail "当前目录不是 Git 仓库：$Root"
+        Fail ("Not a git repository: " + $Root)
     }
 
     $currentBranch = Get-GitOutput -GitArgs @("rev-parse", "--abbrev-ref", "HEAD")
     if ($currentBranch -ne $Branch) {
-        Fail ("当前分支是 '{0}'，不是目标分支 '{1}'；请先切换分支或使用 --branch {0}。" -f $currentBranch, $Branch)
+        Fail ("Current branch is '" + $currentBranch + "', not '" + $Branch + "'; switch branch or pass --branch " + $currentBranch + ".")
     }
 
     $remoteUrl = Get-GitOutput -GitArgs @("remote", "get-url", $Remote)
     if ([string]::IsNullOrEmpty($remoteUrl)) {
-        Fail "未找到远端 '$Remote'；请先配置 git remote。"
+        Fail ("Remote '" + $Remote + "' not found; configure git remote first.")
     }
-    Write-Host "[push] 仓库：$Root"
-    Write-Host "[push] 远端：$Remote ($remoteUrl)"
-    Write-Host "[push] 分支：$Branch"
+    Write-Host ("[push] Repo: " + $Root)
+    Write-Host ("[push] Remote: " + $Remote + " (" + $remoteUrl + ")")
+    Write-Host ("[push] Branch: " + $Branch)
 
     $dirty = Get-GitOutput -GitArgs @("status", "--porcelain")
     if (-not [string]::IsNullOrEmpty($dirty)) {
-        Write-Host "[push] 工作区存在未提交改动：" -ForegroundColor Yellow
+        Write-Host "[push] Working tree has uncommitted changes:" -ForegroundColor Yellow
         Write-Host $dirty
         if (-not $AllowDirty) {
-            Fail "请先提交/清理改动，或显式传入 --allow-dirty（风险自负）。"
+            Fail "Commit or clean changes first, or pass --allow-dirty (use with caution)."
         }
-        Write-Host "[push] 已启用 --allow-dirty，继续（未提交改动不会被推送）。" -ForegroundColor Yellow
+        Write-Host "[push] --allow-dirty enabled; continuing (uncommitted changes are not pushed)." -ForegroundColor Yellow
     }
 
-    Invoke-GitChecked -GitArgs @("fetch", $Remote) -FailureHint "fetch 失败：请检查网络、远端地址或 GitHub 认证（gh auth status / gh auth login）。"
+    Invoke-GitChecked -GitArgs @("fetch", $Remote) -FailureHint "fetch failed: check network, remote URL, or GitHub auth (gh auth status / gh auth login)."
 
-    $remoteRef = "$Remote/$Branch"
+    $remoteRef = $Remote + "/" + $Branch
     $hasRemoteBranch = -not [string]::IsNullOrEmpty((Get-GitOutput -GitArgs @("rev-parse", "--verify", "--quiet", $remoteRef)))
     $ahead = 0
     $behind = 0
     if ($hasRemoteBranch) {
-        $aheadText = Get-GitOutput -GitArgs @("rev-list", "--count", "$remoteRef..HEAD")
-        $behindText = Get-GitOutput -GitArgs @("rev-list", "--count", "HEAD..$remoteRef")
+        $aheadText = Get-GitOutput -GitArgs @("rev-list", "--count", $remoteRef + "..HEAD")
+        $behindText = Get-GitOutput -GitArgs @("rev-list", "--count", "HEAD.." + $remoteRef)
         if (-not [string]::IsNullOrEmpty($aheadText)) { $ahead = [int]$aheadText }
         if (-not [string]::IsNullOrEmpty($behindText)) { $behind = [int]$behindText }
     } else {
         $aheadText = Get-GitOutput -GitArgs @("rev-list", "--count", "HEAD")
         if (-not [string]::IsNullOrEmpty($aheadText)) { $ahead = [int]$aheadText }
-        Write-Host "[push] 远端尚无分支 '$Branch'（将创建新分支）。" -ForegroundColor Yellow
+        Write-Host ("[push] Remote branch '" + $Branch + "' does not exist yet (will create it).") -ForegroundColor Yellow
     }
-    Write-Host ("[push] 待推送提交：{0} 个；落后远端：{1} 个" -f $ahead, $behind)
+    Write-Host ("[push] Commits ahead: " + $ahead + ", behind: " + $behind)
     if ($behind -gt 0) {
-        Fail ("本地落后远端 {0} 个提交，请先执行 git pull --rebase {1} {2} 后再推送，避免覆盖远端提交。" -f $behind, $Remote, $Branch)
+        Fail ("Local branch is behind remote by " + $behind + " commit(s); run 'git pull --rebase " + $Remote + " " + $Branch + "' before pushing.")
     }
 
     $tagsText = Get-GitOutput -GitArgs @("tag", "--list")
     if (-not [string]::IsNullOrEmpty($tagsText)) {
-        Write-Host "[push] 本地标签："
+        Write-Host "[push] Local tags:"
         Write-Host $tagsText
     } else {
-        Write-Host "[push] 本地没有标签。"
+        Write-Host "[push] No local tags."
     }
 
     if ($DryRun) {
-        Invoke-GitChecked -GitArgs @("push", "--dry-run", $Remote, $Branch, "--tags") -FailureHint "dry-run 预览失败：请检查认证与网络。"
-        Write-Host "[push] dry-run 完成，未实际推送。" -ForegroundColor Green
+        Invoke-GitChecked -GitArgs @("push", "--dry-run", $Remote, $Branch, "--tags") -FailureHint "dry-run failed: check GitHub auth and network."
+        Write-Host "[push] dry-run finished; nothing was pushed." -ForegroundColor Green
         exit 0
     }
 
-    Invoke-GitChecked -GitArgs @("push", $Remote, $Branch, "--tags") -FailureHint "推送失败：请检查 GitHub 认证（gh auth status / gh auth login）、网络，或先 git pull --rebase。"
+    Invoke-GitChecked -GitArgs @("push", $Remote, $Branch, "--tags") -FailureHint "push failed: check GitHub auth (gh auth status / gh auth login), network, or run git pull --rebase first."
 
-    Write-Host "[push] 推送成功。" -ForegroundColor Green
+    Write-Host "[push] Push succeeded." -ForegroundColor Green
     & git status --short --branch
-    Write-Host "[push] 最近提交："
+    Write-Host "[push] Recent commits:"
     & git log --oneline -5
     $remoteHead = Get-GitOutput -GitArgs @("ls-remote", "--heads", $Remote, $Branch)
     if (-not [string]::IsNullOrEmpty($remoteHead)) {
-        Write-Host "[push] 远端分支：$remoteHead"
+        Write-Host ("[push] Remote branch: " + $remoteHead)
     }
     $remoteTags = Get-GitOutput -GitArgs @("ls-remote", "--tags", $Remote)
     if (-not [string]::IsNullOrEmpty($remoteTags)) {
-        Write-Host "[push] 远端标签："
+        Write-Host "[push] Remote tags:"
         Write-Host $remoteTags
     }
 } finally {

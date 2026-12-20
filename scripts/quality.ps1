@@ -1,11 +1,11 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-opforge 本地质量检查脚本（Windows PowerShell）
+opforge local quality script (Windows PowerShell)
 
 .DESCRIPTION
-在项目根目录（脚本所在目录的上一级）执行 MoonBit 检查、测试、
-圈复杂度、覆盖率与变异测试。
+Runs MoonBit checks, tests, cyclomatic complexity, coverage and mutation
+testing from the repository root (parent of this script directory).
 
 .EXAMPLE
   .\scripts\quality.ps1 complexity
@@ -17,7 +17,7 @@ opforge 本地质量检查脚本（Windows PowerShell）
   .\scripts\quality.ps1 all
 
 .EXAMPLE
-  通过 cmd/包装执行（避免 PowerShell 执行策略限制）：
+  Use the cmd wrapper to avoid PowerShell execution policy restrictions:
   .\scripts\quality.cmd complexity
 #>
 
@@ -34,44 +34,42 @@ $DetailedCoverage = $false
 
 function Show-Usage {
     Write-Host @"
-opforge 本地质量脚本
+opforge local quality script
 
-用法：
+Usage:
   .\scripts\quality.cmd <task> [options]
 
-任务：
-  check            moon check --deny-warn --target all
-  test-fast        check + native 测试（快速内环）
-  test             check + native/wasm/wasm-gc 测试；检测到 node 时再跑 js
-  verify           check + 测试
-  complexity       圈复杂度门禁（默认阈值 15）
-  coverage         覆盖率摘要（加 --detailed 输出逐行明细）
-  mutation         变异测试（默认抽样 20 个，最低得分 80）
-  quality          complexity + coverage
-  gate             verify + complexity + coverage
-  all              gate + mutation（较慢）
-  build-frontend   构建前端 JS
-  run-backend      启动后端（127.0.0.1:8080，可用 OPFORGE_ADDR 覆盖）
-  help             显示本帮助
+Tasks:
+  check           moon check --deny-warn --target all
+  test-fast       check + native tests (fast inner loop)
+  test            check + native/wasm/wasm-gc tests; js only when node is found
+  verify          check + tests
+  complexity      cyclomatic complexity gate (default max 15)
+  coverage        coverage summary (--detailed for per-line report)
+  mutation        mutation testing (default sample 20, min score 80)
+  quality         complexity + coverage
+  gate            verify + complexity + coverage
+  all             gate + mutation (slow)
+  build-frontend  build frontend JS bundle
+  run-backend     run backend on 127.0.0.1:8080 (override with OPFORGE_ADDR)
+  help            show this help
 
-选项（PowerShell 风格与 GNU 风格均可用）：
-  --max N / -MaxComplexity N          圈复杂度阈值（默认 15）
-  --max-mutants N / -MaxMutants N     变异测试抽样数量（默认 20）
-  --min-score N / -MinScore N         变异测试最低得分百分比（默认 80）
-  --list / -ListMutants               仅列出变异候选，不执行测试
-  --detailed / -DetailedCoverage      覆盖率输出逐行明细（默认 summary）
+Options (PowerShell style and GNU style are both accepted):
+  --max N / -MaxComplexity N          complexity threshold (default 15)
+  --max-mutants N / -MaxMutants N     mutation sample size (default 20)
+  --min-score N / -MinScore N         minimum mutation score percent (default 80)
+  --list / -ListMutants               list mutants only, do not run tests
+  --detailed / -DetailedCoverage      per-line coverage output (default summary)
 "@
 }
 
 function Fail-Usage {
     param([string]$Message)
-    Write-Host "[quality] $Message" -ForegroundColor Red
+    Write-Host ("[quality] " + $Message) -ForegroundColor Red
     Show-Usage
     exit 2
 }
 
-# Parse arguments manually so both PowerShell style (-MaxComplexity 20) and
-# GNU style (--max 20) work in PowerShell 5.1 / 7.
 $scriptArgs = @($args)
 $taskSet = $false
 $i = 0
@@ -79,29 +77,29 @@ while ($i -lt $scriptArgs.Count) {
     $arg = [string]$scriptArgs[$i]
     switch -Regex ($arg) {
         '^(--max|-MaxComplexity)$' {
-            if ($i + 1 -ge $scriptArgs.Count) { Fail-Usage "$arg 需要参数" }
+            if ($i + 1 -ge $scriptArgs.Count) { Fail-Usage ($arg + " requires a value") }
             $i++
             $value = 0
             if (-not [int]::TryParse([string]$scriptArgs[$i], [ref]$value)) {
-                Fail-Usage "$arg 需要非负整数"
+                Fail-Usage ($arg + " requires a non-negative integer")
             }
             $MaxComplexity = $value
         }
         '^(--max-mutants|-MaxMutants)$' {
-            if ($i + 1 -ge $scriptArgs.Count) { Fail-Usage "$arg 需要参数" }
+            if ($i + 1 -ge $scriptArgs.Count) { Fail-Usage ($arg + " requires a value") }
             $i++
             $value = 0
             if (-not [int]::TryParse([string]$scriptArgs[$i], [ref]$value)) {
-                Fail-Usage "$arg 需要非负整数"
+                Fail-Usage ($arg + " requires a non-negative integer")
             }
             $MaxMutants = $value
         }
         '^(--min-score|-MinScore)$' {
-            if ($i + 1 -ge $scriptArgs.Count) { Fail-Usage "$arg 需要参数" }
+            if ($i + 1 -ge $scriptArgs.Count) { Fail-Usage ($arg + " requires a value") }
             $i++
             $value = 0
             if (-not [int]::TryParse([string]$scriptArgs[$i], [ref]$value)) {
-                Fail-Usage "$arg 需要非负整数"
+                Fail-Usage ($arg + " requires a non-negative integer")
             }
             $MinScore = $value
         }
@@ -117,10 +115,10 @@ while ($i -lt $scriptArgs.Count) {
         }
         default {
             if ($arg.StartsWith("-")) {
-                Fail-Usage "未知选项：$arg"
+                Fail-Usage ("Unknown option: " + $arg)
             }
             if ($taskSet) {
-                Fail-Usage "多余的任务参数：$arg"
+                Fail-Usage ("Unexpected extra task: " + $arg)
             }
             $Task = $arg
             $taskSet = $true
@@ -135,12 +133,12 @@ $ValidTasks = @(
     "run-backend", "help"
 )
 if ($ValidTasks -notcontains $Task) {
-    Fail-Usage "未知任务：$Task"
+    Fail-Usage ("Unknown task: " + $Task)
 }
 
 function Require-Moon {
     if (-not (Get-Command moon -ErrorAction SilentlyContinue)) {
-        Write-Host "[quality] 未找到 moon 命令，请先安装 MoonBit 工具链并加入 PATH。" -ForegroundColor Red
+        Write-Host "[quality] moon command not found; install MoonBit toolchain and add it to PATH." -ForegroundColor Red
         exit 1
     }
 }
@@ -151,7 +149,7 @@ function Invoke-Moon {
     & moon @MoonArgs
     $code = $LASTEXITCODE
     if ($code -ne 0) {
-        Write-Host ("[quality] 失败，退出码 {0}" -f $code) -ForegroundColor Red
+        Write-Host ("[quality] Failed with exit code " + $code) -ForegroundColor Red
         exit $code
     }
 }
@@ -167,7 +165,7 @@ function Invoke-Tests {
     if (Get-Command node -ErrorAction SilentlyContinue) {
         Invoke-Moon -MoonArgs @("test", "--deny-warn", "--target", "js")
     } else {
-        Write-Host "[quality] 未检测到 node，已跳过 JS target 测试；安装 Node.js 后可运行 moon test --deny-warn --target js（CI 已配置 Node 20）。" -ForegroundColor Yellow
+        Write-Host "[quality] node not found; skipped JS target tests. Install Node.js to run moon test --deny-warn --target js (CI uses Node 20)." -ForegroundColor Yellow
     }
 }
 
