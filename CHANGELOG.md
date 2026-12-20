@@ -6,7 +6,26 @@
 
 ### Planned
 
-- Sprint 5 (0.1.5)：执行引擎 MVP 与 Worker 适配
+- Sprint 6 (0.1.6)：完整 REST API 与 CLI
+
+## [0.1.5] - 0.1.x Sprint 5
+
+### Added
+
+- `shared` 执行模型：`ProcessCommand`（`OperatorDescriptor.process_command` 可选字段）、`RunRequest`、`LogChunk`
+- `core` 运行状态机：`create_run_record`、`start_run`/`start_step`、`complete_step_succeeded/failed/cancelled`、`prepare_step_retry`、`finish_run_succeeded/failed/cancelled`（非法迁移 `CONFLICT`）
+- `runtime` 运行持久化：`runs/<run_id>/run.json` 原子写、运行列表、步骤日志追加/增量读取、取消标记、保存流水线加载、安全路径组件校验
+- `runtime` 执行器：按 `ExecutionPlan` 顺序执行、输入/输出目录准备与数据文件复制、内置 `text.length`、无 shell 子进程 Worker（占位符展开、环境变量注入、shell/cwd 白名单、stdout/stderr 采集、非零退出失败）、输出非空校验
+- 控制能力：步骤 `timeout_ms`、运行 `run_timeout_ms`、取消终止进程、`max_retries` 重试与每次尝试日志
+- 后端运行 API：`POST/GET /api/v1/runs`、`GET /api/v1/runs/{id}`、`GET /api/v1/runs/{id}/logs?offset=`、`POST /api/v1/runs/{id}/cancel`
+- 示例：`examples/pipelines/count_text.json`、`examples/operators/git_bundle.json`
+- 文档 `docs/execution.md`、SDD 规格包 `specs/005-sprint-0.1.5-execution-engine/`、质量报告 `docs/quality/sprint-0.1.5.md`
+
+### Changed
+
+- `moon.mod` 与 `OPFORGE_VERSION` 提升为 `0.1.5`
+- `shared` 版本常量与健康检查黄金字符串更新为 `0.1.5`
+- `docs/protocol.md` 增加执行/运行/日志协议；`README.mbt.md`、`docs/architecture.md`、`roadmap.md`、`docs/sdd.md` 更新
 
 ## [0.1.4] - 0.1.x Sprint 4
 
