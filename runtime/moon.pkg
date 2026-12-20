@@ -3,6 +3,7 @@ import {
   "walkzzz/opforge/core",
   "moonbitlang/core/async",
   "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/process",
   "moonbitlang/core/json",
   "moonbitlang/core/env",
 }
