@@ -1,0 +1,5 @@
+// import {
+//   "walkzzz/opforge" @lib,
+// }
+
+pkgtype(kind: "executable")
