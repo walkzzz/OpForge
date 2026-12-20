@@ -1,6 +1,11 @@
 import {
   "walkzzz/opforge/shared",
+  "moonbitlang/core/argparse",
+  "moonbitlang/core/async/fs",
+  "moonbitlang/core/async/http",
   "moonbitlang/core/env",
+  "moonbitlang/core/json",
+  "moonbitlang/core/string",
 }
 
 supported_targets = "native"

@@ -17,7 +17,7 @@ pub struct CliOutput {
 }
 
 ///|
-fn parse_args(args : Array[String]) -> CliCommand {
+pub fn parse_args(args : Array[String]) -> CliCommand {
   match args {
     ["version"] => Version
     ["help"] | ["--help"] | ["-h"] => Help
@@ -37,7 +37,7 @@ fn version_text() -> String {
 }
 
 ///|
-fn run_cli(args : Array[String]) -> CliOutput {
+pub fn run_cli(args : Array[String]) -> CliOutput {
   match parse_args(args) {
     Version => { stdout: version_text(), stderr: "", exit_code: 0, }
     Help => { stdout: usage_text(), stderr: "", exit_code: 0, }
@@ -53,9 +53,22 @@ fn run_cli(args : Array[String]) -> CliOutput {
 }
 
 ///|
-fn main {
+async fn main {
   let args = @env.args()
-  let output = run_cli(args[1:].to_owned())
+  let cli_args = args[1:].to_owned()
+  let env_server = @env.get_env_var("OPFORGE_SERVER")
+  let output : CliOutput = match parse_cli(cli_args, env_server) {
+    CliParsed(parsed) => execute_cli(parsed)
+    CliHelp(text) => { stdout: text, stderr: "", exit_code: 0, }
+    CliVersion(text) => { stdout: text, stderr: "", exit_code: 0, }
+    CliFailed(message) =>
+      format_error_output(
+        "ARGUMENT_ERROR",
+        message,
+        args_include_json(cli_args),
+        2,
+      )
+  }
   if !output.stdout.is_empty() {
     println(output.stdout)
   }

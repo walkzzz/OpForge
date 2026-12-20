@@ -87,7 +87,7 @@ pub fn start_step(
         finished_at: None,
         output_refs: [],
         error: None,
-        attempts: step.attempts - 1,
+        attempts: step.attempts + 1,
       }
       Ok(replace_step(record, index, next))
     }

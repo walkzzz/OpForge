@@ -2,10 +2,50 @@
 package "walkzzz/opforge/cmd/main"
 
 import {
+  "moonbitlang/core/argparse",
   "moonbitlang/core/debug",
 }
 
 // Values
+pub const DEFAULT_SERVER_URL : String = "http://127.0.0.1:8080"
+
+pub fn api_error_message(String) -> String
+
+pub fn args_include_json(Array[String]) -> Bool
+
+pub fn build_http_request(CliOperation, String?) -> Result[CliHttpRequest, String]
+
+pub fn build_pipeline_put_request(String, String) -> CliHttpRequest
+
+pub fn build_url(String, String) -> String
+
+pub fn cli_command() -> @argparse.Command
+
+pub async fn execute_cli(CliParsed) -> CliOutput
+
+pub fn exit_code_for_status(Int32) -> Int32
+
+pub fn extract_pipeline_id(String) -> Result[String, String]
+
+pub fn format_connection_error(String, Bool) -> CliOutput
+
+pub fn format_error_output(String, String, Bool, Int32) -> CliOutput
+
+pub fn format_http_response(CliOperation, Int32, String, Bool) -> CliOutput
+
+pub fn format_success_human(CliOperation, String) -> String
+
+pub fn format_version_output(Bool) -> CliOutput
+
+pub fn parse_args(Array[String]) -> CliCommand
+
+pub fn parse_cli(Array[String], String?) -> CliParseOutcome
+
+pub fn pipeline_report_is_invalid(String) -> Bool
+
+pub fn resolve_server_url_from(String?, String?) -> String
+
+pub fn run_cli(Array[String]) -> CliOutput
 
 // Errors
 
@@ -18,10 +58,78 @@ pub enum CliCommand {
 }
 
 #derive(Eq, @debug.Debug)
+pub(all) struct CliHttpRequest {
+  http_method : String
+  path : String
+  body : String
+}
+
+#derive(Eq, @debug.Debug)
+pub enum CliOperation {
+  PrintVersion
+  OperatorList(Array[(String, String)])
+  OperatorGet(String)
+  OperatorGetVersion(String, String)
+  OperatorRegister(String)
+  OperatorActivate(String, String)
+  OperatorDeprecate(String, String)
+  PipelineValidate(String)
+  PipelineSave(String)
+  PipelineList
+  PipelineGet(String)
+  PipelineDelete(String)
+  RunStart(RunStartOptions)
+  RunList(RunListOptions)
+  RunGet(String)
+  RunLogs(RunLogsOptions)
+  RunCancel(String)
+}
+
+#derive(Eq, @debug.Debug)
 pub struct CliOutput {
   stdout : String
   stderr : String
   exit_code : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub enum CliParseOutcome {
+  CliParsed(CliParsed)
+  CliHelp(String)
+  CliVersion(String)
+  CliFailed(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CliParsed {
+  server : String
+  json : Bool
+  operation : CliOperation
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RunListOptions {
+  status : String?
+  pipeline_id : String?
+  page : Int32?
+  page_size : Int32?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RunLogsOptions {
+  id : String
+  offset : Int32?
+  step : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RunStartOptions {
+  file : String?
+  pipeline_id : String?
+  run_id : String?
+  timeout_ms : Int32?
+  run_timeout_ms : Int32?
+  max_retries : Int32?
 }
 
 // Type aliases
