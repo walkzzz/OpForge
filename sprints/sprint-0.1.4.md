@@ -3,6 +3,7 @@
 - 周期：第 7–8 周（2 周）
 - 前置版本：`v0.1.3`
 - 里程碑：M2 领域核心可用
+- 状态：`Done`（`v0.1.4` 已发布，规格包 [specs/004-sprint-0.1.4-pipeline-planning/](../specs/004-sprint-0.1.4-pipeline-planning/spec.md)，DSL 文档 [docs/pipeline-dsl.md](../docs/pipeline-dsl.md)，质量报告 [docs/quality/sprint-0.1.4.md](../docs/quality/sprint-0.1.4.md)）
 - 关联文档：[roadmap.md](../roadmap.md)
 
 ## 目标
@@ -29,14 +30,14 @@
 
 ## 任务清单
 
-- [ ] **S4-T1** 定义校验结果结构：`ValidationReport { valid, errors, warnings }`，每条 `ValidationIssue { code, step_id?, field?, message, severity }`。
-- [ ] **S4-T2** 步骤与算子解析：按 `operator_ref` 查找 `OperatorDescriptor`（指定版本或最新 active）；未找到/版本不存在/已废弃产出对应错误或警告。
-- [ ] **S4-T3** 参数校验：**S2-T2** 的参数校验器应用到步骤参数；填充默认值；未知参数报错；类型与范围检查。
-- [ ] **S4-T4** DAG 校验：步骤 id 唯一；`edges` 端点存在；无环（Kahn 算法）；无孤立步骤（允许配置）；输入引用只能来自上游输出。
-- [ ] **S4-T5** 执行计划：`ExecutionPlan { pipeline_id, ordered_steps, step_params(已填默认), data_bindings }`；拓扑序稳定（按声明顺序作为次级排序），输出可直接被运行时消费。
-- [ ] **S4-T6** 后端 API：`POST /api/v1/pipelines/validate`，接受 `PipelineDefinition`，返回 `ValidationReport`；可附加 `?plan=true` 返回计划或单独端点 `POST /api/v1/pipelines/plan`。
-- [ ] **S4-T7** 测试：覆盖合法线性流水线、菱形 DAG、环、重复步骤 id、悬空边、未知算子、参数缺失/越界、默认值填充、废弃算子警告；黄金输出快照。
-- [ ] **S4-T8** 文档：`docs/pipeline-dsl.md` 描述流水线格式、校验规则与错误码。
+- [x] **S4-T1** 定义校验结果结构：`ValidationReport { valid, errors, warnings }`，每条 `ValidationIssue { code, step_id?, field?, message, severity }`。
+- [x] **S4-T2** 步骤与算子解析：按 `operator_ref` 查找 `OperatorDescriptor`（指定版本或最新 active）；未找到/版本不存在/已废弃产出对应错误或警告。
+- [x] **S4-T3** 参数校验：**S2-T2** 的参数校验器应用到步骤参数；填充默认值；未知参数报错；类型与范围检查。
+- [x] **S4-T4** DAG 校验：步骤 id 唯一；`edges` 端点存在；无环（Kahn 算法）；无孤立步骤（允许配置）；输入引用只能来自上游输出。
+- [x] **S4-T5** 执行计划：`ExecutionPlan { pipeline_id, ordered_steps, step_params(已填默认), data_bindings }`；拓扑序稳定（按声明顺序作为次级排序），输出可直接被运行时消费。
+- [x] **S4-T6** 后端 API：`POST /api/v1/pipelines/validate`，接受 `PipelineDefinition`，返回 `ValidationReport`；可附加 `?plan=true` 返回计划或单独端点 `POST /api/v1/pipelines/plan`。
+- [x] **S4-T7** 测试：覆盖合法线性流水线、菱形 DAG、环、重复步骤 id、悬空边、未知算子、参数缺失/越界、默认值填充、废弃算子警告；黄金输出快照。
+- [x] **S4-T8** 文档：`docs/pipeline-dsl.md` 描述流水线格式、校验规则与错误码。
 
 ## 交付物
 
@@ -46,18 +47,18 @@
 
 ## 验收标准
 
-- [ ] 合法流水线返回 `valid=true` 且执行计划拓扑序正确、稳定
-- [ ] 非法流水线返回完整错误列表（一次报告多个问题），字段可定位到步骤与参数
-- [ ] 循环依赖、悬空边、重复 id、未知算子、参数非法等用例全部覆盖
-- [ ] 默认参数正确填充到执行计划
-- [ ] 校验对输入无副作用、重复调用结果一致
-- [ ] `make verify` 通过，快照测试稳定
+- [x] 合法流水线返回 `valid=true` 且执行计划拓扑序正确、稳定
+- [x] 非法流水线返回完整错误列表（一次报告多个问题），字段可定位到步骤与参数
+- [x] 循环依赖、悬空边、重复 id、未知算子、参数非法等用例全部覆盖
+- [x] 默认参数正确填充到执行计划
+- [x] 校验对输入无副作用、重复调用结果一致
+- [x] `make verify` 通过，快照测试稳定
 
 ## 发布动作
 
-- [ ] `CHANGELOG.md` 更新 `0.1.4`
-- [ ] `moon.mod` 版本更新为 `0.1.4`
-- [ ] 打 tag：`v0.1.4`
+- [x] `CHANGELOG.md` 更新 `0.1.4`
+- [x] `moon.mod` 版本更新为 `0.1.4`
+- [x] 打 tag：`v0.1.4`
 
 ## 风险与缓解
 
