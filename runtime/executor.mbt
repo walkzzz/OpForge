@@ -223,6 +223,13 @@ async fn run_process_attempt(
     Err(issue) => return attempt_error(issue.code, issue.message, "")
     Ok(_) => ()
   }
+  let allowlist = resolve_program_allowlist_from(
+    @env.get_env_var("OPFORGE_ALLOWED_PROGRAMS"),
+  )
+  match validate_program_allowlist(resolved.program, allowlist) {
+    Err(issue) => return attempt_error(issue.code, issue.message, "")
+    Ok(_) => ()
+  }
   let logs_dir = run_logs_dir_path(data_dir, run_id)
   match ensure_data_dir(logs_dir) {
     Some(message) => return attempt_error("EXECUTION_FAILED", message, "")
@@ -572,7 +579,17 @@ async fn save_cancelled_run(
     Ok(updated) => updated
     Err(error) => return Err(error)
   }
-  persist_record(data_dir, record)
+  let saved = match persist_record(data_dir, record) {
+    Ok(saved) => saved
+    Err(error) => return Err(error)
+  }
+  log_runtime(
+    @shared.LogLevel::Warn,
+    "run cancelled",
+    Some(saved.id),
+    Some("CANCELLED"),
+  )
+  Ok(saved)
 }
 
 ///|
@@ -590,7 +607,17 @@ async fn save_failed_run(
     Ok(updated) => updated
     Err(error) => return Err(error)
   }
-  persist_record(data_dir, record)
+  let saved = match persist_record(data_dir, record) {
+    Ok(saved) => saved
+    Err(error) => return Err(error)
+  }
+  log_runtime(
+    @shared.LogLevel::Warn,
+    "run failed",
+    Some(saved.id),
+    Some(failure.code),
+  )
+  Ok(saved)
 }
 
 ///|
@@ -1092,6 +1119,7 @@ pub async fn[T : @core.OperatorStore] execute_submitted_pipeline_run(
     Ok(updated) => updated
     Err(error) => return Err(error)
   }
+  log_runtime(@shared.LogLevel::Info, "run started", Some(run_id), None)
   for planned in plan.ordered_steps {
     match
       execute_step_with_retries(
@@ -1110,7 +1138,12 @@ pub async fn[T : @core.OperatorStore] execute_submitted_pipeline_run(
     Ok(updated) => updated
     Err(error) => return Err(error)
   }
-  persist_record(data_dir, record)
+  let saved = match persist_record(data_dir, record) {
+    Ok(saved) => saved
+    Err(error) => return Err(error)
+  }
+  log_runtime(@shared.LogLevel::Info, "run finished", Some(saved.id), None)
+  Ok(saved)
 }
 
 ///|
