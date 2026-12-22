@@ -1043,15 +1043,14 @@ async fn[T : @core.OperatorStore] execute_step_with_retries(
 }
 
 ///|
-/// Execute a validated pipeline plan sequentially and persist the run record
-/// and per-step logs under `{data_dir}/runs/<run_id>/`.
-pub async fn[T : @core.OperatorStore] execute_pipeline_run(
-  store : T,
+/// Validate and persist a pending run record for a pipeline plan. This allows
+/// asynchronous frontends (such as MCP) to return the run id before execution
+/// finishes; call `execute_submitted_pipeline_run` to drive the submitted run.
+pub async fn submit_pipeline_run(
   data_dir : String,
   pipeline : @shared.PipelineDefinition,
   plan : @shared.ExecutionPlan,
   run_id : String,
-  options : RunOptions,
 ) -> Result[@shared.RunRecord, @shared.OpforgeError] {
   if !is_safe_component(run_id) {
     return Err(@shared.OpforgeError::validation("invalid run id '\{run_id}'"))
@@ -1068,20 +1067,31 @@ pub async fn[T : @core.OperatorStore] execute_pipeline_run(
   }
   let now = @async.now()
   let step_ids = plan.ordered_steps.map(step => step.step_id)
-  let mut record = @core.create_run_record(run_id, pipeline.id, now, step_ids)
+  let record = @core.create_run_record(run_id, pipeline.id, now, step_ids)
+  persist_record(data_dir, record)
+}
+
+///|
+/// Execute a previously submitted pending run record sequentially and persist
+/// status transitions and per-step logs under `{data_dir}/runs/<run_id>/`.
+pub async fn[T : @core.OperatorStore] execute_submitted_pipeline_run(
+  store : T,
+  data_dir : String,
+  pipeline : @shared.PipelineDefinition,
+  plan : @shared.ExecutionPlan,
+  record : @shared.RunRecord,
+  options : RunOptions,
+) -> Result[@shared.RunRecord, @shared.OpforgeError] {
+  let run_id = record.id
+  let run_started = record.created_at
+  let mut record = match @core.start_run(record, run_started) {
+    Ok(updated) => updated
+    Err(error) => return Err(error)
+  }
   record = match persist_record(data_dir, record) {
     Ok(updated) => updated
     Err(error) => return Err(error)
   }
-  record = match @core.start_run(record, now) {
-    Ok(updated) => updated
-    Err(error) => return Err(error)
-  }
-  record = match persist_record(data_dir, record) {
-    Ok(updated) => updated
-    Err(error) => return Err(error)
-  }
-  let run_started = now
   for planned in plan.ordered_steps {
     match
       execute_step_with_retries(
@@ -1101,4 +1111,24 @@ pub async fn[T : @core.OperatorStore] execute_pipeline_run(
     Err(error) => return Err(error)
   }
   persist_record(data_dir, record)
+}
+
+///|
+/// Execute a validated pipeline plan sequentially and persist the run record
+/// and per-step logs under `{data_dir}/runs/<run_id>/`.
+pub async fn[T : @core.OperatorStore] execute_pipeline_run(
+  store : T,
+  data_dir : String,
+  pipeline : @shared.PipelineDefinition,
+  plan : @shared.ExecutionPlan,
+  run_id : String,
+  options : RunOptions,
+) -> Result[@shared.RunRecord, @shared.OpforgeError] {
+  let record = match submit_pipeline_run(data_dir, pipeline, plan, run_id) {
+    Ok(record) => record
+    Err(error) => return Err(error)
+  }
+  execute_submitted_pipeline_run(
+    store, data_dir, pipeline, plan, record, options,
+  )
 }
