@@ -3,7 +3,7 @@
 > 起始基线：`v0.1.0`（现有空模板）  
 > 目标版本：`v0.1.9`（0.1.x 稳定版 / 可演示 MVP）  
 > 迭代节奏：9 个 Sprint，每个 Sprint 2 周，共 18 周  
-> 当前进度：Sprint 7（`v0.1.7`）已完成；下一迭代为 Sprint 8（`v0.1.8`）  
+> 当前进度：Sprint 8（`v0.1.8`）已完成；下一迭代为 Sprint 9（`v0.1.9`）  
 > 关联文档：[产品技术评估报告](通用异构数据处理算子库%20技术可行性与价值评估报告.md)
 
 ---
@@ -21,6 +21,7 @@
 - 第五个迭代规格包：[specs/005-sprint-0.1.5-execution-engine/spec.md](specs/005-sprint-0.1.5-execution-engine/spec.md)（执行文档：[docs/execution.md](docs/execution.md)）
 - 第六个迭代规格包：[specs/006-sprint-0.1.6-api-cli/spec.md](specs/006-sprint-0.1.6-api-cli/spec.md)（接口文档：[docs/api.md](docs/api.md)）
 - 第七个迭代规格包：[specs/007-sprint-0.1.7-web-console/spec.md](specs/007-sprint-0.1.7-web-console/spec.md)（手测清单：[docs/web-manual-test.md](docs/web-manual-test.md)）
+- 第八个迭代规格包：[specs/008-sprint-0.1.8-mcp-server/spec.md](specs/008-sprint-0.1.8-mcp-server/spec.md)（接入文档：[docs/mcp.md](docs/mcp.md)）
 - 每个 Sprint 开始前完成 `Specify → Clarify → Plan → Tasks`，达到 `Tasks Ready` 后按 `tasks.md` 实现与验收。
 - 每个 Sprint 结束生成质量报告：`docs/quality/sprint-0.1.N.md`（模板 `docs/templates/sprint-quality-report.md`）。
 

@@ -1,0 +1,531 @@
+///|
+/// Result of a `tools/call` execution: either success data or a structured
+/// error payload, both serialized into MCP text content.
+pub(all) struct ToolOutcome {
+  is_error : Bool
+  payload : Json
+}
+
+///|
+pub fn tool_ok(payload : Json) -> ToolOutcome {
+  { is_error: false, payload, }
+}
+
+///|
+pub fn tool_of_error(error : @shared.OpforgeError) -> ToolOutcome {
+  let envelope = @shared.ApiErrorEnvelope::from_parts(
+    error.code.as_code(),
+    error.message,
+  )
+  { is_error: true, payload: @json.ToJson::to_json(envelope), }
+}
+
+///|
+fn tool_validation(message : String) -> ToolOutcome {
+  tool_of_error(@shared.OpforgeError::validation(message))
+}
+
+///|
+fn tool_error(code : String, message : String) -> ToolOutcome {
+  let envelope = @shared.ApiErrorEnvelope::from_parts(code, message)
+  { is_error: true, payload: @json.ToJson::to_json(envelope), }
+}
+
+///|
+fn string_in_array(value : String, values : Array[String]) -> Bool {
+  for candidate in values {
+    if candidate == value {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn tool_arguments(arguments : Json) -> Result[Map[String, Json], String] {
+  match arguments {
+    Null => Ok(Map([]))
+    Object(obj) => Ok(obj)
+    _ => Err("tool arguments must be a JSON object")
+  }
+}
+
+///|
+fn ensure_allowed_arguments(
+  obj : Map[String, Json],
+  allowed : Array[String],
+) -> Result[Unit, String] {
+  for key, _ in obj {
+    if !string_in_array(key, allowed) {
+      return Err("unknown argument '\{key}'")
+    }
+  }
+  Ok(())
+}
+
+///|
+fn opt_string_field(
+  obj : Map[String, Json],
+  key : String,
+) -> Result[String?, String] {
+  match obj.get(key) {
+    None | Some(Null) => Ok(None)
+    Some(String(value)) => Ok(Some(value))
+    Some(_) => Err("argument '\{key}' must be a string")
+  }
+}
+
+///|
+fn opt_trimmed_string_field(
+  obj : Map[String, Json],
+  key : String,
+) -> Result[String?, String] {
+  match opt_string_field(obj, key) {
+    Err(message) => Err(message)
+    Ok(None) => Ok(None)
+    Ok(Some(raw)) => {
+      let trimmed = raw.trim()
+      if trimmed.is_empty() {
+        Ok(None)
+      } else {
+        Ok(Some(trimmed.to_owned()))
+      }
+    }
+  }
+}
+
+///|
+fn required_trimmed_string_field(
+  obj : Map[String, Json],
+  key : String,
+) -> Result[String, String] {
+  match opt_trimmed_string_field(obj, key) {
+    Err(message) => Err(message)
+    Ok(Some(value)) => Ok(value)
+    Ok(None) => Err("missing required argument '\{key}'")
+  }
+}
+
+///|
+fn opt_int_field(
+  obj : Map[String, Json],
+  key : String,
+) -> Result[Int32?, String] {
+  match obj.get(key) {
+    None | Some(Null) => Ok(None)
+    Some(Number(value, ..)) => {
+      let converted = value.to_int()
+      if value == converted.to_double() &&
+        value >= -2147483648.0 &&
+        value <= 2147483647.0 {
+        Ok(Some(converted))
+      } else {
+        Err("argument '\{key}' must be an integer")
+      }
+    }
+    Some(_) => Err("argument '\{key}' must be an integer")
+  }
+}
+
+///|
+fn opt_object_field(
+  obj : Map[String, Json],
+  key : String,
+) -> Result[Json?, String] {
+  match obj.get(key) {
+    None | Some(Null) => Ok(None)
+    Some(value) =>
+      if value is Object(_) {
+        Ok(Some(value))
+      } else {
+        Err("argument '\{key}' must be a JSON object")
+      }
+  }
+}
+
+///|
+fn parse_operator_status_arg(
+  raw : String,
+) -> Result[@shared.OperatorStatus, String] {
+  let value = raw.trim().to_owned()
+  if value.equal_ignore_ascii_case("draft") {
+    Ok(@shared.OperatorStatus::Draft)
+  } else if value.equal_ignore_ascii_case("active") {
+    Ok(@shared.OperatorStatus::Active)
+  } else if value.equal_ignore_ascii_case("deprecated") {
+    Ok(@shared.OperatorStatus::Deprecated)
+  } else {
+    Err("unknown status filter: \{raw}")
+  }
+}
+
+///|
+fn validation_report_message(report : @shared.ValidationReport) -> String {
+  let count = report.errors.length()
+  if count == 0 {
+    "pipeline validation failed"
+  } else {
+    let first = report.errors[0]
+    "pipeline validation failed (\{count} error(s)): \{first.code}: \{first.message}"
+  }
+}
+
+///|
+fn decode_pipeline_argument(
+  json : Json,
+) -> Result[@shared.PipelineDefinition, ToolOutcome] {
+  let parsed : @shared.PipelineDefinition? = Some(@json.from_json(json)) catch {
+    _ => None
+  }
+  match parsed {
+    Some(pipeline) => Ok(pipeline)
+    None =>
+      Err(
+        tool_validation(
+          "argument 'pipeline' is not a valid pipeline definition",
+        ),
+      )
+  }
+}
+
+///|
+async fn resolve_pipeline_argument(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> Result[@shared.PipelineDefinition, ToolOutcome] {
+  let pipeline_value = match opt_object_field(obj, "pipeline") {
+    Err(message) => return Err(tool_validation(message))
+    Ok(value) => value
+  }
+  let pipeline_id = match opt_trimmed_string_field(obj, "pipeline_id") {
+    Err(message) => return Err(tool_validation(message))
+    Ok(value) => value
+  }
+  match (pipeline_value, pipeline_id) {
+    (Some(json), None) => decode_pipeline_argument(json)
+    (None, Some(id)) =>
+      match @runtime.load_pipeline_by_id(store.data_dir(), id) {
+        Ok(pipeline) => Ok(pipeline)
+        Err(error) => Err(tool_of_error(error))
+      }
+    (Some(_), Some(_)) =>
+      Err(tool_validation("provide either pipeline or pipeline_id, not both"))
+    (None, None) => Err(tool_validation("provide pipeline or pipeline_id"))
+  }
+}
+
+///|
+fn tool_list_operators(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match
+    ensure_allowed_arguments(obj, [
+      "category", "modality", "status", "tag", "keyword", "page", "page_size",
+    ]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let category = match opt_trimmed_string_field(obj, "category") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let modality = match opt_trimmed_string_field(obj, "modality") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let tag = match opt_trimmed_string_field(obj, "tag") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let keyword = match opt_trimmed_string_field(obj, "keyword") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let status = match opt_string_field(obj, "status") {
+    Err(message) => return tool_validation(message)
+    Ok(None) => None
+    Ok(Some(raw)) =>
+      match parse_operator_status_arg(raw) {
+        Err(message) => return tool_validation(message)
+        Ok(value) => Some(value)
+      }
+  }
+  let page = match opt_int_field(obj, "page") {
+    Err(message) => return tool_validation(message)
+    Ok(None) => 1
+    Ok(Some(value)) => value
+  }
+  let page_size = match opt_int_field(obj, "page_size") {
+    Err(message) => return tool_validation(message)
+    Ok(None) => 20
+    Ok(Some(value)) => value
+  }
+  let filter : @core.OperatorFilter = {
+    category,
+    modality,
+    tag,
+    status,
+    keyword,
+    page,
+    page_size,
+  }
+  match @core.list_operators(store, filter) {
+    Ok(result) => tool_ok(@json.ToJson::to_json(result))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+fn tool_get_operator(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["id", "version"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let id = match required_trimmed_string_field(obj, "id") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let version = match opt_trimmed_string_field(obj, "version") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  match @core.get_operator(store, id, version) {
+    Ok(descriptor) =>
+      tool_ok({
+        "operator": @json.ToJson::to_json(descriptor),
+        "params_schema": operator_params_schema(descriptor.params),
+      })
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+async fn tool_validate_pipeline(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["pipeline", "pipeline_id"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let pipeline = match resolve_pipeline_argument(store, obj) {
+    Err(outcome) => return outcome
+    Ok(pipeline) => pipeline
+  }
+  let report = @core.validate_pipeline(store, pipeline)
+  tool_ok(@json.ToJson::to_json(report))
+}
+
+///|
+fn parse_run_options_arguments(
+  obj : Map[String, Json],
+) -> Result[@runtime.RunOptions, String] {
+  let timeout_ms = match opt_int_field(obj, "timeout_ms") {
+    Err(message) => return Err(message)
+    Ok(None) => None
+    Ok(Some(value)) =>
+      if value <= 0 {
+        return Err("timeout_ms must be a positive integer")
+      } else {
+        Some(value)
+      }
+  }
+  let run_timeout_ms = match opt_int_field(obj, "run_timeout_ms") {
+    Err(message) => return Err(message)
+    Ok(None) => None
+    Ok(Some(value)) =>
+      if value <= 0 {
+        return Err("run_timeout_ms must be a positive integer")
+      } else {
+        Some(value)
+      }
+  }
+  let max_retries = match opt_int_field(obj, "max_retries") {
+    Err(message) => return Err(message)
+    Ok(None) => 0
+    Ok(Some(value)) =>
+      if value < 0 {
+        return Err("max_retries must be non-negative")
+      } else {
+        value
+      }
+  }
+  Ok({ timeout_ms, run_timeout_ms, max_retries, })
+}
+
+///|
+async fn tool_run_pipeline(
+  group : @async.TaskGroup,
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match
+    ensure_allowed_arguments(obj, [
+      "pipeline", "pipeline_id", "run_id", "timeout_ms", "run_timeout_ms", "max_retries",
+    ]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let pipeline = match resolve_pipeline_argument(store, obj) {
+    Err(outcome) => return outcome
+    Ok(pipeline) => pipeline
+  }
+  let options = match parse_run_options_arguments(obj) {
+    Err(message) => return tool_validation(message)
+    Ok(options) => options
+  }
+  let requested_run_id = match opt_trimmed_string_field(obj, "run_id") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let plan = match @core.build_execution_plan(store, pipeline) {
+    Ok(plan) => plan
+    Err(report) =>
+      return tool_error("VALIDATION_ERROR", validation_report_message(report))
+  }
+  let data_dir = store.data_dir()
+  let run_id = match requested_run_id {
+    Some(value) => value
+    None => @runtime.generate_run_id(data_dir)
+  }
+  let record = match
+    @runtime.submit_pipeline_run(data_dir, pipeline, plan, run_id) {
+    Ok(record) => record
+    Err(error) => return tool_of_error(error)
+  }
+  group.spawn_bg(no_wait=true, async fn() {
+    match
+      @runtime.execute_submitted_pipeline_run(
+        store, data_dir, pipeline, plan, record, options,
+      ) {
+      Ok(_) => ()
+      Err(error) =>
+        eprintln(
+          "opforge mcp: run '\{record.id}' failed to execute: \{error.message}",
+        )
+    }
+  })
+  tool_ok({
+    "run_id": record.id,
+    "pipeline_id": pipeline.id,
+    "status": "pending",
+  })
+}
+
+///|
+async fn tool_get_run(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["run_id"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let run_id = match required_trimmed_string_field(obj, "run_id") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  match @runtime.load_run_record(store.data_dir(), run_id) {
+    Ok(record) => tool_ok(@json.ToJson::to_json(record))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+async fn tool_get_run_logs(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["run_id", "step_id", "offset"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let run_id = match required_trimmed_string_field(obj, "run_id") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let step_id = match opt_trimmed_string_field(obj, "step_id") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let offset = match opt_int_field(obj, "offset") {
+    Err(message) => return tool_validation(message)
+    Ok(None) => 0
+    Ok(Some(value)) =>
+      if value < 0 {
+        return tool_validation("offset must be a non-negative integer")
+      } else {
+        value
+      }
+  }
+  let data_dir = store.data_dir()
+  let result = match step_id {
+    Some(id) => @runtime.read_step_logs(data_dir, run_id, id, offset)
+    None => @runtime.read_run_logs(data_dir, run_id, offset)
+  }
+  match result {
+    Ok(chunk) => tool_ok(@json.ToJson::to_json(chunk))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+async fn tool_cancel_run(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["run_id"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let run_id = match required_trimmed_string_field(obj, "run_id") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let data_dir = store.data_dir()
+  let record = match @runtime.load_run_record(data_dir, run_id) {
+    Ok(record) => record
+    Err(error) => return tool_of_error(error)
+  }
+  match @runtime.request_run_cancel(data_dir, run_id) {
+    Ok(_) => tool_ok(@json.ToJson::to_json(record))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+/// Execute one MCP tool with parsed JSON arguments. Argument and domain
+/// failures are returned as structured `isError` outcomes rather than
+/// crashing the server.
+pub async fn call_tool(
+  group : @async.TaskGroup,
+  store : @runtime.FileOperatorStore,
+  name : String,
+  arguments : Json,
+) -> ToolOutcome {
+  let obj = match tool_arguments(arguments) {
+    Ok(obj) => obj
+    Err(message) => return tool_validation(message)
+  }
+  match name {
+    "list_operators" => tool_list_operators(store, obj)
+    "get_operator" => tool_get_operator(store, obj)
+    "validate_pipeline" => tool_validate_pipeline(store, obj)
+    "run_pipeline" => tool_run_pipeline(group, store, obj)
+    "get_run" => tool_get_run(store, obj)
+    "get_run_logs" => tool_get_run_logs(store, obj)
+    "cancel_run" => tool_cancel_run(store, obj)
+    _ => tool_validation("unknown tool: \{name}")
+  }
+}
+
+///|
+/// Encode a tool outcome as an MCP `tools/call` result payload.
+pub fn tool_result_json(outcome : ToolOutcome) -> Json {
+  let text = outcome.payload.stringify()
+  { "content": [{ "type": "text", "text": text }], "isError": outcome.is_error }
+}
