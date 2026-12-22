@@ -237,3 +237,44 @@ test "max body bytes configuration falls back to default" {
   assert_eq(resolve_max_body_bytes_from(Some("abc")), DEFAULT_MAX_BODY_BYTES)
   assert_eq(resolve_max_body_bytes_from(Some("")), DEFAULT_MAX_BODY_BYTES)
 }
+
+///|
+test "request timeout concurrency and json limits" {
+  assert_eq(resolve_request_timeout_ms_from(None), DEFAULT_REQUEST_TIMEOUT_MS)
+  assert_eq(resolve_request_timeout_ms_from(Some(" 500 ")), 500)
+  assert_eq(
+    resolve_request_timeout_ms_from(Some("0")),
+    DEFAULT_REQUEST_TIMEOUT_MS,
+  )
+  assert_eq(
+    resolve_request_timeout_ms_from(Some("abc")),
+    DEFAULT_REQUEST_TIMEOUT_MS,
+  )
+  assert_eq(resolve_max_concurrency_from(Some("8")), 8)
+  assert_eq(resolve_max_concurrency_from(Some("-1")), DEFAULT_MAX_CONCURRENCY)
+  assert_eq(resolve_max_concurrency_from(None), DEFAULT_MAX_CONCURRENCY)
+  let deep = "{\"schema_version\":\"1.0\",\"id\":\"p\",\"x\":" +
+    "[".repeat(80) +
+    "1" +
+    "]".repeat(80) +
+    "}"
+  match decode_pipeline_from_text(deep) {
+    Err(error) => {
+      assert_eq(error.code, @shared.ErrorCode::InvalidJson)
+      assert_true(error.message.contains("depth"))
+    }
+    Ok(_) => abort("expected json depth rejection")
+  }
+  let huge = " ".repeat(@shared.DEFAULT_JSON_MAX_CHARS + 1)
+  match decode_pipeline_from_text(huge) {
+    Err(error) => {
+      assert_eq(error.code, @shared.ErrorCode::InvalidJson)
+      assert_true(error.message.contains("size limit"))
+    }
+    Ok(_) => abort("expected json size rejection")
+  }
+  match decode_run_request_from_text("[".repeat(80) + "]".repeat(80)) {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::InvalidJson)
+    Ok(_) => abort("expected run request json limit rejection")
+  }
+}

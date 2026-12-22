@@ -165,11 +165,41 @@ pub async fn load_run_record(
         @shared.OpforgeError::internal("failed to read run record '\{run_id}'"),
       )
   }
-  let parsed : @shared.RunRecord? = Some(@json.from_json(@json.parse(text))) catch {
-    _ => None
+  let parsed : @shared.RunRecord? = match
+    @shared.parse_json_limited(
+      text,
+      @shared.DEFAULT_JSON_MAX_CHARS,
+      @shared.DEFAULT_JSON_MAX_DEPTH,
+    ) {
+    Err(_) => None
+    Ok(json) => {
+      match json {
+        { "schema_version": String(version), .. } =>
+          if version != @shared.SCHEMA_VERSION {
+            return Err(
+              @shared.OpforgeError::internal(
+                "run record '\{run_id}' has unsupported schema_version '\{version}'",
+              ),
+            )
+          }
+        _ => ()
+      }
+      Some(@json.from_json(json)) catch {
+        _ => None
+      }
+    }
   }
   match parsed {
-    Some(record) => Ok(record)
+    Some(record) =>
+      if record.schema_version != @shared.SCHEMA_VERSION {
+        Err(
+          @shared.OpforgeError::internal(
+            "run record '\{run_id}' has unsupported schema_version '\{record.schema_version}'",
+          ),
+        )
+      } else {
+        Ok(record)
+      }
     None =>
       Err(@shared.OpforgeError::internal("run record '\{run_id}' is corrupt"))
   }
@@ -342,13 +372,41 @@ pub async fn load_pipeline_by_id(
         ),
       )
   }
-  let parsed : @shared.PipelineDefinition? = Some(
-    @json.from_json(@json.parse(text)),
-  ) catch {
-    _ => None
+  let parsed : @shared.PipelineDefinition? = match
+    @shared.parse_json_limited(
+      text,
+      @shared.DEFAULT_JSON_MAX_CHARS,
+      @shared.DEFAULT_JSON_MAX_DEPTH,
+    ) {
+    Err(_) => None
+    Ok(json) => {
+      match json {
+        { "schema_version": String(version), .. } =>
+          if version != @shared.SCHEMA_VERSION {
+            return Err(
+              @shared.OpforgeError::internal(
+                "pipeline '\{pipeline_id}' has unsupported schema_version '\{version}'",
+              ),
+            )
+          }
+        _ => ()
+      }
+      Some(@json.from_json(json)) catch {
+        _ => None
+      }
+    }
   }
   match parsed {
-    Some(pipeline) => Ok(pipeline)
+    Some(pipeline) =>
+      if pipeline.schema_version != @shared.SCHEMA_VERSION {
+        Err(
+          @shared.OpforgeError::internal(
+            "pipeline '\{pipeline_id}' has unsupported schema_version '\{pipeline.schema_version}'",
+          ),
+        )
+      } else {
+        Ok(pipeline)
+      }
     None =>
       Err(
         @shared.OpforgeError::internal("pipeline '\{pipeline_id}' is corrupt"),
