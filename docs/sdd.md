@@ -200,4 +200,10 @@ specs/
 - 目标版本：`0.1.6`
 - 主题：完整 REST API 与 CLI
 - 状态：`Released`（接口文档 `docs/api.md`，质量报告 `docs/quality/sprint-0.1.6.md`）
-- 下一迭代：`0.1.7` Rabbita Web 控制台
+
+已完成的第七个规格包：[specs/007-sprint-0.1.7-web-console/spec.md](../specs/007-sprint-0.1.7-web-console/spec.md)
+
+- 目标版本：`0.1.7`
+- 主题：Rabbita Web 控制台
+- 状态：`Released`（手测清单 `docs/web-manual-test.md`，质量报告 `docs/quality/sprint-0.1.7.md`）
+- 下一迭代：`0.1.8` MCP 服务端
