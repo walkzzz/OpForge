@@ -3,37 +3,339 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>opforge</title>
+    <title>opforge console</title>
     <style>
       :root {
         color-scheme: light dark;
-        font: 15px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+        font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+        --bg: light-dark(#f7f8fa, #0f1115);
+        --fg: light-dark(#1f2328, #e6e8eb);
+        --muted: light-dark(#5f6b7a, #9aa4b2);
+        --card: light-dark(#ffffff, #171a21);
+        --border: light-dark(#d8dee6, #2b303a);
+        --accent: light-dark(#2563eb, #6ea8ff);
+        --accent-fg: light-dark(#ffffff, #0b1220);
+        --danger: light-dark(#c0392b, #ff7b72);
+        --ok: light-dark(#1a7f37, #3fb950);
+        --warning: light-dark(#9a6700, #d29922);
+        --code-bg: light-dark(#f0f3f7, #11151c);
+      }
+      * {
+        box-sizing: border-box;
       }
       body {
         margin: 0;
-        padding: 2rem;
-        max-width: 42rem;
-        margin-inline: auto;
+        background: var(--bg);
+        color: var(--fg);
       }
-      h1 {
-        font-size: 1.6rem;
-        margin: 0 0 1rem;
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        color: inherit;
+      }
+      :focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
       }
       .app {
+        max-width: 1180px;
+        margin: 0 auto;
+        padding: 1rem 1.25rem 3rem;
         display: grid;
+        gap: 1rem;
+      }
+      .topbar {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
         gap: 0.75rem;
       }
-      button {
-        justify-self: start;
-        padding: 0.35rem 0.85rem;
-        border: 1px solid #8884;
-        border-radius: 6px;
+      .brand {
+        display: flex;
+        align-items: baseline;
+        gap: 0.5rem;
+      }
+      .brand h1 {
+        font-size: 1.5rem;
+        margin: 0;
+      }
+      .subtitle,
+      .muted {
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .health-row {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+      }
+      .pill {
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 0.2rem 0.65rem;
+        font-size: 0.85rem;
+        white-space: nowrap;
+      }
+      .pill.ok {
+        border-color: var(--ok);
+        color: var(--ok);
+      }
+      .pill.error {
+        border-color: var(--danger);
+        color: var(--danger);
+      }
+      .pill.loading {
+        border-color: var(--warning);
+        color: var(--warning);
+      }
+      .tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 0.5rem;
+      }
+      .tab {
+        border: 1px solid var(--border);
         background: transparent;
-        color: inherit;
+        border-radius: 8px;
+        padding: 0.4rem 0.9rem;
         cursor: pointer;
       }
-      .error {
-        color: #c0392b;
+      .tab.active {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-fg);
+        font-weight: 600;
+      }
+      .content {
+        display: grid;
+        gap: 1rem;
+      }
+      .stack {
+        display: grid;
+        gap: 1rem;
+      }
+      .grid-two {
+        display: grid;
+        grid-template-columns: minmax(260px, 0.85fr) minmax(0, 1.4fr);
+        gap: 1rem;
+        align-items: start;
+      }
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 1rem;
+        display: grid;
+        gap: 0.65rem;
+        min-width: 0;
+      }
+      .section-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+      }
+      .section-head h2 {
+        font-size: 1.1rem;
+        margin: 0;
+      }
+      .field-row {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+        gap: 0.6rem;
+        align-items: end;
+      }
+      .field {
+        display: grid;
+        gap: 0.25rem;
+        min-width: 0;
+      }
+      .field label {
+        font-size: 0.85rem;
+        color: var(--muted);
+      }
+      .field input,
+      .field select,
+      .editor {
+        width: 100%;
+        padding: 0.4rem 0.55rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--bg);
+      }
+      .editor {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.85rem;
+        resize: vertical;
+        min-height: 18rem;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        align-items: center;
+      }
+      .btn {
+        border: 1px solid var(--border);
+        background: var(--card);
+        border-radius: 8px;
+        padding: 0.4rem 0.85rem;
+        cursor: pointer;
+      }
+      .btn:hover:not(:disabled) {
+        border-color: var(--accent);
+      }
+      .btn.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-fg);
+      }
+      .btn.danger {
+        border-color: var(--danger);
+        color: var(--danger);
+      }
+      .btn.ghost {
+        background: transparent;
+      }
+      .btn:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .link {
+        border: 0;
+        background: transparent;
+        color: var(--accent);
+        text-decoration: underline;
+        cursor: pointer;
+        padding: 0;
+        text-align: left;
+        overflow-wrap: anywhere;
+      }
+      .table-wrap {
+        overflow-x: auto;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.9rem;
+      }
+      th,
+      td {
+        padding: 0.45rem 0.55rem;
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        vertical-align: top;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .meta-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+        gap: 0.35rem 0.75rem;
+        font-size: 0.9rem;
+      }
+      .list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 0.4rem;
+      }
+      .list-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.5rem;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.45rem 0.6rem;
+      }
+      .strong {
+        font-weight: 600;
+      }
+      .empty-box,
+      .error-box,
+      .notice {
+        border-radius: 8px;
+        padding: 0.65rem 0.75rem;
+        border: 1px solid var(--border);
+      }
+      .empty-box {
+        color: var(--muted);
+        background: transparent;
+      }
+      .error-box {
+        border-color: var(--danger);
+        color: var(--danger);
+        white-space: pre-wrap;
+      }
+      .notice {
+        border-color: var(--ok);
+        color: var(--ok);
+      }
+      .error-text {
+        color: var(--danger);
+      }
+      .issues {
+        margin: 0;
+        padding-left: 1.1rem;
+        display: grid;
+        gap: 0.3rem;
+      }
+      .issue {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+      }
+      .issue-code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.85rem;
+        color: var(--danger);
+      }
+      .code-block,
+      .log-output {
+        margin: 0;
+        background: var(--code-bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0.65rem;
+        overflow: auto;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.82rem;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .log-output {
+        max-height: 26rem;
+      }
+      .pager {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        flex-wrap: wrap;
+      }
+      h3 {
+        font-size: 0.95rem;
+        margin: 0.25rem 0 0;
+      }
+      @media (max-width: 800px) {
+        .grid-two {
+          grid-template-columns: 1fr;
+        }
+        .app {
+          padding: 0.75rem;
+        }
       }
     </style>
   </head>
