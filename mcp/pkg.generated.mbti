@@ -1,0 +1,105 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/opforge/mcp"
+
+import {
+  "moonbitlang/core/async",
+  "moonbitlang/core/json",
+  "walkzzz/opforge/runtime",
+  "walkzzz/opforge/shared",
+}
+
+// Values
+pub const JSONRPC_VERSION : String = "2.0"
+
+pub const MCP_PROTOCOL_VERSION : String = "2025-06-18"
+
+pub const RPC_INTERNAL_ERROR : Int32 = -32603
+
+pub const RPC_INVALID_PARAMS : Int32 = -32602
+
+pub const RPC_INVALID_REQUEST : Int32 = -32600
+
+pub const RPC_METHOD_NOT_FOUND : Int32 = -32601
+
+pub const RPC_PARSE_ERROR : Int32 = -32700
+
+pub async fn call_tool(@async.TaskGroup, @runtime.FileOperatorStore, String, @json.Json) -> ToolOutcome
+
+pub async fn handle_rpc_line(@async.TaskGroup, @runtime.FileOperatorStore, String) -> String?
+
+pub fn initialize_result(@json.Json?) -> @json.Json
+
+pub fn is_known_tool(String) -> Bool
+
+pub fn mcp_help_text() -> String
+
+pub fn mcp_version_text() -> String
+
+pub fn negotiate_protocol_version(@json.Json?) -> String
+
+pub fn operator_params_schema(Array[@shared.ParamSpec]) -> @json.Json
+
+pub fn param_spec_to_json_schema(@shared.ParamSpec) -> @json.Json
+
+pub fn param_value_to_schema_json(@shared.ParamValue) -> @json.Json
+
+pub fn parse_mcp_args(Array[String]) -> McpCliAction
+
+pub fn parse_rpc_line(String) -> RpcParseResult
+
+pub fn rpc_error_envelope(@json.Json, Int32, String) -> @json.Json
+
+pub fn rpc_result_envelope(@json.Json, @json.Json) -> @json.Json
+
+pub async fn serve_stdio(@runtime.FileOperatorStore) -> Unit
+
+pub fn supported_protocol_versions() -> Array[String]
+
+pub fn tool_definitions() -> Array[@json.Json]
+
+pub fn tool_of_error(@shared.OpforgeError) -> ToolOutcome
+
+pub fn tool_ok(@json.Json) -> ToolOutcome
+
+pub fn tool_result_json(ToolOutcome) -> @json.Json
+
+// Errors
+
+// Types and methods
+pub(all) enum McpCliAction {
+  McpServe(String?)
+  McpHelp
+  McpVersion
+  McpFail(String)
+}
+
+pub(all) struct RpcErrorInfo {
+  id : @json.Json
+  code : Int32
+  message : String
+}
+
+pub(all) struct RpcFailure {
+  code : Int32
+  message : String
+}
+
+pub(all) enum RpcParseResult {
+  RpcMessage(RpcRequest)
+  RpcProtocolError(RpcErrorInfo)
+}
+
+pub(all) struct RpcRequest {
+  id : @json.Json?
+  rpc_method : String
+  params : @json.Json?
+}
+
+pub(all) struct ToolOutcome {
+  is_error : Bool
+  payload : @json.Json
+}
+
+// Type aliases
+
+// Traits

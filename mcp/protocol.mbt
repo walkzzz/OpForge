@@ -1,0 +1,368 @@
+///|
+pub const JSONRPC_VERSION : String = "2.0"
+
+///|
+pub const MCP_PROTOCOL_VERSION : String = "2025-06-18"
+
+///|
+pub fn supported_protocol_versions() -> Array[String] {
+  ["2025-06-18", "2025-03-26", "2024-11-05"]
+}
+
+///|
+pub const RPC_PARSE_ERROR : Int32 = -32700
+
+///|
+pub const RPC_INVALID_REQUEST : Int32 = -32600
+
+///|
+pub const RPC_METHOD_NOT_FOUND : Int32 = -32601
+
+///|
+pub const RPC_INVALID_PARAMS : Int32 = -32602
+
+///|
+pub const RPC_INTERNAL_ERROR : Int32 = -32603
+
+///|
+/// Parsed JSON-RPC request. `id` is `None` for notifications.
+pub(all) struct RpcRequest {
+  id : Json?
+  rpc_method : String
+  params : Json?
+}
+
+///|
+/// Protocol-level error response information.
+pub(all) struct RpcErrorInfo {
+  id : Json
+  code : Int32
+  message : String
+}
+
+///|
+/// Result of parsing a single input line.
+pub(all) enum RpcParseResult {
+  RpcMessage(RpcRequest)
+  RpcProtocolError(RpcErrorInfo)
+}
+
+///|
+fn valid_rpc_id(value : Json) -> Bool {
+  match value {
+    String(_) | Number(_, ..) | Null => true
+    _ => false
+  }
+}
+
+///|
+/// Parse one JSON-RPC 2.0 request line. Notifications have no `id` field.
+pub fn parse_rpc_line(line : String) -> RpcParseResult {
+  let parsed : Json? = Some(@json.parse(line)) catch { _ => None }
+  let json = match parsed {
+    Some(value) => value
+    None =>
+      return RpcProtocolError({
+        id: Json::null(),
+        code: RPC_PARSE_ERROR,
+        message: "Parse error",
+      })
+  }
+  match json {
+    Object(obj) => {
+      let id_value = obj.get("id")
+      let error_id = match id_value {
+        Some(value) if valid_rpc_id(value) => value
+        _ => Json::null()
+      }
+      let version = match obj.get("jsonrpc") {
+        Some(String(text)) => Some(text)
+        _ => None
+      }
+      let method_name = match obj.get("method") {
+        Some(String(text)) => Some(text)
+        _ => None
+      }
+      match (version, method_name) {
+        (Some(v), Some(m)) if v == JSONRPC_VERSION =>
+          match id_value {
+            Some(value) if !valid_rpc_id(value) =>
+              RpcProtocolError({
+                id: Json::null(),
+                code: RPC_INVALID_REQUEST,
+                message: "Invalid Request",
+              })
+            _ =>
+              RpcMessage({
+                id: id_value,
+                rpc_method: m,
+                params: obj.get("params"),
+              })
+          }
+        _ =>
+          RpcProtocolError({
+            id: error_id,
+            code: RPC_INVALID_REQUEST,
+            message: "Invalid Request",
+          })
+      }
+    }
+    _ =>
+      RpcProtocolError({
+        id: Json::null(),
+        code: RPC_INVALID_REQUEST,
+        message: "Invalid Request",
+      })
+  }
+}
+
+///|
+/// Build a JSON-RPC result envelope.
+pub fn rpc_result_envelope(id : Json, result : Json) -> Json {
+  { "jsonrpc": JSONRPC_VERSION, "id": id, "result": result }
+}
+
+///|
+/// Build a JSON-RPC error envelope.
+pub fn rpc_error_envelope(id : Json, code : Int32, message : String) -> Json {
+  {
+    "jsonrpc": JSONRPC_VERSION,
+    "id": id,
+    "error": { "code": code, "message": message },
+  }
+}
+
+///|
+/// Negotiate the MCP protocol version: echo a supported client version, or
+/// advertise the latest version supported by this server.
+pub fn negotiate_protocol_version(params : Json?) -> String {
+  let requested = match params {
+    Some(Object(obj)) =>
+      match obj.get("protocolVersion") {
+        Some(String(value)) => Some(value)
+        _ => None
+      }
+    _ => None
+  }
+  match requested {
+    Some(version) if supported_protocol_versions().contains(version) => version
+    _ => MCP_PROTOCOL_VERSION
+  }
+}
+
+///|
+/// Build the MCP `initialize` result payload.
+pub fn initialize_result(params : Json?) -> Json {
+  {
+    "protocolVersion": negotiate_protocol_version(params),
+    "capabilities": { "tools": { "listChanged": false } },
+    "serverInfo": { "name": "opforge", "version": @shared.OPFORGE_VERSION },
+    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, and cancel runs.",
+  }
+}
+
+///|
+fn string_property(description : String) -> Json {
+  { "type": "string", "description": description }
+}
+
+///|
+fn integer_property(description : String, minimum : Int32) -> Json {
+  { "type": "integer", "minimum": minimum, "description": description }
+}
+
+///|
+fn schema_object(
+  properties : Map[String, Json],
+  required : Array[String],
+) -> Json {
+  let schema : Map[String, Json] = Map([
+    ("type", Json::string("object")),
+    ("properties", Json::object(properties)),
+    ("additionalProperties", Json::boolean(false)),
+  ])
+  if !required.is_empty() {
+    schema.set(
+      "required",
+      Json::array(required.map(name => Json::string(name))),
+    )
+  }
+  Json::object(schema)
+}
+
+///|
+fn tool_definition(
+  name : String,
+  description : String,
+  input_schema : Json,
+) -> Json {
+  { "name": name, "description": description, "inputSchema": input_schema }
+}
+
+///|
+fn list_operators_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    ("category", string_property("Filter by operator category")),
+    ("modality", string_property("Filter by modality")),
+    (
+      "status",
+      {
+        "type": "string",
+        "enum": ["draft", "active", "deprecated"],
+        "description": "Filter by operator status",
+      },
+    ),
+    ("tag", string_property("Filter by tag")),
+    ("keyword", string_property("Case-insensitive keyword search")),
+    ("page", integer_property("Page number (default 1)", 1)),
+    (
+      "page_size",
+      {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100,
+        "description": "Page size (default 20)",
+      },
+    ),
+  ])
+  tool_definition(
+    "list_operators",
+    "List registered operators with optional filters and pagination.",
+    schema_object(properties, []),
+  )
+}
+
+///|
+fn get_operator_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    ("id", string_property("Operator id")),
+    (
+      "version",
+      string_property("Specific version; active version when omitted"),
+    ),
+  ])
+  tool_definition(
+    "get_operator",
+    "Get an operator descriptor and its ParamSpec-derived parameter JSON Schema.",
+    schema_object(properties, ["id"]),
+  )
+}
+
+///|
+fn pipeline_selection_properties() -> Map[String, Json] {
+  Map([
+    (
+      "pipeline",
+      {
+        "type": "object",
+        "description": "Inline pipeline definition JSON object",
+      },
+    ),
+    (
+      "pipeline_id",
+      string_property("Saved pipeline id to load from the data directory"),
+    ),
+  ])
+}
+
+///|
+fn validate_pipeline_tool() -> Json {
+  tool_definition(
+    "validate_pipeline",
+    "Validate a pipeline definition (inline object or saved pipeline id) and return errors/warnings.",
+    schema_object(pipeline_selection_properties(), []),
+  )
+}
+
+///|
+fn run_pipeline_tool() -> Json {
+  let properties = pipeline_selection_properties()
+  properties.set(
+    "run_id",
+    string_property("Optional run id; generated when omitted"),
+  )
+  properties.set(
+    "timeout_ms",
+    integer_property("Per-step timeout in milliseconds", 1),
+  )
+  properties.set(
+    "run_timeout_ms",
+    integer_property("Overall run timeout in milliseconds", 1),
+  )
+  properties.set(
+    "max_retries",
+    integer_property("Maximum retries per failed step", 0),
+  )
+  tool_definition(
+    "run_pipeline",
+    "Submit a pipeline run asynchronously and return its run_id immediately; poll get_run for status.",
+    schema_object(properties, []),
+  )
+}
+
+///|
+fn get_run_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    ("run_id", string_property("Run id returned by run_pipeline")),
+  ])
+  tool_definition(
+    "get_run",
+    "Get run status, steps and error summary.",
+    schema_object(properties, ["run_id"]),
+  )
+}
+
+///|
+fn get_run_logs_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    ("run_id", string_property("Run id")),
+    ("step_id", string_property("Optional step id to read step logs")),
+    ("offset", integer_property("Character offset (default 0)", 0)),
+  ])
+  tool_definition(
+    "get_run_logs",
+    "Read run logs or a specific step's logs from an offset.",
+    schema_object(properties, ["run_id"]),
+  )
+}
+
+///|
+fn cancel_run_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    ("run_id", string_property("Run id to cancel")),
+  ])
+  tool_definition(
+    "cancel_run",
+    "Request cancellation of a pending or running run.",
+    schema_object(properties, ["run_id"]),
+  )
+}
+
+///|
+/// All MCP tools advertised by `tools/list`.
+pub fn tool_definitions() -> Array[Json] {
+  [
+    list_operators_tool(),
+    get_operator_tool(),
+    validate_pipeline_tool(),
+    run_pipeline_tool(),
+    get_run_tool(),
+    get_run_logs_tool(),
+    cancel_run_tool(),
+  ]
+}
+
+///|
+/// Whether a tool name is part of the advertised tool set.
+pub fn is_known_tool(name : String) -> Bool {
+  match name {
+    "list_operators"
+    | "get_operator"
+    | "validate_pipeline"
+    | "run_pipeline"
+    | "get_run"
+    | "get_run_logs"
+    | "cancel_run" => true
+    _ => false
+  }
+}
