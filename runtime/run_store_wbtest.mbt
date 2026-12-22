@@ -295,3 +295,59 @@ async test "per-step logs read offsets and errors" {
     assert_true(terminal.eof)
   })
 }
+
+///|
+async test "schema version mismatch and oversized json are rejected" {
+  with_run_temp_dir(async fn(dir) {
+    @fs.mkdir(
+      run_dir_path(dir, "run-future"),
+      recursive=true,
+      allow_existing=true,
+    )
+    @fs.write_text(
+      run_record_path(dir, "run-future"),
+      "{\"schema_version\":\"9.9\",\"id\":\"run-future\",\"pipeline_id\":\"p\",\"status\":\"Pending\",\"steps\":[]}",
+    )
+    match load_run_record(dir, "run-future") {
+      Err(error) => {
+        assert_eq(error.code, @shared.ErrorCode::InternalError)
+        assert_true(error.message.contains("schema_version"))
+      }
+      Ok(_) => abort("expected schema version rejection")
+    }
+    let deep = "{\"schema_version\":\"1.0\",\"id\":\"run-deep\",\"x\":" +
+      "[".repeat(80) +
+      "1" +
+      "]".repeat(80) +
+      "}"
+    @fs.mkdir(
+      run_dir_path(dir, "run-deep"),
+      recursive=true,
+      allow_existing=true,
+    )
+    @fs.write_text(run_record_path(dir, "run-deep"), deep)
+    match load_run_record(dir, "run-deep") {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::InternalError)
+      Ok(_) => abort("expected deep json rejection")
+    }
+    let future_pipeline = @shared.PipelineDefinition::linear(
+      "future-pipeline",
+      "Future",
+      [@shared.StepSpec::new("s", @shared.OperatorRef::new("text.length"))],
+    )
+    let pipelines_dir = "\{dir}/pipelines"
+    @fs.mkdir(pipelines_dir, recursive=true, allow_existing=true)
+    @fs.write_text(
+      pipeline_file_path(dir, "future-pipeline"),
+      "{\"schema_version\":\"9.9\",\"id\":\"future-pipeline\"}",
+    )
+    match load_pipeline_by_id(dir, "future-pipeline") {
+      Err(error) => {
+        assert_eq(error.code, @shared.ErrorCode::InternalError)
+        assert_true(error.message.contains("schema_version"))
+      }
+      Ok(_) => abort("expected pipeline schema rejection")
+    }
+    ignore(future_pipeline)
+  })
+}
