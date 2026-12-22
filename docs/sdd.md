@@ -206,4 +206,10 @@ specs/
 - 目标版本：`0.1.7`
 - 主题：Rabbita Web 控制台
 - 状态：`Released`（手测清单 `docs/web-manual-test.md`，质量报告 `docs/quality/sprint-0.1.7.md`）
-- 下一迭代：`0.1.8` MCP 服务端
+
+已完成的第八个规格包：[specs/008-sprint-0.1.8-mcp-server/spec.md](../specs/008-sprint-0.1.8-mcp-server/spec.md)
+
+- 目标版本：`0.1.8`
+- 主题：MCP 服务端
+- 状态：`Released`（接入文档 `docs/mcp.md`，质量报告 `docs/quality/sprint-0.1.8.md`）
+- 下一迭代：`0.1.9` 加固与 0.1.x 稳定版
