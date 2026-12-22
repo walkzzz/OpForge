@@ -60,20 +60,225 @@ pub fn is_forbidden_shell_program(program : String) -> Bool {
 }
 
 ///|
-/// Whether a working directory is inside the configured data directory.
-pub fn validate_process_cwd(cwd : String, data_dir : String) -> Bool {
-  let normalized_dir = if data_dir.has_suffix("/") || data_dir.has_suffix("\\") {
-    data_dir[:data_dir.length() - 1].to_owned()
-  } else {
-    data_dir
+fn is_absolute_fs_path(path : String) -> Bool {
+  path.length() > 0 && (path[0] == '/' || path[0] == '\\')
+}
+
+///|
+fn split_fs_path_parts(path : String) -> Array[String] {
+  let parts : Array[String] = []
+  let mut start = 0
+  for index = 0; index < path.length(); index = index + 1 {
+    let code = path[index]
+    if code == '/' || code == '\\' {
+      if index > start {
+        parts.push(path[start:index].to_owned())
+      }
+      start = index + 1
+    }
   }
-  if normalized_dir.is_empty() || cwd.is_empty() {
+  if start < path.length() {
+    parts.push(path[start:].to_owned())
+  }
+  parts
+}
+
+///|
+fn fs_drive_prefix(parts : Array[String]) -> (String, Int32) {
+  if parts.length() > 0 && parts[0].length() == 2 && parts[0][1] == ':' {
+    (parts[0], 1)
+  } else {
+    ("", 0)
+  }
+}
+
+///|
+fn normalize_fs_parts(
+  parts : Array[String],
+  start_index : Int32,
+  absolute : Bool,
+  drive : String,
+) -> Array[String] {
+  let stack : Array[String] = []
+  for index = start_index; index < parts.length(); index = index + 1 {
+    let part = parts[index]
+    if part.is_empty() || part == "." {
+      continue
+    }
+    if part == ".." {
+      if !stack.is_empty() && stack[stack.length() - 1] != ".." {
+        ignore(stack.pop())
+      } else if !absolute && drive.is_empty() {
+        stack.push("..")
+      }
+    } else {
+      stack.push(part)
+    }
+  }
+  stack
+}
+
+///|
+fn join_fs_parts(
+  drive : String,
+  absolute : Bool,
+  parts : Array[String],
+) -> String {
+  let builder = StringBuilder()
+  if !drive.is_empty() {
+    builder.write_string(drive)
+    builder.write_string("/")
+  } else if absolute {
+    builder.write_string("/")
+  }
+  let mut first = true
+  for part in parts {
+    if !first {
+      builder.write_string("/")
+    }
+    first = false
+    builder.write_string(part)
+  }
+  builder.to_string()
+}
+
+///|
+/// Lexically normalize a filesystem path: collapse `.`, `..` and duplicate
+/// separators, preserving absolute/drive prefixes. Keeps comparisons safe
+/// against `..` traversal without touching the filesystem.
+pub fn normalize_fs_path(path : String) -> String {
+  let absolute = is_absolute_fs_path(path)
+  let raw = split_fs_path_parts(path)
+  let (drive, raw_start) = fs_drive_prefix(raw)
+  let stack = normalize_fs_parts(raw, raw_start, absolute, drive)
+  join_fs_parts(drive, absolute, stack)
+}
+
+///|
+/// Whether a working directory is inside the configured data directory after
+/// lexical normalization.
+pub fn validate_process_cwd(cwd : String, data_dir : String) -> Bool {
+  if cwd.trim().is_empty() || data_dir.trim().is_empty() {
     return false
   }
-  if cwd == normalized_dir {
+  let normalized_dir = normalize_fs_path(data_dir)
+  let normalized_cwd = normalize_fs_path(cwd)
+  if normalized_dir.is_empty() || normalized_cwd.is_empty() {
+    return false
+  }
+  if normalized_cwd == normalized_dir {
     return true
   }
-  cwd.has_prefix("\{normalized_dir}/") || cwd.has_prefix("\{normalized_dir}\\")
+  if normalized_dir == "/" {
+    return normalized_cwd.has_prefix("/")
+  }
+  normalized_cwd.has_prefix("\{normalized_dir}/")
+}
+
+///|
+fn contains_nul(text : String) -> Bool {
+  for index = 0; index < text.length(); index = index + 1 {
+    if text[index] == 0 {
+      return true
+    }
+  }
+  false
+}
+
+///|
+fn has_parent_component(path : String) -> Bool {
+  let mut start = 0
+  for index = 0; index <= path.length(); index = index + 1 {
+    let boundary = index == path.length() ||
+      path[index] == '/' ||
+      path[index] == '\\'
+    if boundary {
+      if index > start && path[start:index] == ".." {
+        return true
+      }
+      start = index + 1
+    }
+  }
+  false
+}
+
+///|
+fn program_policy_issue(program : String) -> ProcessIssue? {
+  let trimmed = program.trim().to_owned()
+  if trimmed.is_empty() {
+    Some(
+      ProcessIssue::new(
+        "PROCESS_COMMAND_INVALID", "process program must not be empty",
+      ),
+    )
+  } else if is_forbidden_shell_program(trimmed) {
+    Some(
+      ProcessIssue::new(
+        "PROCESS_SHELL_FORBIDDEN",
+        "shell program '\{program}' is not allowed; use direct argv",
+      ),
+    )
+  } else if contains_nul(trimmed) || has_parent_component(trimmed) {
+    Some(
+      ProcessIssue::new(
+        "PROCESS_COMMAND_INVALID",
+        "process program '\{program}' contains an invalid path",
+      ),
+    )
+  } else {
+    None
+  }
+}
+
+///|
+/// Parse `OPFORGE_ALLOWED_PROGRAMS` (comma-separated base names). Empty or
+/// missing means no extra allowlist restriction.
+pub fn resolve_program_allowlist_from(value : String?) -> Array[String] {
+  let allowed : Array[String] = []
+  match value {
+    None => ()
+    Some(raw) =>
+      for part in raw.split(",") {
+        let name = part.trim().to_owned()
+        if !name.is_empty() {
+          allowed.push(name)
+        }
+      }
+  }
+  allowed
+}
+
+///|
+/// Enforce the optional executable allowlist against a program's base name
+/// (case-insensitive).
+pub fn validate_program_allowlist(
+  program : String,
+  allowed : Array[String],
+) -> Result[Unit, ProcessIssue] {
+  if allowed.is_empty() {
+    return Ok(())
+  }
+  let base = process_program_base_name(program.trim().to_owned())
+  for entry in allowed {
+    let matched = base.equal_ignore_ascii_case(entry) ||
+      (
+        base.has_suffix(".exe") &&
+        base[:base.length() - 4].equal_ignore_ascii_case(entry)
+      ) ||
+      (
+        entry.has_suffix(".exe") &&
+        entry[:entry.length() - 4].equal_ignore_ascii_case(base)
+      )
+    if matched {
+      return Ok(())
+    }
+  }
+  Err(
+    ProcessIssue::new(
+      "PROCESS_PROGRAM_FORBIDDEN",
+      "process program '\{program}' is not allowed by OPFORGE_ALLOWED_PROGRAMS",
+    ),
+  )
 }
 
 ///|
@@ -194,20 +399,9 @@ pub fn resolve_process_command(
   step_id : String,
 ) -> Result[ResolvedProcessCommand, ProcessIssue] {
   let program = command.program.trim().to_owned()
-  if program.is_empty() {
-    return Err(
-      ProcessIssue::new(
-        "PROCESS_COMMAND_INVALID", "process program must not be empty",
-      ),
-    )
-  }
-  if is_forbidden_shell_program(program) {
-    return Err(
-      ProcessIssue::new(
-        "PROCESS_SHELL_FORBIDDEN",
-        "shell program '\{program}' is not allowed; use direct argv",
-      ),
-    )
+  match program_policy_issue(program) {
+    Some(issue) => return Err(issue)
+    None => ()
   }
   let args : Array[String] = []
   for template in command.args {
@@ -216,7 +410,16 @@ pub fn resolve_process_command(
         template, params, data_dir, input_dir, output_dir, run_id, step_id,
       ) {
       Err(issue) => return Err(issue)
-      Ok(value) => args.push(value)
+      Ok(value) =>
+        if contains_nul(value) {
+          return Err(
+            ProcessIssue::new(
+              "PROCESS_COMMAND_INVALID", "process argument contains a NUL character",
+            ),
+          )
+        } else {
+          args.push(value)
+        }
     }
   }
   Ok(ResolvedProcessCommand::new(program, args))
@@ -229,20 +432,18 @@ pub fn validate_process_invocation(
   cwd : String,
   data_dir : String,
 ) -> Result[Unit, ProcessIssue] {
-  if command.program.trim().is_empty() {
-    return Err(
-      ProcessIssue::new(
-        "PROCESS_COMMAND_INVALID", "process program must not be empty",
-      ),
-    )
+  match program_policy_issue(command.program) {
+    Some(issue) => return Err(issue)
+    None => ()
   }
-  if is_forbidden_shell_program(command.program) {
-    return Err(
-      ProcessIssue::new(
-        "PROCESS_SHELL_FORBIDDEN",
-        "shell program '\{command.program}' is not allowed; use direct argv",
-      ),
-    )
+  for arg in command.args {
+    if contains_nul(arg) {
+      return Err(
+        ProcessIssue::new(
+          "PROCESS_COMMAND_INVALID", "process argument contains a NUL character",
+        ),
+      )
+    }
   }
   if !validate_process_cwd(cwd, data_dir) {
     return Err(

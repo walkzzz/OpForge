@@ -128,6 +128,13 @@ fn validate_snapshot(
       @shared.OpforgeError::validation("schema_version must not be empty"),
     )
   }
+  if snapshot.schema_version != @shared.SCHEMA_VERSION {
+    return Err(
+      @shared.OpforgeError::internal(
+        "operator data file has unsupported schema_version '\{snapshot.schema_version}' (expected '\{@shared.SCHEMA_VERSION}')",
+      ),
+    )
+  }
   let seen : Array[String] = []
   for descriptor in snapshot.operators {
     match @core.validate_descriptor(descriptor) {
@@ -151,9 +158,21 @@ fn validate_snapshot(
 fn decode_snapshot(
   text : String,
 ) -> Result[@shared.OperatorSnapshot, @shared.OpforgeError] {
-  let parsed : @shared.OperatorSnapshot? = Some(
-    @json.from_json(@json.parse(text)),
-  ) catch {
+  let json = match
+    @shared.parse_json_limited(
+      text,
+      @shared.DEFAULT_JSON_MAX_CHARS,
+      @shared.DEFAULT_JSON_MAX_DEPTH,
+    ) {
+    Err(_) =>
+      return Err(
+        @shared.OpforgeError::internal(
+          "operator data file is not a valid snapshot",
+        ),
+      )
+    Ok(json) => json
+  }
+  let parsed : @shared.OperatorSnapshot? = Some(@json.from_json(json)) catch {
     _ => None
   }
   match parsed {
@@ -171,9 +190,19 @@ fn decode_snapshot(
 fn decode_descriptor(
   text : String,
 ) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError] {
-  let parsed : @shared.OperatorDescriptor? = Some(
-    @json.from_json(@json.parse(text)),
-  ) catch {
+  let json = match
+    @shared.parse_json_limited(
+      text,
+      @shared.DEFAULT_JSON_MAX_CHARS,
+      @shared.DEFAULT_JSON_MAX_DEPTH,
+    ) {
+    Err(_) =>
+      return Err(
+        @shared.OpforgeError::internal("seed data is not a valid operator"),
+      )
+    Ok(json) => json
+  }
+  let parsed : @shared.OperatorDescriptor? = Some(@json.from_json(json)) catch {
     _ => None
   }
   match parsed {

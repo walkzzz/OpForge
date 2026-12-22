@@ -43,6 +43,8 @@ pub async fn load_pipeline_by_id(String, String) -> Result[@shared.PipelineDefin
 
 pub async fn load_run_record(String, String) -> Result[@shared.RunRecord, @shared.OpforgeError]
 
+pub fn normalize_fs_path(String) -> String
+
 pub fn operator_file_path(String) -> String
 
 pub async fn pipeline_exists(String, String) -> Bool
@@ -62,6 +64,8 @@ pub fn resolve_data_dir() -> String
 pub fn resolve_data_dir_from(String?) -> String
 
 pub fn resolve_process_command(@shared.ProcessCommand, Map[String, @shared.ParamValue], String, String, String, String, String) -> Result[ResolvedProcessCommand, ProcessIssue]
+
+pub fn resolve_program_allowlist_from(String?) -> Array[String]
 
 pub fn run_cancel_flag_path(String, String) -> String
 
@@ -94,6 +98,8 @@ pub async fn submit_pipeline_run(String, @shared.PipelineDefinition, @shared.Exe
 pub fn validate_process_cwd(String, String) -> Bool
 
 pub fn validate_process_invocation(ResolvedProcessCommand, String, String) -> Result[Unit, ProcessIssue]
+
+pub fn validate_program_allowlist(String, Array[String]) -> Result[Unit, ProcessIssue]
 
 // Errors
 
