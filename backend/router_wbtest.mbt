@@ -259,3 +259,21 @@ test "new error codes map to http statuses" {
     }
   }
 }
+
+///|
+test "internal error response hides internal details" {
+  let response = error_response(
+    @shared.OpforgeError::internal("secret /tmp/path failed"),
+  )
+  assert_eq(response.status, 500)
+  let parsed : @shared.ApiResponse[String] = @json.from_json(
+    @json.parse(response.body),
+  )
+  match parsed.error {
+    Some(error) => {
+      assert_eq(error.code, @shared.ErrorCode::InternalError)
+      assert_eq(error.message, "internal server error")
+    }
+    None => abort("missing sanitized error")
+  }
+}
