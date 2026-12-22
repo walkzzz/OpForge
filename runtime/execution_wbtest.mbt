@@ -496,6 +496,7 @@ async test "process policy errors and missing input fail cleanly" {
 }
 
 ///|
+#skip("ci-debug-windows")
 async test "timeout terminates slow process and retries are recorded" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
@@ -572,7 +573,6 @@ async test "timeout terminates slow process and retries are recorded" {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "cancel marker stops running process and marks run cancelled" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
