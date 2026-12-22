@@ -100,7 +100,6 @@ fn pipeline_error_payload(text : String) -> @shared.ApiResponse[String] raise {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "pipeline validate and plan API returns stable plan" {
   let dir = @fs.tmpdir(prefix="opforge-pipeline-api-")
   defer @fs.remove(dir, recursive=true, allow_missing=true)
@@ -149,7 +148,6 @@ async test "pipeline validate and plan API returns stable plan" {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "pipeline invalid requests return reports and validation errors" {
   let dir = @fs.tmpdir(prefix="opforge-pipeline-bad-")
   defer @fs.remove(dir, recursive=true, allow_missing=true)
@@ -225,7 +223,6 @@ async test "pipeline invalid requests return reports and validation errors" {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "example pipeline validates against seeded operators" {
   let dir = @fs.tmpdir(prefix="opforge-pipeline-example-")
   defer @fs.remove(dir, recursive=true, allow_missing=true)
@@ -287,7 +284,6 @@ fn parse_pipeline_list_payload(
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "pipeline CRUD API persists validates and reports errors" {
   let dir = @fs.tmpdir(prefix="opforge-pipeline-crud-")
   defer @fs.remove(dir, recursive=true, allow_missing=true)
