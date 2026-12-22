@@ -12,8 +12,14 @@ PORT=$((20000 + ($$ % 20000)))
 BASE="http://127.0.0.1:${PORT}"
 BACKEND_PID=""
 RUN_PID=""
+MCP_PID=""
 
 cleanup() {
+  exec 3>&- 2>/dev/null || true
+  if [ -n "$MCP_PID" ]; then
+    kill "$MCP_PID" 2>/dev/null || true
+    wait "$MCP_PID" 2>/dev/null || true
+  fi
   if [ -n "$RUN_PID" ]; then
     kill "$RUN_PID" 2>/dev/null || true
     wait "$RUN_PID" 2>/dev/null || true
@@ -26,13 +32,15 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-echo "==> building backend and cli"
+echo "==> building backend, cli and mcp"
 moon build backend --target native >/dev/null
 moon build cmd/main --target native >/dev/null
+moon build mcp --target native >/dev/null
 API="$ROOT/_build/native/debug/build/backend/backend.exe"
 CLI="$ROOT/_build/native/debug/build/cmd/main/main.exe"
-if [ ! -x "$API" ] || [ ! -x "$CLI" ]; then
-  echo "missing built binaries: $API or $CLI" >&2
+MCP="$ROOT/_build/native/debug/build/mcp/mcp.exe"
+if [ ! -x "$API" ] || [ ! -x "$CLI" ] || [ ! -x "$MCP" ]; then
+  echo "missing built binaries: $API, $CLI or $MCP" >&2
   exit 1
 fi
 
@@ -182,6 +190,97 @@ CODE=$?
 set -e
 [ "$CODE" -eq 3 ] || { echo "expected exit 3 for connection failure, got $CODE" >&2; exit 1; }
 grep -q "CONNECTION_ERROR" "$DATA/conn.json"
+
+echo "==> MCP stdio handshake and tool flow"
+MCP_IN="$DATA/mcp.in"
+mkfifo "$MCP_IN"
+"$MCP" --data-dir "$DATA" <"$MCP_IN" >"$DATA/mcp.out" 2>"$DATA/mcp.err" &
+MCP_PID=$!
+exec 3>"$MCP_IN"
+NEXT_ID=1000
+send_mcp() {
+  printf '%s\n' "$1" >&3
+}
+wait_mcp_id() {
+  wanted_id="$1"
+  i=0
+  while [ "$i" -lt 100 ]; do
+    if grep -Fq '"id":'"$wanted_id"',' "$DATA/mcp.out" 2>/dev/null; then
+      return 0
+    fi
+    i=$((i+1))
+    sleep 0.1
+  done
+  echo "MCP response missing id $wanted_id" >&2
+  cat "$DATA/mcp.err" >&2 || true
+  return 1
+}
+wait_run_status() {
+  wanted_run="$1"
+  wanted_status="$2"
+  i=0
+  while [ "$i" -lt 100 ]; do
+    if grep -F "$wanted_run" "$DATA/mcp.out" 2>/dev/null |
+      grep -Fq '\"status\":\"'"$wanted_status"'\"'; then
+      return 0
+    fi
+    NEXT_ID=$((NEXT_ID + 1))
+    printf '{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"get_run","arguments":{"run_id":"%s"}}}\n' \
+      "$NEXT_ID" "$wanted_run" >&3
+    i=$((i+1))
+    sleep 0.1
+  done
+  echo "MCP run $wanted_run did not reach status $wanted_status" >&2
+  cat "$DATA/mcp.err" >&2 || true
+  return 1
+}
+
+send_mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"1.0"}}}'
+wait_mcp_id 1
+grep -Fq '"protocolVersion":"2025-06-18"' "$DATA/mcp.out"
+send_mcp '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+send_mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+wait_mcp_id 2
+grep -Fq '"list_operators"' "$DATA/mcp.out"
+grep -Fq '"cancel_run"' "$DATA/mcp.out"
+send_mcp '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_operators","arguments":{"category":"text"}}}'
+wait_mcp_id 3
+grep -Fq 'text.length' "$DATA/mcp.out"
+send_mcp '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"get_operator","arguments":{"id":"text.length"}}}'
+wait_mcp_id 4
+grep -Fq 'params_schema' "$DATA/mcp.out"
+send_mcp '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"validate_pipeline","arguments":{"pipeline_id":"pipeline-count-text"}}}'
+wait_mcp_id 5
+grep -Fq '\"valid\":true' "$DATA/mcp.out"
+send_mcp '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"run_pipeline","arguments":{"pipeline_id":"pipeline-count-text","run_id":"run-mcp-e2e"}}}'
+wait_mcp_id 6
+grep -Fq 'run-mcp-e2e' "$DATA/mcp.out"
+wait_run_status run-mcp-e2e Succeeded
+send_mcp '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_run_logs","arguments":{"run_id":"run-mcp-e2e","offset":0}}}'
+wait_mcp_id 7
+grep -Fq 'counted' "$DATA/mcp.out"
+
+send_mcp '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"run_pipeline","arguments":{"pipeline_id":"pipeline-e2e-slow","run_id":"run-mcp-cancel"}}}'
+wait_mcp_id 8
+wait_run_status run-mcp-cancel Running
+send_mcp '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"cancel_run","arguments":{"run_id":"run-mcp-cancel"}}}'
+wait_mcp_id 9
+wait_run_status run-mcp-cancel Cancelled
+send_mcp '{"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"get_run_logs","arguments":{"run_id":"run-mcp-cancel","step_id":"slow","offset":0}}}'
+wait_mcp_id 10
+grep -Fq 'cancelled' "$DATA/mcp.out"
+send_mcp '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"missing_tool","arguments":{}}}'
+wait_mcp_id 11
+grep -Fq '"code":-32602' "$DATA/mcp.out"
+
+exec 3>&-
+wait "$MCP_PID" || true
+MCP_PID=""
+if grep -v '^{' "$DATA/mcp.out" | grep -q '.'; then
+  echo "MCP stdout contains non-JSON lines" >&2
+  cat "$DATA/mcp.out" >&2
+  exit 1
+fi
 
 echo "==> deleting saved pipeline"
 "$CLI" --server "$BASE" pipeline delete pipeline-e2e-slow --json >/dev/null

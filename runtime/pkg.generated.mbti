@@ -17,6 +17,8 @@ pub async fn delete_pipeline(String, String) -> Result[@shared.PipelineDefinitio
 
 pub async fn[T : @core.OperatorStore] execute_pipeline_run(T, String, @shared.PipelineDefinition, @shared.ExecutionPlan, String, RunOptions) -> Result[@shared.RunRecord, @shared.OpforgeError]
 
+pub async fn[T : @core.OperatorStore] execute_submitted_pipeline_run(T, String, @shared.PipelineDefinition, @shared.ExecutionPlan, @shared.RunRecord, RunOptions) -> Result[@shared.RunRecord, @shared.OpforgeError]
+
 pub fn external_input_path(String, String) -> String
 
 pub fn external_inputs_dir_path(String) -> String
@@ -86,6 +88,8 @@ pub fn step_input_dir_path(String, String, String) -> String
 pub fn step_log_path(String, String, String) -> String
 
 pub fn step_output_dir_path(String, String, String) -> String
+
+pub async fn submit_pipeline_run(String, @shared.PipelineDefinition, @shared.ExecutionPlan, String) -> Result[@shared.RunRecord, @shared.OpforgeError]
 
 pub fn validate_process_cwd(String, String) -> Bool
 
