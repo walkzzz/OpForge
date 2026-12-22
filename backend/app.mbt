@@ -52,6 +52,9 @@ async fn handle_request(
   conn : @http.ServerConnection,
   store : @runtime.FileOperatorStore,
 ) -> Unit {
+  let request_id = "req-\{@async.now()}"
+  request_semaphore.acquire()
+  defer request_semaphore.release()
   let http_method = request.meth.to_string()
   let route = resolve_route(http_method, request.path)
   let spec = if request_content_type_unsupported(request, http_method) {
@@ -61,10 +64,30 @@ async fn handle_request(
       ),
     )
   } else {
-    response_for_request(route, request.path, conn, store)
+    let timeout_ms = resolve_request_timeout_ms_from(
+      @env.get_env_var("OPFORGE_REQUEST_TIMEOUT_MS"),
+    )
+    match
+      @async.with_timeout_opt(timeout_ms, () => {
+        response_for_request(route, request.path, conn, store)
+      }) {
+      Some(value) => value
+      None =>
+        error_response(
+          @shared.OpforgeError::timeout(
+            "request timed out after \{timeout_ms} ms",
+          ),
+        )
+    }
   }
   send_spec(conn, spec)
-  println(request_log_message(http_method, request.path, spec.status))
+  log_response(
+    @shared.LogLevel::Info,
+    request_log_message(http_method, request.path, spec.status),
+    Some(request_id),
+    None,
+    spec,
+  )
 }
 
 ///|
@@ -400,16 +423,36 @@ async fn read_request_body(
 }
 
 ///|
+fn parse_request_json(text : String) -> Result[Json, @shared.OpforgeError] {
+  match
+    @shared.validate_json_limits(
+      text,
+      @shared.DEFAULT_JSON_MAX_CHARS,
+      @shared.DEFAULT_JSON_MAX_DEPTH,
+    ) {
+    Err(message) => Err(@shared.OpforgeError::invalid_json(message))
+    Ok(_) => {
+      let parsed : Json? = Some(@json.parse(text)) catch { _ => None }
+      match parsed {
+        Some(value) => Ok(value)
+        None =>
+          Err(
+            @shared.OpforgeError::invalid_json(
+              "request body must be valid JSON",
+            ),
+          )
+      }
+    }
+  }
+}
+
+///|
 fn decode_operator_descriptor_from_text(
   text : String,
 ) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError] {
-  let parsed_json : Json? = Some(@json.parse(text)) catch { _ => None }
-  let json = match parsed_json {
-    Some(value) => value
-    None =>
-      return Err(
-        @shared.OpforgeError::invalid_json("request body must be valid JSON"),
-      )
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
   }
   let parsed : @shared.OperatorDescriptor? = Some(@json.from_json(json)) catch {
     _ => None
@@ -433,11 +476,38 @@ async fn respond_persisted(
   result : Result[@shared.OperatorDescriptor, @shared.OpforgeError],
 ) -> HttpResponseSpec {
   match result {
-    Err(error) => error_response(error)
+    Err(error) => {
+      backend_log(
+        @shared.LogLevel::Warn,
+        "operator operation failed",
+        None,
+        None,
+        Some(error.code.as_code()),
+      )
+      error_response(error)
+    }
     Ok(descriptor) =>
       match @runtime.save_operator_store(store) {
-        Err(error) => error_response(error)
-        Ok(_) => success_response(status, reason, descriptor)
+        Err(error) => {
+          backend_log(
+            @shared.LogLevel::Warn,
+            "operator persist failed",
+            None,
+            None,
+            Some(error.code.as_code()),
+          )
+          error_response(error)
+        }
+        Ok(_) => {
+          backend_log(
+            @shared.LogLevel::Info,
+            "operator persisted '\{descriptor.id}@\{descriptor.version}'",
+            None,
+            None,
+            None,
+          )
+          success_response(status, reason, descriptor)
+        }
       }
   }
 }
@@ -552,13 +622,9 @@ fn handle_get_operator_version(
 fn decode_pipeline_from_text(
   text : String,
 ) -> Result[@shared.PipelineDefinition, @shared.OpforgeError] {
-  let parsed_json : Json? = Some(@json.parse(text)) catch { _ => None }
-  let json = match parsed_json {
-    Some(value) => value
-    None =>
-      return Err(
-        @shared.OpforgeError::invalid_json("request body must be valid JSON"),
-      )
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
   }
   let parsed : @shared.PipelineDefinition? = Some(@json.from_json(json)) catch {
     _ => None
@@ -595,6 +661,15 @@ fn handle_validate_pipeline(
     Ok(pipeline) => pipeline
   }
   let report = @core.validate_pipeline(store, pipeline)
+  if !report.valid {
+    backend_log(
+      @shared.LogLevel::Warn,
+      "pipeline validation failed: \{report.errors.length()} error(s)",
+      None,
+      None,
+      Some("VALIDATION_ERROR"),
+    )
+  }
   success_response(200, "OK", report)
 }
 
@@ -643,35 +718,30 @@ async fn handle_run_route(
 fn decode_run_request_from_text(
   text : String,
 ) -> Result[@shared.RunRequest, @shared.OpforgeError] {
-  let parsed_json : Json? = Some(@json.parse(text)) catch { _ => None }
-  match parsed_json {
-    None =>
-      Err(@shared.OpforgeError::invalid_json("request body must be valid JSON"))
-    Some(json) => {
-      let pipeline_parsed : @shared.PipelineDefinition? = Some(
-        @json.from_json(json),
-      ) catch {
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let pipeline_parsed : @shared.PipelineDefinition? = Some(
+    @json.from_json(json),
+  ) catch {
+    _ => None
+  }
+  match pipeline_parsed {
+    Some(pipeline) =>
+      Ok({ ..@shared.RunRequest::new(), pipeline: Some(pipeline), })
+    None => {
+      let request_parsed : @shared.RunRequest? = Some(@json.from_json(json)) catch {
         _ => None
       }
-      match pipeline_parsed {
-        Some(pipeline) =>
-          Ok({ ..@shared.RunRequest::new(), pipeline: Some(pipeline), })
-        None => {
-          let request_json : Json? = Some(@json.parse(text)) catch { _ => None }
-          let request_parsed : @shared.RunRequest? = match request_json {
-            Some(value) => Some(@json.from_json(value)) catch { _ => None }
-            None => None
-          }
-          match request_parsed {
-            Some(request) => Ok(request)
-            None =>
-              Err(
-                @shared.OpforgeError::validation(
-                  "request body is not a valid pipeline definition or run request",
-                ),
-              )
-          }
-        }
+      match request_parsed {
+        Some(request) => Ok(request)
+        None =>
+          Err(
+            @shared.OpforgeError::validation(
+              "request body is not a valid pipeline definition or run request",
+            ),
+          )
       }
     }
   }
@@ -961,7 +1031,16 @@ async fn handle_cancel_run(
     Ok(record) =>
       match @runtime.request_run_cancel(data_dir, run_id) {
         Err(error) => error_response(error)
-        Ok(_) => success_response(200, "OK", record)
+        Ok(_) => {
+          backend_log(
+            @shared.LogLevel::Info,
+            "run cancel requested",
+            None,
+            Some(run_id),
+            None,
+          )
+          success_response(200, "OK", record)
+        }
       }
   }
 }
