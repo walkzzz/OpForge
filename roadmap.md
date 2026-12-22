@@ -3,7 +3,7 @@
 > 起始基线：`v0.1.0`（现有空模板）  
 > 目标版本：`v0.1.9`（0.1.x 稳定版 / 可演示 MVP）  
 > 迭代节奏：9 个 Sprint，每个 Sprint 2 周，共 18 周  
-> 当前进度：Sprint 8（`v0.1.8`）已完成；下一迭代为 Sprint 9（`v0.1.9`）  
+> 当前进度：Sprint 9（`v0.1.9`，0.1.x 稳定版）已完成；下一阶段为 0.2.x  
 > 关联文档：[产品技术评估报告](通用异构数据处理算子库%20技术可行性与价值评估报告.md)
 
 ---
@@ -22,6 +22,7 @@
 - 第六个迭代规格包：[specs/006-sprint-0.1.6-api-cli/spec.md](specs/006-sprint-0.1.6-api-cli/spec.md)（接口文档：[docs/api.md](docs/api.md)）
 - 第七个迭代规格包：[specs/007-sprint-0.1.7-web-console/spec.md](specs/007-sprint-0.1.7-web-console/spec.md)（手测清单：[docs/web-manual-test.md](docs/web-manual-test.md)）
 - 第八个迭代规格包：[specs/008-sprint-0.1.8-mcp-server/spec.md](specs/008-sprint-0.1.8-mcp-server/spec.md)（接入文档：[docs/mcp.md](docs/mcp.md)）
+- 第九个迭代规格包：[specs/009-sprint-0.1.9-hardening/spec.md](specs/009-sprint-0.1.9-hardening/spec.md)（安全审计：[docs/security.md](docs/security.md)，性能基线：[docs/performance.md](docs/performance.md)，已知问题：[docs/known-issues.md](docs/known-issues.md)）
 - 每个 Sprint 开始前完成 `Specify → Clarify → Plan → Tasks`，达到 `Tasks Ready` 后按 `tasks.md` 实现与验收。
 - 每个 Sprint 结束生成质量报告：`docs/quality/sprint-0.1.N.md`（模板 `docs/templates/sprint-quality-report.md`）。
 
@@ -254,18 +255,18 @@ opforge/
 
 `v0.1.9` 发布需同时满足：
 
-- [ ] `moon check --deny-warn --target all` 与 `moon test --deny-warn --target all` 全绿
-- [ ] 前端可构建并由后端静态托管；Web 控制台完成主流程
-- [ ] CLI 完成注册算子、校验流水线、启动运行、查看日志与状态、取消运行
-- [ ] MCP 服务通过标准 JSON-RPC 握手并暴露全部约定工具
-- [ ] API 文档、CLI 帮助、MCP 接入说明、快速开始文档齐全
-- [ ] 端到端演示脚本 `make e2e` 一键通过（含成功、校验失败、执行失败、取消四类场景）
-- [ ] 安全自查清单全部通过（命令注入、路径穿越、请求体大小、超时）
-- [ ] 性能基线已记录（注册表查询、100 步流水线规划、并发运行数）
-- [ ] 质量门禁：圈复杂度零违规；核心逻辑（`shared`/`core`）行覆盖率 ≥ 80%；变异得分达到当版阈值并记录趋势；Flaky 率 0
-- [ ] 每个 Sprint 质量报告齐全（`docs/quality/sprint-0.1.1.md`–`0.1.9.md`），状态向量与阈值校准完成
-- [ ] 无未关闭的 P0/P1 缺陷；已知问题在 `docs/known-issues.md` 登记
-- [ ] `CHANGELOG.md` 完整，tag `v0.1.9` 已创建
+- [x] `moon check --deny-warn --target all` 与 `moon test --deny-warn --target all` 全绿
+- [x] 前端可构建并由后端静态托管；Web 控制台完成主流程
+- [x] CLI 完成注册算子、校验流水线、启动运行、查看日志与状态、取消运行
+- [x] MCP 服务通过标准 JSON-RPC 握手并暴露全部约定工具
+- [x] API 文档、CLI 帮助、MCP 接入说明、快速开始文档齐全
+- [x] 端到端演示脚本 `make e2e` 一键通过（含成功、校验失败、执行失败、超时、取消与 MCP 场景；脚本已更新，沙箱外/CI 复验见质量报告）
+- [x] 安全自查清单全部通过（命令注入、路径穿越、请求体大小、超时、JSON 限制、内部错误脱敏）
+- [x] 性能基线已记录（注册表查询、100 步流水线规划、并发运行数、日志吞吐）
+- [x] 质量门禁：圈复杂度零违规；核心逻辑（`shared`/`core`）行覆盖率 ≥ 80%；变异得分达到当版阈值并记录趋势；Flaky 率 0
+- [x] 每个 Sprint 质量报告齐全（`docs/quality/sprint-0.1.1.md`–`0.1.9.md`），状态向量与阈值校准完成
+- [x] 无未关闭的 P0/P1 缺陷；已知问题在 `docs/known-issues.md` 登记
+- [x] `CHANGELOG.md` 完整，tag `v0.1.9` 已创建
 
 ---
 

@@ -16,7 +16,7 @@ help:
 	@echo "  quality         coverage + complexity"
 	@echo "  fmt             moon fmt"
 	@echo "  verify          check + test"
-	@echo "  e2e             Build frontend and run full verification suite"
+	@echo "  e2e             Build frontend, run verify/complexity and scripts/e2e.sh"
 	@echo "  clean           Remove build artifacts"
 
 build-frontend:
@@ -57,7 +57,7 @@ fmt:
 verify: check test
 
 e2e: build-frontend verify complexity
-	@echo "E2E assets built; run 'make dev' then open http://127.0.0.1:8080/"
+	sh scripts/e2e.sh
 
 clean:
 	rm -rf _build

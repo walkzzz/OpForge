@@ -1,6 +1,6 @@
-# opforge REST API（v0.1.6）
+# opforge REST API（v0.1.9）
 
-本文档汇总 opforge 后端全部 HTTP 接口、状态码与错误码。协议模型见 [protocol.md](protocol.md)，算子字段细节见 [api-operators.md](api-operators.md)，流水线 DSL 见 [pipeline-dsl.md](pipeline-dsl.md)，执行与进程契约见 [execution.md](execution.md)。
+本文档汇总 opforge 后端全部 HTTP 接口、状态码与错误码。协议模型见 [protocol.md](protocol.md)，算子字段细节见 [api-operators.md](api-operators.md)，流水线 DSL 见 [pipeline-dsl.md](pipeline-dsl.md)，执行与进程契约见 [execution.md](execution.md)，安全边界见 [security.md](security.md)。
 
 - 基础地址默认：`http://127.0.0.1:8080`（`OPFORGE_ADDR` 可覆盖）
 - API 前缀：`/api/v1`
@@ -8,30 +8,34 @@
 - 成功响应：`ApiResponse[T]` → `{"ok":true,"data":...}`
 - 失败响应：`ApiResponse[T]` → `{"ok":false,"error":{"code":"...","message":"..."}}`
 - 例外：未知路由保留 Sprint 1 的 `ApiErrorEnvelope` → `{"error":{"code":"NOT_FOUND","message":"route not found: ..."}}`
+- 结构化日志：所有响应/持久化/错误日志写 stderr 单行 JSON（`ts`/`level`/`component`/`message`，可选 `request_id`/`run_id`/`error_code`）；`OPFORGE_LOG_LEVEL` 可配置
 
 ## 1. 通用约定
 
-### 1.1 请求体
+### 1.1 请求体与请求边界
 
 - 默认最大请求体 `1,048,576` 字节；环境变量 `OPFORGE_MAX_BODY_BYTES` 可覆盖，非法值或非正数回退默认。
 - 超限返回 `413 PAYLOAD_TOO_LARGE`。
 - 仅 `POST` / `PUT` 校验 `Content-Type`：空值接受；包含 `application/json` 或 `text/plain` 接受；其它返回 `415 UNSUPPORTED_MEDIA_TYPE`。
 - JSON 解析失败返回 `400 INVALID_JSON`；JSON 合法但模型/参数非法返回 `400 VALIDATION_ERROR`。
+- JSON 解析受大小/深度限制（默认最大 1,048,576 字符、嵌套深度 64）；超限/结构错误返回 `400 INVALID_JSON`（消息含 `size limit` 或 `depth`）。
+- 请求超时默认 30000ms（`OPFORGE_REQUEST_TIMEOUT_MS` 正整数可覆盖，非法/非正回退默认）；超时返回 `TIMEOUT`。
+- 并发请求默认上限 64（`OPFORGE_MAX_CONCURRENCY` 正整数可覆盖），超出在入口排队。
 
 ### 1.2 状态码与错误码
 
 | HTTP | code | 场景 |
 | --- | --- | --- |
-| 400 | `INVALID_JSON` | 请求体不是合法 JSON |
+| 400 | `INVALID_JSON` | 请求体不是合法 JSON 或超出 JSON 大小/深度限制 |
 | 400 | `VALIDATION_ERROR` | 字段/参数/分页/请求选项非法、路径 id 非法 |
 | 404 | `NOT_FOUND` | 资源/运行/步骤/流水线/算子不存在；未知路由 |
 | 405 | `METHOD_NOT_ALLOWED` | 已知路径使用了不支持的方法 |
-| 408 | `TIMEOUT` | 超时 |
+| 408 | `TIMEOUT` | 请求或运行超时 |
 | 409 | `CONFLICT` | 重复创建、运行 id 已存在、非法状态迁移、`CANCELLED` |
 | 413 | `PAYLOAD_TOO_LARGE` | 请求体超限 |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Content-Type 不支持 |
 | 422 | `UNPROCESSABLE_ENTITY` | 流水线创建/更新语义校验失败 |
-| 500 | `EXECUTION_FAILED` / `INTERNAL_ERROR` | 执行失败 / 内部错误 |
+| 500 | `EXECUTION_FAILED` / `INTERNAL_ERROR` | 执行失败 / 内部错误（`INTERNAL_ERROR` 响应消息固定为 `internal server error`，细节仅记录服务端日志/错误码） |
 
 ### 1.3 分页参数
 
@@ -166,6 +170,10 @@ curl -X POST http://127.0.0.1:8080/api/v1/runs/demo-run/cancel
 | `OPFORGE_DATA_DIR` | `data` | 数据目录（注册表、运行、日志、已保存流水线） |
 | `OPFORGE_NO_SEED` | 未设置 | 设为 `1`/`true` 禁止首次空库写入示例算子 |
 | `OPFORGE_MAX_BODY_BYTES` | `1048576` | 请求体大小上限（UTF-8 字节） |
+| `OPFORGE_REQUEST_TIMEOUT_MS` | `30000` | 请求超时（毫秒，正整数；非法/非正回退默认） |
+| `OPFORGE_MAX_CONCURRENCY` | `64` | 并发请求上限（正整数；非法/非正回退默认） |
+| `OPFORGE_ALLOWED_PROGRAMS` | 未设置 | 进程算子程序白名单（逗号分隔 basename，大小写不敏感、容忍 `.exe`） |
+| `OPFORGE_LOG_LEVEL` | `info` | stderr 结构化日志最低级别（`debug`/`info`/`warn`/`warning`/`error`，大小写不敏感） |
 | `OPFORGE_SERVER` | `http://127.0.0.1:8080` | CLI 默认服务端地址 |
 
 ## 8. CLI 对应关系
