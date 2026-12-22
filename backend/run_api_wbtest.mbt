@@ -161,7 +161,6 @@ fn run_payload_data(
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "run API executes builtin pipeline and survives restart" {
   let dir = @fs.tmpdir(prefix="opforge-run-api-")
   defer @fs.remove(dir, recursive=true, allow_missing=true)
@@ -264,7 +263,6 @@ async test "run API executes builtin pipeline and survives restart" {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "run API supports saved pipeline ids and error payloads" {
   let dir = @fs.tmpdir(prefix="opforge-run-api-errors-")
   defer @fs.remove(dir, recursive=true, allow_missing=true)
@@ -384,7 +382,6 @@ async test "run API supports saved pipeline ids and error payloads" {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "run API reports retries and timeouts" {
   let dir = @fs.tmpdir(prefix="opforge-run-api-control-")
   defer @fs.remove(dir, recursive=true, allow_missing=true)
@@ -444,7 +441,6 @@ async test "run API reports retries and timeouts" {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "run API cancel aborts a running process" {
   let dir = @fs.tmpdir(prefix="opforge-run-api-cancel-")
   defer @fs.remove(dir, recursive=true, allow_missing=true)
@@ -510,7 +506,6 @@ async test "run API cancel aborts a running process" {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "run list filters pagination and step logs" {
   let dir = @fs.tmpdir(prefix="opforge-run-list-api-")
   defer @fs.remove(dir, recursive=true, allow_missing=true)
