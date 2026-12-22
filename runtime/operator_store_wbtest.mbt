@@ -162,3 +162,37 @@ async test "seed loads examples into empty store and respects switch" {
     assert_eq(disabled_count, 0)
   })
 }
+
+///|
+async test "unsupported snapshot schema version is rejected and backed up" {
+  with_temp_data_dir(async fn(dir) {
+    let path = operator_file_path(dir)
+    @fs.write_text(path, "{\"schema_version\":\"9.9\",\"operators\":[]}")
+    match load_operator_store(Some(dir)) {
+      Err(error) => {
+        assert_eq(error.code, @shared.ErrorCode::InternalError)
+        assert_true(error.message.contains("schema_version"))
+      }
+      Ok(_) => abort("expected schema version rejection")
+    }
+    assert_true(@fs.exists("\{path}.corrupt"))
+  })
+}
+
+///|
+async test "deeply nested operator snapshot is rejected" {
+  with_temp_data_dir(async fn(dir) {
+    let path = operator_file_path(dir)
+    let deep = "{\"schema_version\":\"1.0\",\"operators\":[],\"x\":" +
+      "[".repeat(80) +
+      "1" +
+      "]".repeat(80) +
+      "}"
+    @fs.write_text(path, deep)
+    match load_operator_store(Some(dir)) {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::InternalError)
+      Ok(_) => abort("expected deep json rejection")
+    }
+    assert_true(@fs.exists("\{path}.corrupt"))
+  })
+}

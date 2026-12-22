@@ -153,3 +153,52 @@ test "process invocation validates program and working directory" {
     Ok(_) => abort("expected blank program rejection")
   }
 }
+
+///|
+test "process cwd normalization and program allowlist" {
+  assert_eq(
+    normalize_fs_path("/tmp/data/./runs/../runs/r1"),
+    "/tmp/data/runs/r1",
+  )
+  assert_eq(normalize_fs_path("C:\\data\\runs\\..\\..\\etc"), "C:/etc")
+  assert_eq(normalize_fs_path("/tmp/data/"), "/tmp/data")
+  assert_true(validate_process_cwd("/tmp/data/./runs/r1", "/tmp/data"))
+  assert_true(validate_process_cwd("/tmp/data/runs/../runs/r1", "/tmp/data"))
+  assert_true(!validate_process_cwd("/tmp/data/../etc", "/tmp/data"))
+  assert_true(!validate_process_cwd("/tmp/data/runs/../../etc", "/tmp/data"))
+  assert_true(validate_process_cwd("C:\\data\\runs\\r1", "C:\\data"))
+  assert_true(!validate_process_cwd("C:\\data\\..\\Windows", "C:\\data"))
+  assert_true(!validate_process_cwd("C:\\data2\\runs", "C:\\data"))
+  let allowed = resolve_program_allowlist_from(
+    Some(" git, /usr/bin/ping.exe , "),
+  )
+  assert_eq(allowed.length(), 2)
+  assert_true(allowed.contains("git"))
+  assert_true(allowed.contains("/usr/bin/ping.exe"))
+  assert_eq(resolve_program_allowlist_from(None).length(), 0)
+  assert_true(validate_program_allowlist("git", ["git"]) is Ok(_))
+  assert_true(validate_program_allowlist("C:\\Git\\git.exe", ["GIT"]) is Ok(_))
+  assert_true(validate_program_allowlist("python", []) is Ok(_))
+  match validate_program_allowlist("python", ["git"]) {
+    Err(issue) => assert_eq(issue.code, "PROCESS_PROGRAM_FORBIDDEN")
+    Ok(_) => abort("expected allowlist rejection")
+  }
+  let traversal = ResolvedProcessCommand::new("../bin/echo", ["x"])
+  match validate_process_invocation(traversal, "/tmp/data", "/tmp/data") {
+    Err(issue) => assert_eq(issue.code, "PROCESS_COMMAND_INVALID")
+    Ok(_) => abort("expected traversal rejection")
+  }
+  match
+    resolve_process_command(
+      @shared.ProcessCommand::new("../bin/echo", []),
+      Map([]),
+      "/tmp/data",
+      "/in",
+      "/out",
+      "r",
+      "s",
+    ) {
+    Err(issue) => assert_eq(issue.code, "PROCESS_COMMAND_INVALID")
+    Ok(_) => abort("expected program path rejection")
+  }
+}
