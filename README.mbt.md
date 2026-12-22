@@ -2,7 +2,7 @@
 
 opforge 是一个使用 MoonBit 全栈开发的通用异构数据处理算子库与智能编排平台（`0.1.x` 迭代中）。
 
-当前版本（`0.1.6`）：在 `0.1.5` 执行引擎基础上补齐完整 REST API（流水线 CRUD、运行列表分页/过滤、单步骤日志、请求体限制与统一错误码/状态码）以及基于 `argparse` 的完整 `opforge` CLI（`operator`/`pipeline`/`run` 全命令、`--json` 输出与退出码规范）。全接口文档见 [docs/api.md](docs/api.md)，执行模型与子进程契约见 [docs/execution.md](docs/execution.md)，DSL 规则见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)。
+当前版本（`0.1.7`）：在 `0.1.6` 完整 REST API 与 CLI 基础上交付 Rabbita Web 控制台（算子目录/详情与版本操作、流水线 JSON 编辑/校验/保存/运行、运行列表过滤分页、运行详情/步骤状态/增量日志轮询/取消、统一错误/空态与响应式样式；纯状态机抽到 target 无关 `console` 包并单测覆盖）。Web 手测清单见 [docs/web-manual-test.md](docs/web-manual-test.md)，全接口文档见 [docs/api.md](docs/api.md)，执行模型见 [docs/execution.md](docs/execution.md)，DSL 规则见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)。
 
 ## 快速开始
 
@@ -38,6 +38,11 @@ moon run cmd/main --target native -- run cancel demo-run
 
 # 端到端脚本（自启停后端、临时数据目录与随机端口）
 sh scripts/e2e.sh
+
+# Web 控制台：构建前端并启动后端后打开 http://127.0.0.1:8080/
+moon build frontend --target js
+moon run backend --target native
+# 手测清单：docs/web-manual-test.md
 ```
 
 也可以使用 Makefile：
@@ -138,7 +143,8 @@ sh scripts/push.sh
 | `core/` | 核心业务逻辑：算子注册表、流水线校验与执行计划、运行状态机（纯逻辑，存储接口可注入） |
 | `runtime/` | native 运行时适配：注册表/运行记录/日志持久化、内置与子进程执行器、超时/取消/重试 |
 | `backend/` | native HTTP API 与静态资源服务 |
-| `frontend/` | JS Rabbita Web 界面 |
+| `console/` | target 无关 Web 控制台状态机与效应模型（可单测） |
+| `frontend/` | JS Rabbita Web 界面（视图与 HTTP 映射） |
 | `cmd/main/` | 命令行工具 |
 | `tools/quality/` | 质量工具：圈复杂度统计与变异测试 |
 | `specs/` | SDD 规格包（spec / plan / tasks / contracts） |
@@ -154,10 +160,11 @@ sh scripts/push.sh
 - 算子 API 文档：[docs/api-operators.md](docs/api-operators.md)
 - 流水线 DSL 与校验规则：[docs/pipeline-dsl.md](docs/pipeline-dsl.md)
 - 执行模型与子进程契约：[docs/execution.md](docs/execution.md)
+- Web 控制台手测清单：[docs/web-manual-test.md](docs/web-manual-test.md)
 - 测试系统规范：[docs/testing-system.md](docs/testing-system.md)
 - 架构说明：[docs/architecture.md](docs/architecture.md)
-- 当前迭代规格：[specs/006-sprint-0.1.6-api-cli/spec.md](specs/006-sprint-0.1.6-api-cli/spec.md)
-- 当前质量报告：[docs/quality/sprint-0.1.6.md](docs/quality/sprint-0.1.6.md)
+- 当前迭代规格：[specs/007-sprint-0.1.7-web-console/spec.md](specs/007-sprint-0.1.7-web-console/spec.md)
+- 当前质量报告：[docs/quality/sprint-0.1.7.md](docs/quality/sprint-0.1.7.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 版本与质量门禁

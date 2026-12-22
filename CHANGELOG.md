@@ -6,7 +6,23 @@
 
 ### Planned
 
-- Sprint 7 (0.1.7)：Rabbita Web 控制台
+- Sprint 8 (0.1.8)：MCP 服务端
+
+## [0.1.7] - 0.1.x Sprint 7
+
+### Added
+
+- 新增 target 无关 `console` 包：Web 控制台 Model/Msg/Effect/Update 纯状态机、初始加载、查询/路径构建、错误映射、日志 offset 追加去重/轮询/取消/过期响应处理与状态标签；`console/model_wbtest.mbt` 覆盖 17 组纯逻辑测试（native/wasm/wasm-gc 可运行）
+- Rabbita Web 控制台（`frontend`）：顶部健康状态与导航；算子目录筛选/搜索、详情参数 Schema/能力/进程命令、激活/废弃操作；流水线 JSON 编辑器、校验报告逐条定位（code/step/field/message）、保存（409 自动 PUT 更新）、加载已保存流水线、提交运行并跳转详情；运行列表过滤/分页、运行详情步骤/错误/耗时、增量日志轮询（1.2s，可暂停/恢复、offset 去重、eof、复制、自动滚动）、取消运行（终态禁用）
+- 可配置 API 基地址：`?api=<url>` > `globalThis.OPFORGE_API_BASE` > 同源相对路径
+- `backend/index.html` 响应式无障碍样式（CSS 变量、明暗配色、tabs/卡片/表格/表单/日志/错误与空态，无外部 CDN 依赖）
+- 文档：`docs/web-manual-test.md` 浏览器手测清单；SDD 规格包 `specs/007-sprint-0.1.7-web-console/`、质量报告 `docs/quality/sprint-0.1.7.md`
+- 质量工具：复杂度默认扫描路径加入 `console` 包
+
+### Changed
+
+- `moon.mod` 与 `OPFORGE_VERSION` 提升为 `0.1.7`；`shared` 健康检查黄金字符串更新为 `0.1.7`
+- `README.mbt.md`、`docs/architecture.md`、`docs/sdd.md`、`roadmap.md`、`sprints/sprint-0.1.7.md` 更新
 
 ## [0.1.6] - 0.1.x Sprint 6
 
