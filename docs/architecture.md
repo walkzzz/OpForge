@@ -114,6 +114,13 @@ Web 控制台（v0.1.7）
     -> frontend Effect -> @rhttp 请求（ApiResponse[T] 解码）/ @rabbita.delay 轮询
     -> 算子目录/详情与激活废弃、流水线 JSON 编辑/校验/保存（409 PUT）/运行
     -> 运行列表过滤分页、运行详情步骤/错误、增量日志（offset 去重/暂停/复制）、取消
+MCP 服务端（v0.1.8）
+  opforge-mcp --data-dir data（或 OPFORGE_DATA_DIR）
+    -> @stdio 逐行 JSON-RPC 2.0（initialize/notifications/ping/tools/list/tools/call）
+    -> 协议层解析/错误码/版本协商/工具定义与 ParamSpec JSON Schema
+    -> 工具层复用 core/runtime：list_operators/get_operator/validate_pipeline
+    -> run_pipeline 提交 Pending RunRecord 后后台异步执行并立即返回 run_id
+    -> get_run/get_run_logs/cancel_run 轮询、日志增量与取消；stdout 仅协议 JSON
 ```
 
 静态资源路径常量集中在 `backend/router.mbt`：
@@ -147,7 +154,7 @@ moon run tools/quality --target native -- mutation --list
 moon run tools/quality --target native -- mutation --max-mutants 20 --min-score 60
 ```
 
-测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.7.md](quality/sprint-0.1.7.md)。
+测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.8.md](quality/sprint-0.1.8.md)。
 
 CLI：
 
@@ -167,8 +174,16 @@ moon run backend --target native
 # 打开 http://127.0.0.1:8080/ ；手测清单见 docs/web-manual-test.md
 ```
 
+MCP 服务端：
+
+```bash
+moon build mcp --target native
+moon run mcp --target native -- --data-dir data
+# 客户端配置与 JSON-RPC 示例见 docs/mcp.md
+```
+
 ## 7. 当前迭代与后续扩展
 
-- 当前：Sprint 7 / v0.1.7 Rabbita Web 控制台（[规格](../specs/007-sprint-0.1.7-web-console/spec.md)）
-- 已落地：target 无关 `console` 状态机与 17 组纯逻辑单测；Rabbita 控制台（算子/流水线/运行/日志/取消/错误空态/响应式样式）；`docs/web-manual-test.md`、`backend/index.html` 控制台壳。
-- 后续：Sprint 8 MCP 服务端，Sprint 9 加固与稳定版。
+- 当前：Sprint 8 / v0.1.8 MCP 服务端（[规格](../specs/008-sprint-0.1.8-mcp-server/spec.md)，[接入文档](mcp.md)）
+- 已落地：JSON-RPC 2.0 over stdio（initialize/notifications/ping/tools/list/tools/call、错误码/版本协商）；7 工具（算子查询 + ParamSpec JSON Schema、校验、异步运行/轮询/日志/取消）；runtime 提交/执行两段式 API；协议/工具/集成测试与 e2e MCP 流程。
+- 后续：Sprint 9 加固与 0.1.x 稳定版。

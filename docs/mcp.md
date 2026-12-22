@@ -1,0 +1,156 @@
+# MCP 服务端接入文档（v0.1.8）
+
+opforge 提供标准 MCP（Model Context Protocol）服务端，通过 **JSON-RPC 2.0 over stdio** 暴露算子查询、流水线校验、异步运行、状态/日志查询与取消工具，供大模型/Agent 与标准 MCP 客户端调用。
+
+协议契约见 [specs/008-sprint-0.1.8-mcp-server/contracts/mcp.md](../specs/008-sprint-0.1.8-mcp-server/contracts/mcp.md)。
+
+## 1. 构建与启动
+
+```bash
+moon build mcp --target native
+# 产物：_build/native/debug/build/mcp/mcp.exe（Windows）/ mcp（Linux/macOS）
+./_build/native/debug/build/mcp/mcp.exe --help
+./_build/native/debug/build/mcp/mcp.exe --version
+```
+
+数据目录：
+
+```bash
+./_build/native/debug/build/mcp/mcp.exe --data-dir data
+# 或：OPFORGE_DATA_DIR=data ./_build/native/debug/build/mcp/mcp.exe
+# 缺省 data；与 HTTP 后端/CLI 共用同一数据目录
+```
+
+启动时加载 `operators.json`，空库默认写入示例算子（设置 `OPFORGE_NO_SEED=1` 关闭）。stdout 仅输出 JSON-RPC 协议行；启动/种子/诊断日志全部写 stderr。
+
+## 2. 标准 MCP 客户端配置
+
+```json
+{
+  "mcpServers": {
+    "opforge": {
+      "command": "/absolute/path/to/opforge/_build/native/debug/build/mcp/mcp.exe",
+      "args": ["--data-dir", "/absolute/path/to/opforge/data"]
+    }
+  }
+}
+```
+
+Windows 路径请使用 `mcp.exe` 绝对路径；无 `--data-dir` 参数时使用 `OPFORGE_DATA_DIR` 环境变量或默认 `data`。建议同一时间只有一个写入进程操作同一数据目录（跨进程写入后重启服务以刷新算子快照）。
+
+## 3. 协议方法
+
+| 方法 | 说明 |
+| --- | --- |
+| `initialize` | 返回协商后的 `protocolVersion`（支持 `2025-06-18`/`2025-03-26`/`2024-11-05`，未知回落 `2025-06-18`）、`capabilities.tools`、`serverInfo {name:"opforge", version}`、`instructions` |
+| `notifications/initialized` | 通知，无响应 |
+| `ping` | 返回 `{}` |
+| `tools/list` | 返回 7 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
+| `tools/call` | 调用工具，返回 `{content:[{type:"text", text}], isError}` |
+
+错误映射：
+
+- 非法 JSON → JSON-RPC error `-32700`（id null）；非对象/缺 `jsonrpc:"2.0"`/缺 `method`/非法 id → `-32600`；
+- 未知方法 → `-32601`；`tools/call` 缺名称/未知工具/params 非对象 → `-32602`；内部异常 → `-32603`。
+- 工具参数/业务错误 → `result.isError=true`，`content[0].text` 为 `{"error":{"code","message"}}` JSON 字符串（code 为规范错误码如 `VALIDATION_ERROR`/`NOT_FOUND`/`CONFLICT`）。
+
+## 4. 工具说明
+
+### 4.1 `list_operators`
+
+按条件列出算子（与 `GET /api/v1/operators` 同语义）。
+
+参数（均可选）：`category`、`modality`、`status`（`draft|active|deprecated`）、`tag`、`keyword`、`page`（默认1，≥1）、`page_size`（默认20，1..100）。
+
+返回 `OperatorListResult` JSON：
+
+```json
+{"items":[{"id":"text.length","version":"1.0.0","name":"Text Length","status":"Active","category":"text","modalities":["text"],"...":"..."}],"total":1,"page":1,"page_size":20}
+```
+
+### 4.2 `get_operator`
+
+参数：`id`（必填）、`version`（可选，缺省取 active 版本）。
+
+返回 `{operator, params_schema}`：`operator` 为完整 `OperatorDescriptor`；`params_schema` 由 `ParamSpec` 派生的 JSON Schema：
+
+```json
+{
+  "operator": {"id": "text.length", "version": "1.0.0", "...": "..."},
+  "params_schema": {
+    "type": "object",
+    "properties": {
+      "text": {"type": "string", "description": "Input text"},
+      "max_chars": {"type": "integer", "description": "Maximum chars", "default": 1000, "minimum": 1, "maximum": 100000}
+    },
+    "required": ["text"],
+    "additionalProperties": false
+  }
+}
+```
+
+ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`、Bool→`boolean`、Enum→`string`+`enum`、Path→`string`+`format:"path"`、Json→无 type 限制；附加 description/default/minimum/maximum。
+
+### 4.3 `validate_pipeline`
+
+参数：`pipeline`（内联流水线定义对象）与 `pipeline_id`（已保存流水线）二选一且仅一个。
+
+返回 `ValidationReport`：`{valid, errors:[{code,step_id?,field?,message,severity}], warnings:[...]}`。无效流水线仍为成功工具结果，`valid:false`；`pipeline_id` 不存在为 `isError` `NOT_FOUND`。
+
+### 4.4 `run_pipeline`
+
+参数：`pipeline`/`pipeline_id` 二选一；可选 `run_id`（缺省自动生成）、`timeout_ms`（步骤超时，>0）、`run_timeout_ms`（整运行超时，>0）、`max_retries`（≥0，默认0）。
+
+行为：校验参数与流水线、构建执行计划、提交并持久化 Pending 运行记录，随后后台异步执行；立即返回：
+
+```json
+{"run_id":"run-...","pipeline_id":"pipeline-...","status":"pending"}
+```
+
+随后使用 `get_run` 轮询；重复 `run_id` 返回 `isError` `CONFLICT`；流水线校验失败返回 `VALIDATION_ERROR`。
+
+### 4.5 `get_run`
+
+参数：`run_id`（必填）。返回 `RunRecord`（状态 `Pending|Running|Succeeded|Failed|Cancelled`、步骤、错误摘要、时间戳等）。不存在返回 `NOT_FOUND`。
+
+### 4.6 `get_run_logs`
+
+参数：`run_id`（必填）、`step_id`（可选，返回步骤日志）、`offset`（可选，≥0，默认0）。返回 `LogChunk`：
+
+```json
+{"run_id":"run-1","offset":0,"next_offset":123,"content":"[attempt 1] step 'count' started\n...","eof":true}
+```
+
+### 4.7 `cancel_run`
+
+参数：`run_id`（必填）。校验存在后写入取消标记并返回当前 `RunRecord`；后台执行器停止进程并落盘 `Cancelled`，步骤状态与日志体现取消。不存在返回 `NOT_FOUND`。
+
+## 5. 完整对话示例
+
+```bash
+printf '%s\n' \
+  '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"demo","version":"1.0"}}}' \
+  '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"list_operators","arguments":{}}}' \
+  '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_operator","arguments":{"id":"text.length"}}}' \
+  '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"validate_pipeline","arguments":{"pipeline_id":"pipeline-count-text"}}}' \
+  '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"run_pipeline","arguments":{"pipeline_id":"pipeline-count-text","run_id":"run-demo"}}}' \
+  '{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"get_run","arguments":{"run_id":"run-demo"}}}' \
+  '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"get_run_logs","arguments":{"run_id":"run-demo","offset":0}}}' \
+| ./_build/native/debug/build/mcp/mcp.exe --data-dir data
+```
+
+`run_pipeline` 返回后按需重复调用 `get_run` 直到终态；取消时调用 `cancel_run` 并继续轮询 `get_run`。
+
+## 6. 与 HTTP 后端共享数据目录
+
+- 共享 `operators.json`、`pipelines/<id>.json`、`runs/<run_id>/...` 与 `inputs/`。
+- HTTP/CLI 注册的算子、保存的流水线与运行记录，MCP 重启加载后可见且结果一致（`list_operators`/`validate_pipeline`/`get_run`/`get_run_logs`）。
+- 注意：算子列表为启动时内存快照，跨进程写入后需重启 MCP 才能看到新算子；请避免多进程同时写同一数据目录（沿用既有风险约定）。
+
+## 7. 限制与故障排查
+
+- 仅 stdio 传输；未实现 MCP Resources/Prompts/Sampling/Elicitation。
+- 客户端关闭 stdin（EOF）时服务退出，未完成的后台运行会被取消；请保持会话开启直到轮询到终态。
+- 工具输入拒绝未知字段与错误类型；请参考 `tools/list` 返回的 `inputSchema`。
+- 沙箱无标准 MCP 客户端；仓库提供 [scripts/e2e.sh](../scripts/e2e.sh) 的 MCP FIFO 流程与 `mcp/mcp_wbtest.mbt` 协议/工具集成测试。

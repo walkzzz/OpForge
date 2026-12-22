@@ -6,7 +6,29 @@
 
 ### Planned
 
-- Sprint 8 (0.1.8)：MCP 服务端
+- Sprint 9 (0.1.9)：加固与 0.1.x 稳定版
+
+## [0.1.8] - 0.1.x Sprint 8
+
+### Added
+
+- 新增 `mcp` native 可执行包：JSON-RPC 2.0 over stdio 服务端，支持 `initialize`（含协议版本协商，支持 `2025-06-18`/`2025-03-26`/`2024-11-05`）、`notifications/initialized`、`ping`、`tools/list`、`tools/call`；错误码 `-32700/-32600/-32601/-32602/-32603`；stdout 仅协议 JSON，日志走 stderr
+- 7 个 MCP 工具：`list_operators`（category/modality/status/tag/keyword/page/page_size 过滤分页）、`get_operator`（id/version + 由 `ParamSpec` 派生的参数 JSON Schema）、`validate_pipeline`（内联或已保存流水线）、`run_pipeline`（异步提交返回 run_id/超时/重试）、`get_run`、`get_run_logs`（step_id?/offset）、`cancel_run`
+- `mcp` 入口与生命周期：`--data-dir <dir>`/`--data-dir=<dir>`/`--help`/`--version`、`OPFORGE_DATA_DIR` 默认目录、加载算子存储与示例种子降级
+- `runtime` 两段式运行 API：`submit_pipeline_run`（校验并持久化 Pending 记录、重复冲突）与 `execute_submitted_pipeline_run`（从 Pending 启动并顺序执行）；`execute_pipeline_run` 组合两者保持向后兼容
+- 测试：`mcp/mcp_wbtest.mbt` 协议解析/错误/版本协商、工具定义与 ParamSpec schema、CLI 参数、握手/列表/错误映射、算子查询与参数校验、校验→运行→轮询→日志→重复冲突/已保存流水线、慢运行取消；`runtime/execution_wbtest.mbt` 新增 pending 提交/冲突/执行回归
+- 文档与脚本：`docs/mcp.md` 接入文档与客户端配置/工具样例；`scripts/e2e.sh` 增加同一数据目录下的 MCP stdio（FIFO）全流程与 stdout 全 JSON 校验；SDD 规格包 `specs/008-sprint-0.1.8-mcp-server/`、质量报告 `docs/quality/sprint-0.1.8.md`
+- 质量工具：complexity/mutation 默认扫描路径加入 `mcp`
+
+### Changed
+
+- `moon.mod` 与 `OPFORGE_VERSION` 提升为 `0.1.8`；`shared` 健康检查黄金字符串更新为 `0.1.8`
+- `README.mbt.md`、`docs/architecture.md`、`docs/sdd.md`、`roadmap.md`、`sprints/sprint-0.1.8.md` 更新
+- 工具业务/参数错误返回 MCP `isError:true` 与 `ApiErrorEnvelope` 形状 error；未知工具/缺名称/非法 params 返回 `-32602`
+
+### Fixed
+
+- Windows CI 修复：`runtime/execution_wbtest.mbt` 临时 Git 仓库清理在 Windows 因 `.git/objects` 只读文件失败，改为 best-effort 清理（详见提交 `fix(test): make execution temp dir cleanup best-effort on Windows`）
 
 ## [0.1.7] - 0.1.x Sprint 7
 

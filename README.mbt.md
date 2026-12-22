@@ -2,7 +2,7 @@
 
 opforge 是一个使用 MoonBit 全栈开发的通用异构数据处理算子库与智能编排平台（`0.1.x` 迭代中）。
 
-当前版本（`0.1.7`）：在 `0.1.6` 完整 REST API 与 CLI 基础上交付 Rabbita Web 控制台（算子目录/详情与版本操作、流水线 JSON 编辑/校验/保存/运行、运行列表过滤分页、运行详情/步骤状态/增量日志轮询/取消、统一错误/空态与响应式样式；纯状态机抽到 target 无关 `console` 包并单测覆盖）。Web 手测清单见 [docs/web-manual-test.md](docs/web-manual-test.md)，全接口文档见 [docs/api.md](docs/api.md)，执行模型见 [docs/execution.md](docs/execution.md)，DSL 规则见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)。
+当前版本（`0.1.8`）：在 `0.1.7` Web 控制台基础上交付 JSON-RPC 2.0 over stdio 的 MCP 服务端（`mcp` 可执行）：`initialize`/`notifications/initialized`/`ping`/`tools/list`/`tools/call` 与 7 个工具（`list_operators`、`get_operator`、`validate_pipeline`、`run_pipeline`、`get_run`、`get_run_logs`、`cancel_run`）；`get_operator` 由 ParamSpec 派生参数 JSON Schema；`run_pipeline` 异步提交并立即返回 run_id，支持轮询状态/日志与取消；与 HTTP 后端共享数据目录。MCP 接入文档见 [docs/mcp.md](docs/mcp.md)，Web 手测清单见 [docs/web-manual-test.md](docs/web-manual-test.md)，全接口文档见 [docs/api.md](docs/api.md)，执行模型见 [docs/execution.md](docs/execution.md)，DSL 规则见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)。
 
 ## 快速开始
 
@@ -35,6 +35,12 @@ moon run cmd/main --target native -- run start --pipeline-id pipeline-count-text
 moon run cmd/main --target native -- run get demo-run
 moon run cmd/main --target native -- run logs demo-run --offset 0
 moon run cmd/main --target native -- run cancel demo-run
+
+# MCP 服务端（JSON-RPC 2.0 over stdio；与后端/CLI 共用数据目录）
+moon build mcp --target native
+moon run mcp --target native -- --version
+moon run mcp --target native -- --data-dir data
+# 客户端配置与工具说明见 docs/mcp.md
 
 # 端到端脚本（自启停后端、临时数据目录与随机端口）
 sh scripts/e2e.sh
@@ -146,6 +152,7 @@ sh scripts/push.sh
 | `console/` | target 无关 Web 控制台状态机与效应模型（可单测） |
 | `frontend/` | JS Rabbita Web 界面（视图与 HTTP 映射） |
 | `cmd/main/` | 命令行工具 |
+| `mcp/` | native MCP 服务端（stdio JSON-RPC 2.0 与工具） |
 | `tools/quality/` | 质量工具：圈复杂度统计与变异测试 |
 | `specs/` | SDD 规格包（spec / plan / tasks / contracts） |
 | `sprints/` | 各 Sprint 迭代计划 |
@@ -160,11 +167,12 @@ sh scripts/push.sh
 - 算子 API 文档：[docs/api-operators.md](docs/api-operators.md)
 - 流水线 DSL 与校验规则：[docs/pipeline-dsl.md](docs/pipeline-dsl.md)
 - 执行模型与子进程契约：[docs/execution.md](docs/execution.md)
+- MCP 服务端接入文档：[docs/mcp.md](docs/mcp.md)
 - Web 控制台手测清单：[docs/web-manual-test.md](docs/web-manual-test.md)
 - 测试系统规范：[docs/testing-system.md](docs/testing-system.md)
 - 架构说明：[docs/architecture.md](docs/architecture.md)
-- 当前迭代规格：[specs/007-sprint-0.1.7-web-console/spec.md](specs/007-sprint-0.1.7-web-console/spec.md)
-- 当前质量报告：[docs/quality/sprint-0.1.7.md](docs/quality/sprint-0.1.7.md)
+- 当前迭代规格：[specs/008-sprint-0.1.8-mcp-server/spec.md](specs/008-sprint-0.1.8-mcp-server/spec.md)
+- 当前质量报告：[docs/quality/sprint-0.1.8.md](docs/quality/sprint-0.1.8.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 版本与质量门禁
