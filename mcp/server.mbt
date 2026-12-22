@@ -9,6 +9,7 @@ pub(all) struct RpcFailure {
 async fn handle_tools_call(
   group : @async.TaskGroup,
   store : @runtime.FileOperatorStore,
+  request_id : String?,
   params : Json?,
 ) -> Result[Json, RpcFailure] {
   let params_json = match params {
@@ -42,7 +43,27 @@ async fn handle_tools_call(
     None | Some(Null) => Json::empty_object()
     Some(value) => value
   }
+  let run_id = match arguments {
+    Object(map) =>
+      match map.get("run_id") {
+        Some(String(value)) if !value.trim().is_empty() =>
+          Some(value.trim().to_owned())
+        _ => None
+      }
+    _ => None
+  }
   let outcome = call_tool(group, store, name, arguments)
+  mcp_log(
+    if outcome.is_error {
+      @shared.LogLevel::Warn
+    } else {
+      @shared.LogLevel::Info
+    },
+    "tool call \{name}",
+    request_id,
+    run_id,
+    tool_outcome_error_code(outcome),
+  )
   Ok(tool_result_json(outcome))
 }
 
@@ -50,6 +71,7 @@ async fn handle_tools_call(
 async fn dispatch_method(
   group : @async.TaskGroup,
   store : @runtime.FileOperatorStore,
+  request_id : String?,
   rpc_method : String,
   params : Json?,
 ) -> Result[Json, RpcFailure] {
@@ -58,7 +80,7 @@ async fn dispatch_method(
     "ping" => Ok(Json::empty_object())
     "notifications/initialized" => Ok(Json::empty_object())
     "tools/list" => Ok({ "tools": Json::array(tool_definitions()) })
-    "tools/call" => handle_tools_call(group, store, params)
+    "tools/call" => handle_tools_call(group, store, request_id, params)
     _ => Err({ code: RPC_METHOD_NOT_FOUND, message: "Method not found", })
   }
 }
@@ -82,6 +104,7 @@ pub async fn handle_rpc_line(
       let outcome : Result[Json, RpcFailure] = dispatch_method(
         group,
         store,
+        Some(id_value.stringify()),
         request.rpc_method,
         request.params,
       ) catch {

@@ -169,6 +169,83 @@ RUN_PID=""
 "$CLI" --server "$BASE" run get run-e2e-cancel | grep -q "status=cancelled"
 "$CLI" --server "$BASE" run logs run-e2e-cancel --step slow | grep -q "cancelled"
 
+echo "==> validation failure, execution failure and timeout"
+cat >"$DATA/invalid-pipeline.json" <<'EOF'
+{
+  "schema_version": "1.0",
+  "id": "pipeline-e2e-invalid",
+  "name": "E2E Invalid",
+  "description": "",
+  "steps": [
+    {
+      "id": "bad",
+      "operator_ref": {"id": "missing.op", "version": "1.0.0"},
+      "params": {},
+      "inputs": [],
+      "outputs": [{"name": "out.txt"}]
+    }
+  ],
+  "edges": []
+}
+EOF
+set +e
+"$CLI" --server "$BASE" --json pipeline validate --file "$DATA/invalid-pipeline.json" >"$DATA/invalid-validate.json" 2>"$DATA/invalid-validate.err"
+CODE=$?
+set -e
+[ "$CODE" -eq 1 ] || { echo "expected exit 1 for invalid pipeline, got $CODE" >&2; exit 1; }
+grep -q '"valid":false' "$DATA/invalid-validate.json"
+grep -q '"errors"' "$DATA/invalid-validate.json"
+
+cat >"$DATA/fail-operator.json" <<'EOF'
+{
+  "schema_version": "1.0",
+  "id": "e2e.fail",
+  "name": "E2E Fail",
+  "version": "1.0.0",
+  "category": "test",
+  "modalities": ["text"],
+  "description": "Process operator that exits non-zero",
+  "tags": ["e2e"],
+  "runtime_kind": "Process",
+  "params": [],
+  "capabilities": {"cpu": true, "gpu": false},
+  "status": "Active",
+  "created_at": "1700000000000",
+  "updated_at": "1700000001000",
+  "process_command": {
+    "program": "git",
+    "args": ["rev-parse", "--verify", "definitely-not-a-ref"]
+  }
+}
+EOF
+cat >"$DATA/fail-pipeline.json" <<'EOF'
+{
+  "schema_version": "1.0",
+  "id": "pipeline-e2e-fail",
+  "name": "E2E Fail",
+  "description": "",
+  "steps": [
+    {
+      "id": "fail",
+      "operator_ref": {"id": "e2e.fail", "version": "1.0.0"},
+      "params": {},
+      "inputs": [],
+      "outputs": [{"name": "out.txt"}]
+    }
+  ],
+  "edges": []
+}
+EOF
+"$CLI" --server "$BASE" operator register --file "$DATA/fail-operator.json" --json >/dev/null
+"$CLI" --server "$BASE" pipeline save --file "$DATA/fail-pipeline.json" --json >/dev/null
+"$CLI" --server "$BASE" run start --pipeline-id pipeline-e2e-fail --run-id run-e2e-fail --json >"$DATA/fail-run.json"
+grep -q '"status":"Failed"' "$DATA/fail-run.json"
+grep -q 'EXECUTION_FAILED' "$DATA/fail-run.json"
+
+"$CLI" --server "$BASE" run start --pipeline-id pipeline-e2e-slow --run-id run-e2e-timeout --timeout-ms 150 --json >"$DATA/timeout-run.json"
+grep -q '"status":"Failed"' "$DATA/timeout-run.json"
+grep -q 'TIMEOUT' "$DATA/timeout-run.json"
+
 echo "==> error exits and json errors"
 set +e
 "$CLI" --server "$BASE" --json operator get missing-op >"$DATA/notfound.json" 2>"$DATA/notfound.err"
@@ -272,6 +349,9 @@ grep -Fq 'cancelled' "$DATA/mcp.out"
 send_mcp '{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"missing_tool","arguments":{}}}'
 wait_mcp_id 11
 grep -Fq '"code":-32602' "$DATA/mcp.out"
+send_mcp "$(printf '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"validate_pipeline","arguments":{"pipeline":%s}}}' "$(tr -d '\n' < "$DATA/invalid-pipeline.json")")"
+wait_mcp_id 12
+grep -Fq '\"valid\":false' "$DATA/mcp.out"
 
 exec 3>&-
 wait "$MCP_PID" || true

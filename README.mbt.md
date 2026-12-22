@@ -2,7 +2,7 @@
 
 opforge 是一个使用 MoonBit 全栈开发的通用异构数据处理算子库与智能编排平台（`0.1.x` 迭代中）。
 
-当前版本（`0.1.8`）：在 `0.1.7` Web 控制台基础上交付 JSON-RPC 2.0 over stdio 的 MCP 服务端（`mcp` 可执行）：`initialize`/`notifications/initialized`/`ping`/`tools/list`/`tools/call` 与 7 个工具（`list_operators`、`get_operator`、`validate_pipeline`、`run_pipeline`、`get_run`、`get_run_logs`、`cancel_run`）；`get_operator` 由 ParamSpec 派生参数 JSON Schema；`run_pipeline` 异步提交并立即返回 run_id，支持轮询状态/日志与取消；与 HTTP 后端共享数据目录。MCP 接入文档见 [docs/mcp.md](docs/mcp.md)，Web 手测清单见 [docs/web-manual-test.md](docs/web-manual-test.md)，全接口文档见 [docs/api.md](docs/api.md)，执行模型见 [docs/execution.md](docs/execution.md)，DSL 规则见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)。
+当前版本（`0.1.9`，0.1.x 稳定版）：在 `0.1.8` MCP 服务端基础上完成安全、可观测性、兼容性、性能基线与文档收口。子进程 direct argv/无 shell、程序路径与参数 NUL/`..` 校验、cwd 词法规范化、`OPFORGE_ALLOWED_PROGRAMS` 白名单；HTTP 请求超时（`OPFORGE_REQUEST_TIMEOUT_MS`）、并发上限（`OPFORGE_MAX_CONCURRENCY`）与内部错误脱敏；统一 JSON 深度/大小限制（1 MiB / 64 层）；结构化 JSON 日志（stderr、`OPFORGE_LOG_LEVEL`、请求/运行 id 与错误码）；持久化数据 `schema_version` 严格校验与损坏备份；性能基线工具 `tools/perf`；`make e2e` 覆盖成功/校验失败/执行失败/超时/取消/MCP。安全审计见 [docs/security.md](docs/security.md)，性能基线见 [docs/performance.md](docs/performance.md)，已知限制见 [docs/known-issues.md](docs/known-issues.md)，MCP 接入见 [docs/mcp.md](docs/mcp.md)，Web 手测见 [docs/web-manual-test.md](docs/web-manual-test.md)，全接口见 [docs/api.md](docs/api.md)，执行模型见 [docs/execution.md](docs/execution.md)，DSL 见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)。
 
 ## 快速开始
 
@@ -63,14 +63,16 @@ make gate            # verify + coverage + complexity
 make build-frontend
 make run-backend
 make dev             # build frontend + run backend
+make e2e             # build frontend + verify + complexity + scripts/e2e.sh
 ```
 
-质量工具可以独立运行：
+质量与性能工具可以独立运行：
 
 ```bash
 moon run tools/quality --target native -- complexity --max 15
 moon run tools/quality --target native -- mutation --list
-moon run tools/quality --target native -- mutation --max-mutants 20 --min-score 60
+moon run tools/quality --target native -- mutation --max-mutants 20 --min-score 80
+moon run tools/perf --target native      # 性能基线 JSON（详见 docs/performance.md）
 ```
 
 ## 本地终端脚本
@@ -137,6 +139,10 @@ sh scripts/push.sh
 - `OPFORGE_DATA_DIR`：算子注册表数据目录，默认 `data`（数据文件 `data/operators.json`）。
 - `OPFORGE_NO_SEED`：设为 `1`/`true` 时禁止首次空库写入 `examples/operators/` 种子算子。
 - `OPFORGE_MAX_BODY_BYTES`：请求体大小上限（UTF-8 字节），默认 `1048576`；非法值回退默认。
+- `OPFORGE_REQUEST_TIMEOUT_MS`：HTTP 请求超时（毫秒，正整数），默认 `30000`；非法/非正回退默认。
+- `OPFORGE_MAX_CONCURRENCY`：HTTP 并发请求上限（正整数），默认 `64`；非法/非正回退默认。
+- `OPFORGE_ALLOWED_PROGRAMS`：进程算子程序白名单（逗号分隔 basename，大小写不敏感并容忍 `.exe`）；空/未设置不限制，仅阻止 shell 与非法路径。
+- `OPFORGE_LOG_LEVEL`：结构化日志最低级别（stderr JSON 行），`debug`/`info`/`warn`/`warning`/`error`，大小写不敏感；默认 `info`，非法值回退 `info`。
 - `OPFORGE_SERVER`：CLI 默认服务端地址，默认 `http://127.0.0.1:8080`；`--server` 优先。
 
 详细命令见 [quickstart](specs/001-sprint-0.1.1-fullstack-skeleton/quickstart.md)。
@@ -154,9 +160,11 @@ sh scripts/push.sh
 | `cmd/main/` | 命令行工具 |
 | `mcp/` | native MCP 服务端（stdio JSON-RPC 2.0 与工具） |
 | `tools/quality/` | 质量工具：圈复杂度统计与变异测试 |
+| `tools/perf/` | 性能基线工具：注册表/规划/并发运行/日志吞吐 |
+| `docs/adr/` | 关键架构决策记录（JSON 限制、结构化日志、schema_version 策略） |
 | `specs/` | SDD 规格包（spec / plan / tasks / contracts） |
 | `sprints/` | 各 Sprint 迭代计划 |
-| `docs/` | 架构、开发流程、测试系统与质量报告 |
+| `docs/` | 架构、安全、性能、已知问题、开发流程、测试系统与质量报告 |
 
 ## 开发流程与计划
 
@@ -171,8 +179,12 @@ sh scripts/push.sh
 - Web 控制台手测清单：[docs/web-manual-test.md](docs/web-manual-test.md)
 - 测试系统规范：[docs/testing-system.md](docs/testing-system.md)
 - 架构说明：[docs/architecture.md](docs/architecture.md)
-- 当前迭代规格：[specs/008-sprint-0.1.8-mcp-server/spec.md](specs/008-sprint-0.1.8-mcp-server/spec.md)
-- 当前质量报告：[docs/quality/sprint-0.1.8.md](docs/quality/sprint-0.1.8.md)
+- 安全审计清单：[docs/security.md](docs/security.md)
+- 性能基线：[docs/performance.md](docs/performance.md)
+- 已知问题与限制：[docs/known-issues.md](docs/known-issues.md)
+- 架构决策记录：[docs/adr/](docs/adr/)
+- 当前迭代规格：[specs/009-sprint-0.1.9-hardening/spec.md](specs/009-sprint-0.1.9-hardening/spec.md)
+- 当前质量报告：[docs/quality/sprint-0.1.9.md](docs/quality/sprint-0.1.9.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 版本与质量门禁
