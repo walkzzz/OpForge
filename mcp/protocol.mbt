@@ -58,6 +58,20 @@ fn valid_rpc_id(value : Json) -> Bool {
 ///|
 /// Parse one JSON-RPC 2.0 request line. Notifications have no `id` field.
 pub fn parse_rpc_line(line : String) -> RpcParseResult {
+  match
+    @shared.validate_json_limits(
+      line,
+      @shared.DEFAULT_JSON_MAX_CHARS,
+      @shared.DEFAULT_JSON_MAX_DEPTH,
+    ) {
+    Err(_) =>
+      return RpcProtocolError({
+        id: Json::null(),
+        code: RPC_PARSE_ERROR,
+        message: "Parse error",
+      })
+    Ok(_) => ()
+  }
   let parsed : Json? = Some(@json.parse(line)) catch { _ => None }
   let json = match parsed {
     Some(value) => value

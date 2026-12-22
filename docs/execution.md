@@ -109,8 +109,10 @@ Failed --prepare_step_retry--> Pending (保留 attempts，清空 error/started_a
 - 执行时只使用 `program + args` 的 argv 数组直接 spawn，**不经过任何 shell**。
 - 每个参数独占一个 argv 元素，特殊字符（引号、`$`、`;`、空格等）不会被拆分或解释。
 - 程序名若是 shell（`sh`、`bash`、`zsh`、`dash`、`cmd`、`cmd.exe`、`powershell`、`powershell.exe`、`pwsh`、`pwsh.exe`，按路径 base name 大小写不敏感判断）→ 拒绝执行 `PROCESS_SHELL_FORBIDDEN`。
-- 工作目录为 `{data_dir}/runs/<run_id>/steps/<step_id>`，必须位于数据目录内，否则 `PROCESS_CWD_FORBIDDEN`。
-- 程序为空 → `PROCESS_COMMAND_INVALID`；描述符缺少 `process_command` → `PROCESS_COMMAND_MISSING`。
+- 工作目录为 `{data_dir}/runs/<run_id>/steps/<step_id>`，必须位于数据目录内：双方经词法规范化（`./`/`.`/`..`/重复分隔符、POSIX 或 Windows 分隔符与驱动器前缀）后比较，`..` 不能逃逸且前缀相似目录（如 `/data2` vs `/data`）不视为子目录，否则 `PROCESS_CWD_FORBIDDEN`。
+- 程序为空、含 NUL 或含 `..` 路径组件 → `PROCESS_COMMAND_INVALID`；参数在占位符替换后含 NUL → `PROCESS_COMMAND_INVALID`；描述符缺少 `process_command` → `PROCESS_COMMAND_MISSING`。
+- 若设置 `OPFORGE_ALLOWED_PROGRAMS`（逗号分隔 basename，空/未设置不限制），程序 basename 必须在列表中（大小写不敏感并容忍可选 `.exe`），否则 `PROCESS_PROGRAM_FORBIDDEN`。
+- 运行失败/取消/开始/结束会输出 stderr 结构化 JSON 日志（`component="runtime"`，含 `run_id` 与错误码），受 `OPFORGE_LOG_LEVEL` 控制。
 
 ### 4.2 占位符
 
@@ -250,10 +252,11 @@ curl -X POST http://127.0.0.1:8080/api/v1/runs \
 | `OUTPUT_EMPTY` | 步骤未声明输出或输出文件为空 |
 | `OUTPUT_MISSING` | 声明的输出文件未产出 |
 | `PROCESS_COMMAND_MISSING` | Process 算子缺少 `process_command` |
-| `PROCESS_COMMAND_INVALID` | 程序为空 |
+| `PROCESS_COMMAND_INVALID` | 程序为空/含 NUL/含 `..` 路径组件，或参数含 NUL |
 | `PROCESS_SHELL_FORBIDDEN` | 程序名为 shell |
+| `PROCESS_PROGRAM_FORBIDDEN` | 程序不在 `OPFORGE_ALLOWED_PROGRAMS` 白名单中 |
 | `PROCESS_TEMPLATE_ERROR` | 占位符未知/参数缺失/未闭合 |
-| `PROCESS_CWD_FORBIDDEN` | 工作目录不在数据目录下 |
+| `PROCESS_CWD_FORBIDDEN` | 工作目录不在数据目录下（词法规范化后比较） |
 | `BUILTIN_NOT_FOUND` | 未知内置算子 |
 | `INTERNAL_ERROR` | 运行记录/存储读写失败或损坏 |
 
