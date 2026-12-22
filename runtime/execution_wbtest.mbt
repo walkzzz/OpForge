@@ -1,7 +1,9 @@
 ///|
 async fn with_exec_dir(run : async (String) -> Unit) -> Unit {
   let dir = @fs.tmpdir(prefix="opforge-exec-")
-  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  // Git for Windows marks loose object files read-only, which can make
+  // recursive cleanup of temporary repositories fail on Windows.
+  defer (@fs.remove(dir, recursive=true, allow_missing=true) catch { _ => () })
   run(dir)
 }
 
@@ -161,7 +163,6 @@ fn count_step(
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "builtin text.length runs and persists record and logs" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
@@ -238,7 +239,6 @@ async test "builtin text.length runs and persists record and logs" {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "multi-step builtin pipeline passes data via files" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
@@ -317,29 +317,12 @@ async test "process worker success failure and output errors" {
         RunOptions::new(),
       ) {
       Ok(record) => record
-      Err(error) => {
-        println(
-          "::error::DIAG_BUNDLE_ERR \{diag_code(error.code)}:\{error.message}",
-        )
-        abort("execute bundle failed: \{error.message}")
-      }
+      Err(error) => abort("execute bundle failed: \{error.message}")
     }
-    let bundle_run_err = match bundle_record.error {
-      Some(error) => "\{error.code}:\{error.message}"
-      None => "none"
-    }
-    println(
-      "::error::DIAG_BUNDLE1 status=\{diag_status(bundle_record.status)} runerr=\{bundle_run_err}",
-    )
-    println("::error::DIAG_BUNDLE1b runerr=\{bundle_run_err}")
     assert_eq(bundle_record.status, @shared.RunStatus::Succeeded)
     let out_path = "\{step_output_dir_path(dir, "run-bundle", "bundle")}/out.bundle"
-    let bundle_exists = @fs.exists(out_path)
+    assert_true(@fs.exists(out_path))
     let out_size = @fs.file_size(out_path) catch { _ => 0L }
-    println(
-      "::error::DIAG_BUNDLE2 exists=\{bundle_exists} size=\{out_size} path=\{out_path}",
-    )
-    assert_true(bundle_exists)
     assert_true(out_size > 0L)
     let diff_logs = match read_run_logs(dir, "run-bundle", 0) {
       Ok(chunk) => chunk.content
@@ -370,24 +353,8 @@ async test "process worker success failure and output errors" {
         RunOptions::new(),
       ) {
       Ok(record) => record
-      Err(error) => {
-        println(
-          "::error::DIAG_FAIL_ERR \{diag_code(error.code)}:\{error.message}",
-        )
-        abort("execute fail failed: \{error.message}")
-      }
+      Err(error) => abort("execute fail failed: \{error.message}")
     }
-    let fail_step_err = match fail_record.steps[0].error {
-      Some(error) => "\{error.code}:\{error.message}"
-      None => "none"
-    }
-    let fail_run_err = match fail_record.error {
-      Some(error) => "\{error.code}:\{error.message}"
-      None => "none"
-    }
-    println(
-      "::error::DIAG_FAIL status=\{diag_status(fail_record.status)} steperr=\{fail_step_err} runerr=\{fail_run_err}",
-    )
     assert_eq(fail_record.status, @shared.RunStatus::Failed)
     assert_eq(fail_record.steps[0].status, @shared.RunStatus::Failed)
     match fail_record.steps[0].error {
@@ -428,24 +395,8 @@ async test "process worker success failure and output errors" {
         RunOptions::new(),
       ) {
       Ok(record) => record
-      Err(error) => {
-        println(
-          "::error::DIAG_EMPTY_ERR \{diag_code(error.code)}:\{error.message}",
-        )
-        abort("execute empty failed: \{error.message}")
-      }
+      Err(error) => abort("execute empty failed: \{error.message}")
     }
-    let empty_step_err = match empty_record.steps[0].error {
-      Some(error) => "\{error.code}:\{error.message}"
-      None => "none"
-    }
-    let empty_run_err = match empty_record.error {
-      Some(error) => "\{error.code}:\{error.message}"
-      None => "none"
-    }
-    println(
-      "::error::DIAG_EMPTY status=\{diag_status(empty_record.status)} steperr=\{empty_step_err} runerr=\{empty_run_err}",
-    )
     assert_eq(empty_record.status, @shared.RunStatus::Failed)
     match empty_record.steps[0].error {
       Some(error) => assert_eq(error.code, "OUTPUT_EMPTY")
@@ -455,7 +406,6 @@ async test "process worker success failure and output errors" {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "process policy errors and missing input fail cleanly" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
@@ -544,7 +494,6 @@ async test "process policy errors and missing input fail cleanly" {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "timeout terminates slow process and retries are recorded" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
@@ -621,7 +570,6 @@ async test "timeout terminates slow process and retries are recorded" {
 }
 
 ///|
-#skip("ci-debug-windows")
 async test "cancel marker stops running process and marks run cancelled" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
@@ -727,9 +675,6 @@ async fn setup_git_bundle_repo(dir : String) -> Unit {
     cwd=repo,
   )
   if init_result.exit_code != 0 {
-    println(
-      "::error::GIT_INIT exit=\{init_result.exit_code} stderr=\{init_result.stderr_text()[:300]}",
-    )
     abort("git init failed")
   }
   let add_result = @process.run(
@@ -741,9 +686,6 @@ async fn setup_git_bundle_repo(dir : String) -> Unit {
     cwd=repo,
   )
   if add_result.exit_code != 0 {
-    println(
-      "::error::GIT_ADD exit=\{add_result.exit_code} stderr=\{add_result.stderr_text()[:300]}",
-    )
     abort("git add failed")
   }
   let commit_result = @process.run(
@@ -756,38 +698,6 @@ async fn setup_git_bundle_repo(dir : String) -> Unit {
     cwd=repo,
   )
   if commit_result.exit_code != 0 {
-    println(
-      "::error::GIT_COMMIT exit=\{commit_result.exit_code} stderr=\{commit_result.stderr_text()[:300]}",
-    )
     abort("git commit failed")
-  }
-}
-
-///|
-fn diag_status(status : @shared.RunStatus) -> String {
-  match status {
-    @shared.RunStatus::Pending => "Pending"
-    @shared.RunStatus::Running => "Running"
-    @shared.RunStatus::Succeeded => "Succeeded"
-    @shared.RunStatus::Failed => "Failed"
-    @shared.RunStatus::Cancelled => "Cancelled"
-  }
-}
-
-///|
-fn diag_code(code : @shared.ErrorCode) -> String {
-  match code {
-    @shared.ErrorCode::ValidationError => "ValidationError"
-    @shared.ErrorCode::InvalidJson => "InvalidJson"
-    @shared.ErrorCode::NotFound => "NotFound"
-    @shared.ErrorCode::MethodNotAllowed => "MethodNotAllowed"
-    @shared.ErrorCode::Conflict => "Conflict"
-    @shared.ErrorCode::PayloadTooLarge => "PayloadTooLarge"
-    @shared.ErrorCode::UnsupportedMediaType => "UnsupportedMediaType"
-    @shared.ErrorCode::UnprocessableEntity => "UnprocessableEntity"
-    @shared.ErrorCode::ExecutionFailed => "ExecutionFailed"
-    @shared.ErrorCode::Timeout => "Timeout"
-    @shared.ErrorCode::Cancelled => "Cancelled"
-    @shared.ErrorCode::InternalError => "InternalError"
   }
 }
