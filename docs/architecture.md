@@ -25,9 +25,11 @@ opforge 使用**单个 MoonBit 模块**（`walkzzz/opforge`）同时构建：
 | `cmd/main/` | `native` | `opforge` CLI |
 | `mcp/` | `native` | MCP 服务端（Sprint 8 加入） |
 | `tools/quality/` | `native` | 质量工具：圈复杂度检查与变异测试（`moon run tools/quality --target native -- ...`） |
+| `tools/perf/` | `native` | 性能基线工具：注册表 list/query、100 步计划、4 并发运行、日志追加吞吐（Sprint 9 加入） |
+| `docs/adr/` | — | 关键架构决策记录（JSON 限制、结构化日志、schema_version 策略等） |
 | `specs/` | — | SDD 规格包（spec / plan / tasks / contracts） |
 | `sprints/` | — | 各 Sprint 迭代计划 |
-| `docs/` | — | 架构、协议、SDD 流程、测试系统（`testing-system.md`）、质量报告（`quality/`） |
+| `docs/` | — | 架构、协议、安全、性能、已知问题、SDD 流程、测试系统（`testing-system.md`）、质量报告（`quality/`） |
 
 ## 3. 依赖方向
 
@@ -128,7 +130,16 @@ MCP 服务端（v0.1.8）
 - `INDEX_HTML_PATH = "backend/index.html"`
 - `FRONTEND_JS_PATH = "_build/js/debug/build/frontend/frontend.js"`
 
-后端默认监听 `127.0.0.1:8080`，可通过环境变量 `OPFORGE_ADDR` 覆盖（格式 `ip:port`）。算子注册表数据目录默认 `data`，可通过 `OPFORGE_DATA_DIR` 覆盖；首次空库启动默认写入 `examples/operators/` 种子，设置 `OPFORGE_NO_SEED=1` 可关闭。请求体默认上限 1 MiB，可通过 `OPFORGE_MAX_BODY_BYTES` 覆盖。CLI 默认服务地址为 `http://127.0.0.1:8080`，可通过 `--server` 或 `OPFORGE_SERVER` 覆盖。接口说明见 [api.md](api.md)。
+后端默认监听 `127.0.0.1:8080`，可通过环境变量 `OPFORGE_ADDR` 覆盖（格式 `ip:port`）。算子注册表数据目录默认 `data`，可通过 `OPFORGE_DATA_DIR` 覆盖；首次空库启动默认写入 `examples/operators/` 种子，设置 `OPFORGE_NO_SEED=1` 可关闭。请求体默认上限 1 MiB，可通过 `OPFORGE_MAX_BODY_BYTES` 覆盖。请求超时默认 30000ms（`OPFORGE_REQUEST_TIMEOUT_MS`），并发上限默认 64（`OPFORGE_MAX_CONCURRENCY`）。CLI 默认服务地址为 `http://127.0.0.1:8080`，可通过 `--server` 或 `OPFORGE_SERVER` 覆盖。接口说明见 [api.md](api.md)。
+
+### 5.1 加固与可观测性（v0.1.9）
+
+- **子进程**：direct argv 无 shell；程序空/NUL/`..` 与参数 NUL 拒绝；cwd 词法规范化后必须位于数据目录内；`OPFORGE_ALLOWED_PROGRAMS` 可按 basename 配置程序白名单（不匹配 `PROCESS_PROGRAM_FORBIDDEN`）。
+- **HTTP 入口**：请求体 1 MiB 上限（413）、`OPFORGE_REQUEST_TIMEOUT_MS` 超时（`TIMEOUT`）、`OPFORGE_MAX_CONCURRENCY` 异步信号量排队；`InternalError` 响应体脱敏为 `internal server error`。
+- **JSON 限制**：`shared/json_limits.mbt` 预扫描大小（默认 1 MiB）与深度（默认 64 层），应用于后端请求解析、runtime 数据文件加载与 MCP 协议行；字符串/转义中的括号不误判。
+- **结构化日志**：`shared/log.mbt` 输出 stderr 单行 JSON（`ts`/`level`/`component`/`message`，可选 `request_id`/`run_id`/`error_code`）；`OPFORGE_LOG_LEVEL` 可配置级别；runtime/backend/mcp 关键操作均记录，MCP stdout 仍仅协议 JSON。
+- **数据兼容**：`operators.json`/run/pipeline 加载校验 `schema_version == "1.0"`；不匹配明确拒绝，算子快照损坏/不兼容备份 `.corrupt` 后空库继续。
+- 审计清单见 [security.md](security.md)，性能基线见 [performance.md](performance.md)，已知限制见 [known-issues.md](known-issues.md)，决策记录见 `docs/adr/`。
 
 ## 6. 常用命令
 
@@ -154,7 +165,7 @@ moon run tools/quality --target native -- mutation --list
 moon run tools/quality --target native -- mutation --max-mutants 20 --min-score 60
 ```
 
-测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.8.md](quality/sprint-0.1.8.md)。
+测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.9.md](quality/sprint-0.1.9.md)。
 
 CLI：
 
@@ -184,6 +195,6 @@ moon run mcp --target native -- --data-dir data
 
 ## 7. 当前迭代与后续扩展
 
-- 当前：Sprint 8 / v0.1.8 MCP 服务端（[规格](../specs/008-sprint-0.1.8-mcp-server/spec.md)，[接入文档](mcp.md)）
-- 已落地：JSON-RPC 2.0 over stdio（initialize/notifications/ping/tools/list/tools/call、错误码/版本协商）；7 工具（算子查询 + ParamSpec JSON Schema、校验、异步运行/轮询/日志/取消）；runtime 提交/执行两段式 API；协议/工具/集成测试与 e2e MCP 流程。
-- 后续：Sprint 9 加固与 0.1.x 稳定版。
+- 当前：Sprint 9 / v0.1.9 加固与 0.1.x 稳定版（[规格](../specs/009-sprint-0.1.9-hardening/spec.md)，[安全审计](security.md)，[性能基线](performance.md)，[已知问题](known-issues.md)）
+- 已落地：子进程/路径/白名单安全策略、HTTP 超时/并发/内部错误脱敏、JSON 大小/深度限制、stderr 结构化 JSON 日志与 `OPFORGE_LOG_LEVEL`、持久化 `schema_version` 严格校验与 `.corrupt` 备份、性能基线工具 `tools/perf`、`make e2e` 扩展场景与 CI e2e job、文档收口。
+- 已完成：0.1.x 四种形态（API/CLI/Web/MCP）与稳定版发布；下一阶段：0.2.x（外部算子生态、并行调度与 Worker 注册）。
