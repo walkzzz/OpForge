@@ -1,0 +1,11 @@
+import {
+  "walkzzz/opforge/shared",
+  "walkzzz/opforge/core",
+  "walkzzz/opforge/runtime",
+  "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
+}
+
+supported_targets = "native"
+
+pkgtype(kind: "executable")

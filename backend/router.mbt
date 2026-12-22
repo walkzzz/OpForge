@@ -334,8 +334,13 @@ fn status_reason_for_error(code : @shared.ErrorCode) -> (Int32, String) {
 /// Render a unified failure response with the mapped HTTP status.
 pub fn error_response(error : @shared.OpforgeError) -> HttpResponseSpec {
   let (status, reason) = status_reason_for_error(error.code)
+  let safe_error = match error.code {
+    @shared.ErrorCode::InternalError =>
+      @shared.OpforgeError::internal("internal server error")
+    _ => error
+  }
   let envelope : @shared.ApiResponse[String] = @shared.ApiResponse::failure(
-    error,
+    safe_error,
   )
   json_response(status, reason, @json.ToJson::to_json(envelope).stringify())
 }
