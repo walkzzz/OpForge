@@ -7,9 +7,25 @@ import {
 }
 
 // Values
-pub const OPFORGE_VERSION : String = "0.1.8"
+pub const DEFAULT_JSON_MAX_CHARS : Int32 = 1048576
+
+pub const DEFAULT_JSON_MAX_DEPTH : Int32 = 64
+
+pub const OPFORGE_VERSION : String = "0.1.9"
 
 pub const SCHEMA_VERSION : String = "1.0"
+
+pub fn format_log_line(LogEntry) -> String
+
+pub fn log_level_enabled(LogLevel, LogLevel) -> Bool
+
+pub fn parse_json_limited(String, Int32, Int32) -> Result[@json.Json, String]
+
+pub fn parse_log_level(String) -> LogLevel?
+
+pub fn resolve_log_level_from(String?) -> LogLevel
+
+pub fn validate_json_limits(String, Int32, Int32) -> Result[Unit, String]
 
 pub fn validate_param_value(ParamSpec, ParamValue) -> ParamValidationError?
 
@@ -168,6 +184,20 @@ pub fn LogChunk::not_equal(Self, Self) -> Bool
 pub fn LogChunk::to_json(Self) -> @json.Json
 pub fn LogChunk::to_repr(Self) -> @debug.Repr
 
+pub(all) struct LogEntry {
+  timestamp_ms : Int64
+  level : LogLevel
+  component : String
+  message : String
+  request_id : String?
+  run_id : String?
+  error_code : String?
+}
+pub fn LogEntry::new(Int64, LogLevel, String, String) -> Self
+pub fn LogEntry::with_error_code(Self, String?) -> Self
+pub fn LogEntry::with_request(Self, String?) -> Self
+pub fn LogEntry::with_run(Self, String?) -> Self
+
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct LogEvent {
   run_id : String
@@ -190,6 +220,7 @@ pub(all) enum LogLevel {
   Warn
   Error
 }
+pub fn LogLevel::as_code(Self) -> String
 pub fn LogLevel::equal(Self, Self) -> Bool
 pub fn LogLevel::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
 pub fn LogLevel::not_equal(Self, Self) -> Bool
