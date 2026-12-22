@@ -762,6 +762,7 @@ async fn setup_git_bundle_repo(dir : String) -> Unit {
     abort("git commit failed")
   }
 }
+
 ///|
 fn diag_status(status : @shared.RunStatus) -> String {
   match status {
