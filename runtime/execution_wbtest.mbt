@@ -701,3 +701,48 @@ async fn setup_git_bundle_repo(dir : String) -> Unit {
     abort("git commit failed")
   }
 }
+
+///|
+async test "submitted pending run persists and executes" {
+  with_exec_dir(async fn(dir) {
+    let store = exec_store(dir)
+    write_external_input(dir, "raw_text", "world")
+    let pipeline = @shared.PipelineDefinition::linear(
+      "pipeline-submit",
+      "Submit",
+      [count_step("count", "raw_text", "stats")],
+    )
+    let plan = exec_plan(store, pipeline)
+    let record = match submit_pipeline_run(dir, pipeline, plan, "run-submit") {
+      Ok(record) => record
+      Err(error) => abort("submit failed: \{error.message}")
+    }
+    assert_eq(record.id, "run-submit")
+    assert_eq(record.status, @shared.RunStatus::Pending)
+    let loaded = match load_run_record(dir, "run-submit") {
+      Ok(record) => record
+      Err(error) => abort("load submitted failed: \{error.message}")
+    }
+    assert_eq(loaded.status, @shared.RunStatus::Pending)
+    match submit_pipeline_run(dir, pipeline, plan, "run-submit") {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::Conflict)
+      Ok(_) => abort("expected duplicate submit conflict")
+    }
+    let executed = match
+      execute_submitted_pipeline_run(
+        store,
+        dir,
+        pipeline,
+        plan,
+        record,
+        RunOptions::new(),
+      ) {
+      Ok(record) => record
+      Err(error) => abort("execute submitted failed: \{error.message}")
+    }
+    assert_eq(executed.status, @shared.RunStatus::Succeeded)
+    assert_eq(executed.steps[0].status, @shared.RunStatus::Succeeded)
+    let output_path = "\{step_output_dir_path(dir, "run-submit", "count")}/stats"
+    assert_eq(@fs.read_text(output_path), "5")
+  })
+}
