@@ -287,7 +287,7 @@ async fn run_mutation(args : Array[String]) -> Unit {
     return
   }
   let paths = if options.paths.is_empty() {
-    ["shared", "core", "runtime", "backend", "cmd/main"]
+    ["shared", "core", "runtime", "backend", "cmd/main", "mcp"]
   } else {
     options.paths
   }
