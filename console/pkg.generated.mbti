@@ -1,0 +1,242 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "walkzzz/opforge/console"
+
+import {
+  "moonbitlang/core/debug",
+  "walkzzz/opforge/shared",
+}
+
+// Values
+pub fn[T] api_error_text(@shared.ApiResponse[T]) -> String
+
+pub fn append_log_chunk(String, Int32, Bool, @shared.LogChunk) -> (String, Int32, Bool)
+
+pub fn default_pipeline_json() -> String
+
+pub fn initial_update() -> Update
+
+pub fn operator_action_path(String, String, String) -> String
+
+pub fn operator_query_path(Model) -> String
+
+pub fn operator_status_label(@shared.OperatorStatus) -> String
+
+pub fn pipeline_path(String) -> String
+
+pub fn run_cancel_path(String) -> String
+
+pub fn run_detail_path(String) -> String
+
+pub fn run_duration_label(Int64?, Int64?) -> String
+
+pub fn run_is_active(@shared.RunStatus) -> Bool
+
+pub fn run_logs_path(String, Int32) -> String
+
+pub fn run_query_path(Model) -> String
+
+pub fn run_status_label(@shared.RunStatus) -> String
+
+pub fn update(Model, Msg) -> Update
+
+pub fn validation_issue_location(@shared.ValidationIssue) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub(all) enum Effect {
+  CheckHealth
+  FetchOperators(String)
+  ActivateOperator(String, String)
+  DeprecateOperator(String, String)
+  FetchPipelines
+  ValidatePipeline(String)
+  SavePipelineCreate(String)
+  SavePipelineUpdate(String, String)
+  RunPipeline(String)
+  FetchRuns(String)
+  FetchRunDetail(String)
+  FetchRunLogs(String, Int32)
+  CancelRun(String)
+  PollRun(String, Int32)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum HealthMsg {
+  Check
+  Checked(Result[@shared.HealthResponse, String])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct HealthState {
+  load : LoadState
+  response : @shared.HealthResponse?
+  error : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum LoadState {
+  Idle
+  Loading
+  Loaded
+  Failed
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Model {
+  page : Page
+  health : HealthState
+  operators : OperatorsState
+  pipelines : PipelinesState
+  runs : RunsState
+  run_detail : RunDetailState
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Msg {
+  Navigate(Page)
+  Health(HealthMsg)
+  Operators(OperatorsMsg)
+  Pipelines(PipelinesMsg)
+  Runs(RunsMsg)
+  RunDetail(RunDetailMsg)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OperatorFilterField {
+  Status
+  Keyword
+  Category
+  Modality
+  Tag
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum OperatorsMsg {
+  Refresh
+  Filter(OperatorFilterField, String)
+  Loaded(Result[@shared.ApiResponse[@shared.OperatorListResult], String])
+  Select(@shared.OperatorDescriptor)
+  ClearSelection
+  Activate(@shared.OperatorDescriptor)
+  Deprecate(@shared.OperatorDescriptor)
+  ActionDone(Result[@shared.ApiResponse[@shared.OperatorDescriptor], String])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OperatorsState {
+  load : LoadState
+  items : Array[@shared.OperatorDescriptor]
+  total : Int32
+  page : Int32
+  page_size : Int32
+  error : String?
+  filter_status : String
+  filter_keyword : String
+  filter_category : String
+  filter_modality : String
+  filter_tag : String
+  selected : @shared.OperatorDescriptor?
+  action_load : LoadState
+  action_error : String?
+  action_message : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Page {
+  PageOperators
+  PagePipelines
+  PageRuns
+  PageRunDetail
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PipelinesMsg {
+  Refresh
+  Loaded(Result[@shared.ApiResponse[Array[@shared.PipelineDefinition]], String])
+  Load(@shared.PipelineDefinition)
+  EditorInput(String)
+  Validate
+  Validated(Result[@shared.ApiResponse[@shared.ValidationReport], String])
+  Save
+  Saved(Result[@shared.ApiResponse[@shared.PipelineDefinition], String])
+  Run
+  RunDone(Result[@shared.ApiResponse[@shared.RunRecord], String])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct PipelinesState {
+  load : LoadState
+  items : Array[@shared.PipelineDefinition]
+  error : String?
+  editor_text : String
+  validation_load : LoadState
+  validation_report : @shared.ValidationReport?
+  validation_error : String?
+  save_load : LoadState
+  save_message : String?
+  save_error : String?
+  save_updating : Bool
+  run_load : LoadState
+  run_error : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RunDetailMsg {
+  Refresh
+  DetailLoaded(String, Result[@shared.ApiResponse[@shared.RunRecord], String])
+  LogsLoaded(String, Result[@shared.ApiResponse[@shared.LogChunk], String])
+  TogglePolling
+  Cancel(String)
+  CancelDone(String, Result[@shared.ApiResponse[@shared.RunRecord], String])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RunDetailState {
+  run_id : String
+  load : LoadState
+  record : @shared.RunRecord?
+  error : String?
+  logs : String
+  log_offset : Int32
+  log_eof : Bool
+  logs_loaded : Bool
+  log_error : String?
+  polling_enabled : Bool
+  cancel_load : LoadState
+  cancel_error : String?
+  cancel_message : String?
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RunsMsg {
+  Refresh
+  FilterStatus(String)
+  FilterPipelineId(String)
+  PageDelta(Int32)
+  Loaded(Result[@shared.ApiResponse[@shared.RunListResult], String])
+  Select(String)
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RunsState {
+  load : LoadState
+  items : Array[@shared.RunRecord]
+  total : Int32
+  page : Int32
+  page_size : Int32
+  error : String?
+  filter_status : String
+  filter_pipeline_id : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct Update {
+  model : Model
+  effects : Array[Effect]
+}
+
+// Type aliases
+
+// Traits

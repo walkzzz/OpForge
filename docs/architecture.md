@@ -20,7 +20,8 @@ opforge 使用**单个 MoonBit 模块**（`walkzzz/opforge`）同时构建：
 | `core/` | 无关 | 纯业务逻辑（注册表、校验、规划、状态机），不做 IO |
 | `runtime/` | `native` | 文件持久化、子进程 Worker 等副作用适配 |
 | `backend/` | `native` | HTTP API 与静态资源托管 |
-| `frontend/` | `js` | Rabbita Web 控制台 |
+| `console/` | 无关 | Web 控制台纯状态机/效应模型与路径构建（可 native/wasm 单测） |
+| `frontend/` | `js` | Rabbita Web 控制台视图与 HTTP 效应映射 |
 | `cmd/main/` | `native` | `opforge` CLI |
 | `mcp/` | `native` | MCP 服务端（Sprint 8 加入） |
 | `tools/quality/` | `native` | 质量工具：圈复杂度检查与变异测试（`moon run tools/quality --target native -- ...`） |
@@ -39,14 +40,17 @@ runtime （native IO/进程适配）
   ▲
 backend / cmd/main / mcp （native 可执行入口）
 
-frontend （js，仅依赖 shared 与 rabbita）
+console （target 无关，纯状态机/效应，仅依赖 shared）
+  ▲
+frontend （js，依赖 shared + console 与 rabbita）
 ```
 
 约束：
 
 - `shared` 不依赖任何业务包，可在所有 target 使用。
 - `core` 不直接做 IO，便于单元测试。
-- `frontend` 只依赖 `shared` 与浏览器生态，不依赖 native 包。
+- `console` 只依赖 `shared`，不依赖浏览器/native API，便于在 native/wasm 单测。
+- `frontend` 只依赖 `shared`、`console` 与浏览器生态，不依赖 native 包。
 - 共享类型与错误结构只定义在 `shared`。
 
 ## 4. Target 配置
@@ -60,7 +64,7 @@ frontend （js，仅依赖 shared 与 rabbita）
 
 - `frontend`：`supported_targets = "js"`，通过 `pkgtype(kind: "executable")` 构建 JS bundle
 - `backend`、`cmd/main`、`runtime`：`supported_targets = "native"`
-- `shared`、`core`：不限制 target
+- `shared`、`core`、`console`：不限制 target
 
 `backend/moon.pkg` 需启用实验包选项以使用 `moonbitlang/core/async/http`：
 
@@ -104,6 +108,12 @@ options("allow-experimental-packages": true)
   CLI（cmd/main，argparse）
     -> 全局 --server/--json/OPFORGE_SERVER；pipeline save 409 自动 PUT
     -> 人类可读摘要或原样 JSON；退出码 0/1/2/3；连接失败明确提示
+Web 控制台（v0.1.7）
+  GET / -> backend/index.html（内联响应式 CSS）+ GET /frontend.js（Rabbita bundle）
+    -> console 纯状态机 update(model, msg) -> { model, effects }
+    -> frontend Effect -> @rhttp 请求（ApiResponse[T] 解码）/ @rabbita.delay 轮询
+    -> 算子目录/详情与激活废弃、流水线 JSON 编辑/校验/保存（409 PUT）/运行
+    -> 运行列表过滤分页、运行详情步骤/错误、增量日志（offset 去重/暂停/复制）、取消
 ```
 
 静态资源路径常量集中在 `backend/router.mbt`：
@@ -137,7 +147,7 @@ moon run tools/quality --target native -- mutation --list
 moon run tools/quality --target native -- mutation --max-mutants 20 --min-score 60
 ```
 
-测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.6.md](quality/sprint-0.1.6.md)。
+测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.1.7.md](quality/sprint-0.1.7.md)。
 
 CLI：
 
@@ -149,8 +159,16 @@ moon run cmd/main --target native -- run start --pipeline-id pipeline-count-text
 sh scripts/e2e.sh
 ```
 
+Web 控制台：
+
+```bash
+moon build frontend --target js
+moon run backend --target native
+# 打开 http://127.0.0.1:8080/ ；手测清单见 docs/web-manual-test.md
+```
+
 ## 7. 当前迭代与后续扩展
 
-- 当前：Sprint 6 / v0.1.6 完整 REST API 与 CLI（[规格](../specs/006-sprint-0.1.6-api-cli/spec.md)）
-- 已落地：流水线 CRUD API 与持久化；运行列表分页/过滤与单步骤日志；统一请求体限制/Content-Type/405/422/400 状态码映射；完整 `argparse` CLI 与退出码/JSON 输出；`docs/api.md`、`scripts/e2e.sh`。
-- 后续：Sprint 7 Rabbita Web 控制台，Sprint 8 MCP 服务端。
+- 当前：Sprint 7 / v0.1.7 Rabbita Web 控制台（[规格](../specs/007-sprint-0.1.7-web-console/spec.md)）
+- 已落地：target 无关 `console` 状态机与 17 组纯逻辑单测；Rabbita 控制台（算子/流水线/运行/日志/取消/错误空态/响应式样式）；`docs/web-manual-test.md`、`backend/index.html` 控制台壳。
+- 后续：Sprint 8 MCP 服务端，Sprint 9 加固与稳定版。
