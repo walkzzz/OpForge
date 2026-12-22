@@ -1,4 +1,4 @@
-# MCP 服务端接入文档（v0.1.8）
+# MCP 服务端接入文档（v0.1.8 起，v0.1.9 加固）
 
 opforge 提供标准 MCP（Model Context Protocol）服务端，通过 **JSON-RPC 2.0 over stdio** 暴露算子查询、流水线校验、异步运行、状态/日志查询与取消工具，供大模型/Agent 与标准 MCP 客户端调用。
 
@@ -21,7 +21,7 @@ moon build mcp --target native
 # 缺省 data；与 HTTP 后端/CLI 共用同一数据目录
 ```
 
-启动时加载 `operators.json`，空库默认写入示例算子（设置 `OPFORGE_NO_SEED=1` 关闭）。stdout 仅输出 JSON-RPC 协议行；启动/种子/诊断日志全部写 stderr。
+启动时加载 `operators.json`，空库默认写入示例算子（设置 `OPFORGE_NO_SEED=1` 关闭）。stdout 仅输出 JSON-RPC 协议行；启动/种子/诊断与结构化工具调用日志全部写 stderr（`OPFORGE_LOG_LEVEL` 可配置 `debug/info/warn|warning/error`，默认 `info`）。协议行同样受 JSON 大小/深度限制（默认 1 MiB / 64 层），超限返回 `-32700` Parse error（id null）并继续处理后续行。非法/不兼容 `schema_version` 的算子快照会备份为 `operators.json.corrupt` 后以空库继续。
 
 ## 2. 标准 MCP 客户端配置
 

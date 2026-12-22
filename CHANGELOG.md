@@ -6,7 +6,37 @@
 
 ### Planned
 
-- Sprint 9 (0.1.9)：加固与 0.1.x 稳定版
+- 无（0.1.x 稳定版 `v0.1.9` 已发布；下一阶段 0.2.x）
+
+## [0.1.9] - 0.1.x Sprint 9（0.1.x 稳定版）
+
+### Added
+
+- `shared/json_limits.mbt`：JSON 预扫描大小/深度限制（`DEFAULT_JSON_MAX_CHARS=1048576`、`DEFAULT_JSON_MAX_DEPTH=64`、`validate_json_limits`、`parse_json_limited`），处理字符串/转义与结构错误
+- `shared/log.mbt`：结构化日志模型（`LogLevel`、`LogEntry`、`format_log_line`、`parse_log_level`、`resolve_log_level_from`、`log_level_enabled`），stderr 单行 JSON 字段 `ts`/`level`/`component`/`message` 与可选 `request_id`/`run_id`/`error_code`
+- 进程安全策略：`normalize_fs_path` 词法规范化、`validate_process_cwd` 数据目录包含检查、程序空/NUL/`..` 与参数 NUL 拒绝、shell 拒绝、`OPFORGE_ALLOWED_PROGRAMS` 白名单解析/校验（basename 大小写不敏感、容忍 `.exe`）
+- HTTP 加固：`OPFORGE_REQUEST_TIMEOUT_MS` 请求超时、`OPFORGE_MAX_CONCURRENCY` 并发信号量、`InternalError` 响应消息脱敏为 `internal server error`、请求/持久化/校验失败/取消的结构化日志与 request_id
+- 可观测性接入：runtime 运行开始/结束/失败/取消日志（`run_id`/错误码）；backend 响应日志（方法/路径/状态/request_id/error_code）；MCP 工具调用日志（工具名/request_id/可选 run_id/error_code）
+- 持久化数据 `schema_version` 校验：operators/run/pipeline 加载拒绝不兼容版本（错误含 `schema_version`），算子快照损坏/不兼容备份 `.corrupt`，数据文件解析应用 JSON 限制
+- 性能基线工具 `tools/perf`（1000 算子 list/query、100 步计划、4 并发运行、300 次日志追加吞吐）与 `docs/performance.md`
+- 安全审计 [docs/security.md](docs/security.md)、已知问题 [docs/known-issues.md](docs/known-issues.md)、ADR [docs/adr/](docs/adr/)（JSON 限制、结构化日志、schema 策略）、Sprint 9 规格包 `specs/009-sprint-0.1.9-hardening/`、质量报告 `docs/quality/sprint-0.1.9.md`
+- 测试：`shared/log_test.mbt`（日志级别/格式/JSON 限制）、`runtime/process_worker_wbtest.mbt`（路径/cwd/白名单）、`runtime/operator_store_wbtest.mbt` 与 `runtime/run_store_wbtest.mbt`（schema 不匹配/深 JSON）、`backend/app_wbtest.mbt`（超时/并发/请求 JSON 限制）、`backend/router_wbtest.mbt`（内部错误脱敏）
+- 端到端脚本扩展：校验失败、进程执行失败、运行超时、MCP 无效流水线校验；`Makefile` 的 `e2e` 目标真正执行 `scripts/e2e.sh`；CI 新增 Ubuntu `e2e` job
+
+### Changed
+
+- `moon.mod` 与 `OPFORGE_VERSION` 提升为 `0.1.9`；`shared` 健康检查黄金字符串更新为 `0.1.9`
+- backend 请求日志从 stdout 文本行改为 stderr 结构化 JSON 行（含 request_id/error_code）
+- 并发/超时环境变量非法或非正时回退默认值（30000ms / 64）
+- 持久化数据严格校验 `schema_version = "1.0"`，不匹配明确拒绝（不自动迁移）；详见 `docs/adr/0003-schema-version-policy.md`
+- `README.mbt.md`、`docs/architecture.md`、`docs/mcp.md`、`docs/sdd.md`、`roadmap.md`、`sprints/sprint-0.1.9.md` 更新；CI 增加 e2e job
+
+### Fixed
+
+- `normalize_fs_path` 与 `validate_json_limits` 圈复杂度超过 15，拆分辅助函数后满足门禁
+- 未来 `schema_version` 数据缺少字段时误报 corrupt，改为先从原始 JSON 提取版本并优先返回含 `schema_version` 的错误
+- 白名单匹配支持 Windows `git.exe` 与配置 `git`/`GIT` 的大小写/后缀差异
+- 补齐日志级别解析/阈值测试，消除变异存活项（原 17/20 提升至 20/20）
 
 ## [0.1.8] - 0.1.x Sprint 8
 
