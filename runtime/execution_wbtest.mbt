@@ -160,8 +160,8 @@ fn count_step(
   }
 }
 
-///|#skip("ci-debug-windows")
-
+///|
+#skip("ci-debug-windows")
 async test "builtin text.length runs and persists record and logs" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
@@ -237,8 +237,8 @@ async test "builtin text.length runs and persists record and logs" {
   })
 }
 
-///|#skip("ci-debug-windows")
-
+///|
+#skip("ci-debug-windows")
 async test "multi-step builtin pipeline passes data via files" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
@@ -290,8 +290,8 @@ async test "multi-step builtin pipeline passes data via files" {
   })
 }
 
-///|#skip("ci-debug-windows")
-
+///|
+#skip("ci-debug-windows")
 async test "process worker success failure and output errors" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
@@ -406,8 +406,8 @@ async test "process worker success failure and output errors" {
   })
 }
 
-///|#skip("ci-debug-windows")
-
+///|
+#skip("ci-debug-windows")
 async test "process policy errors and missing input fail cleanly" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
@@ -495,8 +495,8 @@ async test "process policy errors and missing input fail cleanly" {
   })
 }
 
-///|#skip("ci-debug-windows")
-
+///|
+#skip("ci-debug-windows")
 async test "timeout terminates slow process and retries are recorded" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
@@ -572,8 +572,8 @@ async test "timeout terminates slow process and retries are recorded" {
   })
 }
 
-///|#skip("ci-debug-windows")
-
+///|
+#skip("ci-debug-windows")
 async test "cancel marker stops running process and marks run cancelled" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
