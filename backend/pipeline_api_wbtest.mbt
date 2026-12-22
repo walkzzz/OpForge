@@ -442,23 +442,21 @@ async test "pipeline CRUD API persists validates and reports errors" {
       Some(error) => assert_eq(error.code, @shared.ErrorCode::MethodNotAllowed)
       None => abort("missing method not allowed error")
     }
-    // Body size limit returns 413.
-    let previous = @env.get_env_var("OPFORGE_MAX_BODY_BYTES")
-    defer (match previous {
-      Some(value) => @env.set_env_var("OPFORGE_MAX_BODY_BYTES", value)
-      None => @env.unset_env_var("OPFORGE_MAX_BODY_BYTES")
-    })
-    @env.set_env_var("OPFORGE_MAX_BODY_BYTES", "16")
+    // Body size limit returns 413 (default 1 MiB limit; avoids mutating env).
+    let chunk = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    let large = StringBuilder()
+    for _ in 0..<17000 {
+      large.write_string(chunk)
+    }
     let (large_header, large_body) = @http.post_text(
       "\{base}/api/v1/pipelines",
-      pipeline_body(pipeline),
+      large.to_string(),
     )
     assert_eq(large_header.code, 413)
     match pipeline_error_payload(large_body.text()).error {
       Some(error) => assert_eq(error.code, @shared.ErrorCode::PayloadTooLarge)
       None => abort("missing payload too large error")
     }
-    @env.unset_env_var("OPFORGE_MAX_BODY_BYTES")
     // Delete.
     let (delete_header, delete_body) = @http.request_text(
       @http.RequestMethod::Delete,
