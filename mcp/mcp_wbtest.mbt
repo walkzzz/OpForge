@@ -1,0 +1,917 @@
+///|
+fn mcp_text_length_descriptor() -> @shared.OperatorDescriptor {
+  let text_param = @shared.ParamSpec::new(
+    "text",
+    @shared.ParamType::String,
+    true,
+    "Input text",
+  )
+  let max_chars = {
+    ..@shared.ParamSpec::new(
+      "max_chars",
+      @shared.ParamType::Int,
+      false,
+      "Maximum chars",
+    ),
+    default_value: Some(@shared.ParamValue::IntValue(1000)),
+    min_value: Some(1.0),
+    max_value: Some(100000.0),
+  }
+  {
+    ..@shared.OperatorDescriptor::new("text.length", "Text Length", "1.0.0"),
+    category: "text",
+    modalities: ["text"],
+    tags: ["text", "basic"],
+    params: [text_param, max_chars],
+    status: @shared.OperatorStatus::Active,
+  }
+}
+
+///|
+fn mcp_slow_command() -> @shared.ProcessCommand {
+  match @env.get_env_var("OS") {
+    Some(value) if value.contains("Windows") =>
+      @shared.ProcessCommand::new("ping.exe", ["-n", "10", "127.0.0.1"])
+    _ => @shared.ProcessCommand::new("/bin/sleep", ["10"])
+  }
+}
+
+///|
+fn mcp_slow_descriptor() -> @shared.OperatorDescriptor {
+  {
+    ..@shared.OperatorDescriptor::new("slow.op", "Slow Op", "1.0.0"),
+    runtime_kind: @shared.RuntimeKind::Process,
+    process_command: Some(mcp_slow_command()),
+    status: @shared.OperatorStatus::Active,
+  }
+}
+
+///|
+fn mcp_register(
+  store : @runtime.FileOperatorStore,
+  descriptor : @shared.OperatorDescriptor,
+) -> Unit {
+  match @core.register_operator(store, descriptor) {
+    Ok(_) => ()
+    Err(error) => abort("register failed: \{error.message}")
+  }
+}
+
+///|
+async fn with_mcp_store(
+  run : async (@runtime.FileOperatorStore, String) -> Unit,
+) -> Unit {
+  let dir = @fs.tmpdir(prefix="opforge-mcp-")
+  defer (@fs.remove(dir, recursive=true, allow_missing=true) catch { _ => () })
+  let store = @runtime.FileOperatorStore::empty(dir)
+  mcp_register(store, mcp_text_length_descriptor())
+  mcp_register(store, mcp_slow_descriptor())
+  run(store, dir)
+}
+
+///|
+fn mcp_count_pipeline() -> @shared.PipelineDefinition {
+  let step = {
+    ..@shared.StepSpec::new(
+      "count",
+      @shared.OperatorRef::with_version("text.length", "1.0.0"),
+    ),
+    params: Map([("text", @shared.ParamValue::StringValue("hello"))]),
+    outputs: [@shared.DataRef::new("stats")],
+  }
+  @shared.PipelineDefinition::linear("mcp-count", "MCP Count", [step])
+}
+
+///|
+fn mcp_slow_pipeline() -> @shared.PipelineDefinition {
+  let step = {
+    ..@shared.StepSpec::new(
+      "slow",
+      @shared.OperatorRef::with_version("slow.op", "1.0.0"),
+    ),
+    outputs: [@shared.DataRef::new("out.txt")],
+  }
+  @shared.PipelineDefinition::linear("mcp-slow", "MCP Slow", [step])
+}
+
+///|
+fn mcp_rpc_line(id : Int32, rpc_method : String, params : Json?) -> String {
+  let obj : Map[String, Json] = Map([
+    ("jsonrpc", Json::string("2.0")),
+    ("id", Json::number(id.to_double(), repr="\{id}")),
+    ("method", Json::string(rpc_method)),
+  ])
+  match params {
+    Some(value) => obj.set("params", value)
+    None => ()
+  }
+  Json::object(obj).stringify()
+}
+
+///|
+fn mcp_notification_line(rpc_method : String, params : Json?) -> String {
+  let obj : Map[String, Json] = Map([
+    ("jsonrpc", Json::string("2.0")),
+    ("method", Json::string(rpc_method)),
+  ])
+  match params {
+    Some(value) => obj.set("params", value)
+    None => ()
+  }
+  Json::object(obj).stringify()
+}
+
+///|
+fn mcp_tool_line(id : Int32, name : String, arguments : Json) -> String {
+  let params : Json = { "name": name, "arguments": arguments }
+  mcp_rpc_line(id, "tools/call", Some(params))
+}
+
+///|
+fn mcp_parse_response(text : String?) -> Json {
+  match text {
+    None => abort("expected a response")
+    Some(line) =>
+      @json.parse(line) catch {
+        _ => abort("response is not valid JSON: \{line}")
+      }
+  }
+}
+
+///|
+fn mcp_response_result(response : Json) -> Json {
+  match response {
+    { "result": result, .. } => result
+    _ => abort("missing result: \{response.stringify()}")
+  }
+}
+
+///|
+fn mcp_response_error_code(response : Json) -> Int32 {
+  match response {
+    { "error": { "code": Number(code, ..), .. }, .. } => code.to_int()
+    _ => abort("missing error: \{response.stringify()}")
+  }
+}
+
+///|
+fn mcp_tool_result(response : Json) -> (Bool, Json) {
+  let result = mcp_response_result(response)
+  let is_error = match result {
+    { "isError": True, .. } => true
+    _ => false
+  }
+  match result {
+    { "content": Array(items), .. } =>
+      match items {
+        [] => abort("missing tool text content")
+        [first, ..] =>
+          match first {
+            { "type": "text", "text": String(text), .. } =>
+              (
+                is_error,
+                @json.parse(text) catch {
+                  _ => abort("tool payload is not JSON: \{text}")
+                },
+              )
+            _ => abort("missing tool text content")
+          }
+      }
+    _ => abort("unexpected tool result: \{result.stringify()}")
+  }
+}
+
+///|
+fn mcp_tool_success(response : Json) -> Json {
+  let (is_error, payload) = mcp_tool_result(response)
+  if is_error {
+    abort("expected tool success, got: \{payload.stringify()}")
+  }
+  payload
+}
+
+///|
+fn mcp_tool_failure(response : Json) -> (String, String) {
+  let (is_error, payload) = mcp_tool_result(response)
+  if !is_error {
+    abort("expected tool error, got: \{payload.stringify()}")
+  }
+  match payload {
+    { "error": { "code": String(code), "message": String(message), .. }, .. } =>
+      (code, message)
+    _ => abort("missing tool error envelope: \{payload.stringify()}")
+  }
+}
+
+///|
+async fn mcp_get_run(
+  group : @async.TaskGroup,
+  store : @runtime.FileOperatorStore,
+  run_id : String,
+) -> @shared.RunRecord {
+  let line = mcp_tool_line(100, "get_run", { "run_id": run_id })
+  let response = mcp_parse_response(handle_rpc_line(group, store, line))
+  let payload = mcp_tool_success(response)
+  @json.from_json(payload) catch {
+    _ => abort("invalid run record payload")
+  }
+}
+
+///|
+async fn mcp_wait_terminal(
+  group : @async.TaskGroup,
+  store : @runtime.FileOperatorStore,
+  run_id : String,
+) -> @shared.RunRecord {
+  let mut record = mcp_get_run(group, store, run_id)
+  for _ in 0..<400 {
+    if record.status == @shared.RunStatus::Succeeded ||
+      record.status == @shared.RunStatus::Failed ||
+      record.status == @shared.RunStatus::Cancelled {
+      break
+    }
+    @async.sleep(5)
+    record = mcp_get_run(group, store, run_id)
+  }
+  record
+}
+
+///|
+test "mcp protocol parsing and version negotiation" {
+  let parsed = parse_rpc_line(
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-03-26\"}}",
+  )
+  match parsed {
+    RpcMessage(request) => {
+      assert_eq(request.rpc_method, "initialize")
+      assert_true(request.id is Some(_))
+      assert_true(request.params is Some(_))
+    }
+    RpcProtocolError(_) => abort("expected valid request")
+  }
+  match parse_rpc_line("{\"jsonrpc\":\"2.0\",\"method\":\"ping\"}") {
+    RpcMessage(request) => {
+      assert_eq(request.rpc_method, "ping")
+      assert_eq(request.id, None)
+    }
+    RpcProtocolError(_) => abort("expected notification")
+  }
+  let bad_json = parse_rpc_line("{not json")
+  match bad_json {
+    RpcProtocolError(error) => assert_eq(error.code, RPC_PARSE_ERROR)
+    RpcMessage(_) => abort("expected parse error")
+  }
+  match parse_rpc_line("[]") {
+    RpcProtocolError(error) => assert_eq(error.code, RPC_INVALID_REQUEST)
+    RpcMessage(_) => abort("expected invalid request")
+  }
+  match parse_rpc_line("{\"jsonrpc\":\"1.0\",\"id\":1,\"method\":\"ping\"}") {
+    RpcProtocolError(error) => assert_eq(error.code, RPC_INVALID_REQUEST)
+    RpcMessage(_) => abort("expected invalid request")
+  }
+  match
+    parse_rpc_line("{\"jsonrpc\":\"2.0\",\"id\":true,\"method\":\"ping\"}") {
+    RpcProtocolError(error) => assert_eq(error.code, RPC_INVALID_REQUEST)
+    RpcMessage(_) => abort("expected invalid request id")
+  }
+  let supported = negotiate_protocol_version(
+    Some({ "protocolVersion": "2024-11-05" }),
+  )
+  assert_eq(supported, "2024-11-05")
+  assert_eq(
+    negotiate_protocol_version(Some({ "protocolVersion": "1999-01-01" })),
+    MCP_PROTOCOL_VERSION,
+  )
+  assert_eq(negotiate_protocol_version(None), MCP_PROTOCOL_VERSION)
+  assert_eq(MCP_PROTOCOL_VERSION, "2025-06-18")
+  assert_true(supported_protocol_versions().contains("2025-06-18"))
+}
+
+///|
+test "mcp tool definitions and param schema derivation" {
+  let defs = tool_definitions()
+  assert_eq(defs.length(), 7)
+  let names : Array[String] = []
+  for def in defs {
+    match def {
+      {
+        "name": String(name),
+        "description": String(desc),
+        "inputSchema": { "type": "object", "additionalProperties": False, .. },
+        ..
+      } => {
+        assert_true(!name.is_empty())
+        assert_true(!desc.is_empty())
+        names.push(name)
+      }
+      _ => abort("invalid tool definition: \{def.stringify()}")
+    }
+  }
+  assert_eq(names, [
+    "list_operators", "get_operator", "validate_pipeline", "run_pipeline", "get_run",
+    "get_run_logs", "cancel_run",
+  ])
+  for name in names {
+    assert_true(is_known_tool(name))
+  }
+  assert_true(!is_known_tool("missing_tool"))
+
+  let enum_spec = {
+    ..@shared.ParamSpec::new(
+      "mode",
+      @shared.ParamType::Enum(["fast", "safe"]),
+      false,
+      "Execution mode",
+    ),
+    default_value: Some(@shared.ParamValue::EnumValue("safe")),
+  }
+  match param_spec_to_json_schema(enum_spec) {
+    {
+      "type": "string",
+      "enum": Array(values),
+      "default": "safe",
+      "description": "Execution mode",
+      ..
+    } => {
+      assert_eq(values.length(), 2)
+      assert_eq(values[0], Json::string("fast"))
+    }
+    _ => abort("unexpected enum schema")
+  }
+  let int_spec = {
+    ..@shared.ParamSpec::new("limit", @shared.ParamType::Int, true, "Limit"),
+    default_value: Some(@shared.ParamValue::IntValue(5)),
+    min_value: Some(1.0),
+    max_value: Some(10.0),
+  }
+  let int_schema = param_spec_to_json_schema(int_spec)
+  assert_true(
+    int_schema
+    is {
+      "type": "integer",
+      "minimum": Number(minimum, ..),
+      "maximum": Number(maximum, ..),
+      ..
+    } &&
+    minimum == 1.0 &&
+    maximum == 10.0,
+  )
+  let flow = {
+    ..@shared.ParamSpec::new("ratio", @shared.ParamType::Float, false, "Ratio"),
+  }
+  assert_true(param_spec_to_json_schema(flow) is { "type": "number", .. })
+  let bool_spec = @shared.ParamSpec::new(
+    "flag",
+    @shared.ParamType::Bool,
+    false,
+    "Flag",
+  )
+  assert_true(param_spec_to_json_schema(bool_spec) is { "type": "boolean", .. })
+  let path_spec = @shared.ParamSpec::new(
+    "file",
+    @shared.ParamType::Path,
+    false,
+    "File",
+  )
+  assert_true(
+    param_spec_to_json_schema(path_spec)
+    is { "type": "string", "format": "path", .. },
+  )
+  let json_spec = @shared.ParamSpec::new(
+    "extra",
+    @shared.ParamType::Json,
+    false,
+    "Extra",
+  )
+  assert_true(
+    param_spec_to_json_schema(json_spec) is { "description": "Extra", .. } &&
+    !(param_spec_to_json_schema(json_spec) is { "type": String(_), .. }),
+  )
+  let params_schema = operator_params_schema([int_spec, enum_spec])
+  match params_schema {
+    {
+      "type": "object",
+      "properties": Object(properties),
+      "required": Array(required),
+      "additionalProperties": False,
+      ..
+    } => {
+      assert_true(properties.contains("limit"))
+      assert_true(properties.contains("mode"))
+      assert_eq(required.length(), 1)
+      assert_eq(required[0], Json::string("limit"))
+    }
+    _ => abort("unexpected object schema")
+  }
+}
+
+///|
+test "mcp cli argument parsing" {
+  match parse_mcp_args([]) {
+    McpServe(data_dir) => assert_eq(data_dir, None)
+    _ => abort("expected serve action")
+  }
+  match parse_mcp_args(["--data-dir", "  data-a  "]) {
+    McpServe(data_dir) => assert_eq(data_dir, Some("data-a"))
+    _ => abort("expected serve with data dir")
+  }
+  match parse_mcp_args(["--data-dir=data-b"]) {
+    McpServe(data_dir) => assert_eq(data_dir, Some("data-b"))
+    _ => abort("expected serve with inline data dir")
+  }
+  match parse_mcp_args(["--help"]) {
+    McpHelp => ()
+    _ => abort("expected help")
+  }
+  match parse_mcp_args(["--version"]) {
+    McpVersion => ()
+    _ => abort("expected version")
+  }
+  match parse_mcp_args(["--data-dir"]) {
+    McpFail(message) => assert_true(message.contains("requires a value"))
+    _ => abort("expected missing value failure")
+  }
+  match parse_mcp_args(["--unknown"]) {
+    McpFail(message) => assert_true(message.contains("unknown argument"))
+    _ => abort("expected unknown argument failure")
+  }
+  assert_true(mcp_help_text().contains("--data-dir"))
+  assert_true(mcp_version_text().contains(@shared.OPFORGE_VERSION))
+}
+
+///|
+async test "mcp server handshake listing and error mapping" {
+  with_mcp_store(async fn(store, _dir) {
+    @async.with_task_group(group => {
+      let init_line = mcp_rpc_line(
+        1,
+        "initialize",
+        Some({
+          "protocolVersion": "2025-03-26",
+          "capabilities": {},
+          "clientInfo": { "name": "test-client", "version": "1.0" },
+        }),
+      )
+      let init_response = mcp_parse_response(
+        handle_rpc_line(group, store, init_line),
+      )
+      match mcp_response_result(init_response) {
+        {
+          "protocolVersion": String(version),
+          "capabilities": { "tools": Object(_), .. },
+          "serverInfo": { "name": String(name), "version": String(sver), .. },
+          ..
+        } => {
+          assert_eq(version, "2025-03-26")
+          assert_eq(name, "opforge")
+          assert_eq(sver, @shared.OPFORGE_VERSION)
+        }
+        _ => abort("unexpected initialize result")
+      }
+      let notification = handle_rpc_line(
+        group,
+        store,
+        mcp_notification_line("notifications/initialized", None),
+      )
+      assert_eq(notification, None)
+      let ping_response = mcp_parse_response(
+        handle_rpc_line(group, store, mcp_rpc_line(2, "ping", None)),
+      )
+      match mcp_response_result(ping_response) {
+        Object(map) => assert_eq(map.length(), 0)
+        _ => abort("ping result must be empty object")
+      }
+      let list_response = mcp_parse_response(
+        handle_rpc_line(group, store, mcp_rpc_line(3, "tools/list", None)),
+      )
+      match mcp_response_result(list_response) {
+        { "tools": Array(tools), .. } => assert_eq(tools.length(), 7)
+        _ => abort("missing tools list")
+      }
+      let unknown_method = mcp_parse_response(
+        handle_rpc_line(group, store, mcp_rpc_line(4, "missing/method", None)),
+      )
+      assert_eq(mcp_response_error_code(unknown_method), RPC_METHOD_NOT_FOUND)
+      let invalid_json = mcp_parse_response(
+        handle_rpc_line(group, store, "{not json"),
+      )
+      assert_eq(mcp_response_error_code(invalid_json), RPC_PARSE_ERROR)
+      match invalid_json {
+        { "id": Null, "error": { "message": String(message), .. }, .. } =>
+          assert_eq(message, "Parse error")
+        _ => abort("parse error must use null id")
+      }
+      let unknown_tool = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(5, "missing_tool", Json::empty_object()),
+        ),
+      )
+      assert_eq(mcp_response_error_code(unknown_tool), RPC_INVALID_PARAMS)
+      let missing_name = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_rpc_line(6, "tools/call", Some({ "arguments": {} })),
+        ),
+      )
+      assert_eq(mcp_response_error_code(missing_name), RPC_INVALID_PARAMS)
+    })
+  })
+}
+
+///|
+async test "mcp tools list get operator and argument validation" {
+  with_mcp_store(async fn(store, _dir) {
+    @async.with_task_group(group => {
+      let list_line = mcp_tool_line(10, "list_operators", {
+        "category": "text",
+        "status": "ACTIVE",
+        "page": 1,
+        "page_size": 10,
+      })
+      let list_response = mcp_parse_response(
+        handle_rpc_line(group, store, list_line),
+      )
+      let list_payload = mcp_tool_success(list_response)
+      match list_payload {
+        {
+          "items": Array(items),
+          "total": Number(total, ..),
+          "page": Number(page, ..),
+          "page_size": Number(size, ..),
+          ..
+        } => {
+          assert_eq(total.to_int(), 1)
+          assert_eq(page.to_int(), 1)
+          assert_eq(size.to_int(), 10)
+          assert_eq(items.length(), 1)
+        }
+        _ => abort("unexpected list result")
+      }
+      let get_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(11, "get_operator", { "id": "text.length" }),
+        ),
+      )
+      let get_payload = mcp_tool_success(get_response)
+      match get_payload {
+        {
+          "operator": { "id": "text.length", "version": "1.0.0", .. },
+          "params_schema": {
+            "type": "object",
+            "properties": Object(props),
+            "required": Array(required),
+            ..
+          },
+          ..
+        } => {
+          assert_true(props.contains("text"))
+          assert_true(props.contains("max_chars"))
+          assert_eq(required.length(), 1)
+        }
+        _ => abort("unexpected get_operator payload")
+      }
+      let missing_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(12, "get_operator", { "id": "missing.op" }),
+        ),
+      )
+      let (missing_code, _) = mcp_tool_failure(missing_response)
+      assert_eq(missing_code, "NOT_FOUND")
+      let bad_arg_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(13, "get_operator", { "id": 42 }),
+        ),
+      )
+      let (bad_code, bad_message) = mcp_tool_failure(bad_arg_response)
+      assert_eq(bad_code, "VALIDATION_ERROR")
+      assert_true(bad_message.contains("must be a string"))
+      let unknown_arg_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(14, "get_operator", {
+            "id": "text.length",
+            "bogus": true,
+          }),
+        ),
+      )
+      let (unknown_code, unknown_message) = mcp_tool_failure(
+        unknown_arg_response,
+      )
+      assert_eq(unknown_code, "VALIDATION_ERROR")
+      assert_true(unknown_message.contains("unknown argument"))
+      let bad_arguments_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_rpc_line(
+            15,
+            "tools/call",
+            Some({ "name": "list_operators", "arguments": "oops" }),
+          ),
+        ),
+      )
+      let (arguments_code, arguments_message) = mcp_tool_failure(
+        bad_arguments_response,
+      )
+      assert_eq(arguments_code, "VALIDATION_ERROR")
+      assert_true(arguments_message.contains("JSON object"))
+      let bad_page_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(16, "list_operators", { "page": 0 }),
+        ),
+      )
+      let (page_code, page_message) = mcp_tool_failure(bad_page_response)
+      assert_eq(page_code, "VALIDATION_ERROR")
+      assert_true(page_message.contains("page"))
+    })
+  })
+}
+
+///|
+async test "mcp validate run poll logs and cancel flow" {
+  with_mcp_store(async fn(store, dir) {
+    @async.with_task_group(group => {
+      let pipeline_json = mcp_count_pipeline().to_json()
+      let validate_line = mcp_tool_line(20, "validate_pipeline", {
+        "pipeline": pipeline_json,
+      })
+      let validate_payload = mcp_tool_success(
+        mcp_parse_response(handle_rpc_line(group, store, validate_line)),
+      )
+      match validate_payload {
+        {
+          "valid": True,
+          "errors": Array(errors),
+          "warnings": Array(warnings),
+          ..
+        } => {
+          assert_eq(errors.length(), 0)
+          assert_eq(warnings.length(), 0)
+        }
+        _ => abort("expected valid pipeline report")
+      }
+      let invalid_pipeline = @shared.PipelineDefinition::linear(
+        "bad-mcp",
+        "Bad",
+        [
+          {
+            ..@shared.StepSpec::new(
+              "bad",
+              @shared.OperatorRef::with_version("missing.op", "1.0.0"),
+            ),
+            outputs: [@shared.DataRef::new("out.txt")],
+          },
+        ],
+      )
+      let invalid_payload = mcp_tool_success(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(21, "validate_pipeline", {
+              "pipeline": invalid_pipeline.to_json(),
+            }),
+          ),
+        ),
+      )
+      match invalid_payload {
+        { "valid": False, "errors": Array(errors), .. } =>
+          assert_true(errors.length() > 0)
+        _ => abort("expected invalid pipeline report")
+      }
+      let missing_pipeline_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(22, "validate_pipeline", {
+            "pipeline_id": "missing-pipeline",
+          }),
+        ),
+      )
+      let (missing_code, _) = mcp_tool_failure(missing_pipeline_response)
+      assert_eq(missing_code, "NOT_FOUND")
+
+      let run_line = mcp_tool_line(30, "run_pipeline", {
+        "pipeline": pipeline_json,
+        "run_id": "run-mcp-1",
+      })
+      let run_payload = mcp_tool_success(
+        mcp_parse_response(handle_rpc_line(group, store, run_line)),
+      )
+      match run_payload {
+        {
+          "run_id": "run-mcp-1",
+          "pipeline_id": "mcp-count",
+          "status": "pending",
+          ..
+        } => ()
+        _ =>
+          abort("unexpected run_pipeline payload: \{run_payload.stringify()}")
+      }
+      let duplicate_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(31, "run_pipeline", {
+            "pipeline": pipeline_json,
+            "run_id": "run-mcp-1",
+          }),
+        ),
+      )
+      let (duplicate_code, _) = mcp_tool_failure(duplicate_response)
+      assert_eq(duplicate_code, "CONFLICT")
+      let invalid_run_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(32, "run_pipeline", {
+            "pipeline": invalid_pipeline.to_json(),
+          }),
+        ),
+      )
+      let (invalid_run_code, _) = mcp_tool_failure(invalid_run_response)
+      assert_eq(invalid_run_code, "VALIDATION_ERROR")
+      let bad_timeout_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(33, "run_pipeline", {
+            "pipeline": pipeline_json,
+            "timeout_ms": 0,
+          }),
+        ),
+      )
+      let (bad_timeout_code, _) = mcp_tool_failure(bad_timeout_response)
+      assert_eq(bad_timeout_code, "VALIDATION_ERROR")
+      let record = mcp_wait_terminal(group, store, "run-mcp-1")
+      assert_eq(record.status, @shared.RunStatus::Succeeded)
+      assert_eq(record.steps[0].status, @shared.RunStatus::Succeeded)
+      assert_eq(record.steps[0].output_refs.length(), 1)
+      let logs_payload = mcp_tool_success(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(34, "get_run_logs", {
+              "run_id": "run-mcp-1",
+              "offset": 0,
+            }),
+          ),
+        ),
+      )
+      match logs_payload {
+        {
+          "run_id": "run-mcp-1",
+          "offset": Number(offset, ..),
+          "next_offset": Number(next, ..),
+          "content": String(content),
+          "eof": True,
+          ..
+        } => {
+          assert_eq(offset.to_int(), 0)
+          assert_true(next.to_int() > 0)
+          assert_true(content.contains("counted 5 character(s)"))
+        }
+        _ => abort("unexpected logs payload")
+      }
+      let step_logs_payload = mcp_tool_success(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(35, "get_run_logs", {
+              "run_id": "run-mcp-1",
+              "step_id": "count",
+              "offset": 0,
+            }),
+          ),
+        ),
+      )
+      match step_logs_payload {
+        { "content": String(content), .. } =>
+          assert_true(content.contains("counted 5 character(s)"))
+        _ => abort("unexpected step logs payload")
+      }
+      let bad_offset_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(36, "get_run_logs", {
+            "run_id": "run-mcp-1",
+            "offset": -1,
+          }),
+        ),
+      )
+      let (offset_code, _) = mcp_tool_failure(bad_offset_response)
+      assert_eq(offset_code, "VALIDATION_ERROR")
+      let missing_run_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(37, "get_run", { "run_id": "missing" }),
+        ),
+      )
+      let (missing_run_code, _) = mcp_tool_failure(missing_run_response)
+      assert_eq(missing_run_code, "NOT_FOUND")
+
+      // Run a saved pipeline id.
+      match @runtime.save_pipeline(dir, mcp_count_pipeline()) {
+        Ok(_) => ()
+        Err(error) => abort("save pipeline failed: \{error.message}")
+      }
+      let saved_run_payload = mcp_tool_success(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(40, "run_pipeline", {
+              "pipeline_id": "mcp-count",
+              "run_id": "run-mcp-saved",
+            }),
+          ),
+        ),
+      )
+      assert_true(saved_run_payload is { "run_id": "run-mcp-saved", .. })
+      let saved_record = mcp_wait_terminal(group, store, "run-mcp-saved")
+      assert_eq(saved_record.status, @shared.RunStatus::Succeeded)
+
+      // Slow run cancellation flow.
+      let slow_run_payload = mcp_tool_success(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(41, "run_pipeline", {
+              "pipeline": mcp_slow_pipeline().to_json(),
+              "run_id": "run-mcp-cancel",
+            }),
+          ),
+        ),
+      )
+      match slow_run_payload {
+        { "run_id": "run-mcp-cancel", .. } => ()
+        _ => abort("missing slow run payload")
+      }
+      let mut running = false
+      for _ in 0..<400 {
+        let record = mcp_get_run(group, store, "run-mcp-cancel")
+        if record.status == @shared.RunStatus::Running &&
+          record.steps.length() == 1 &&
+          record.steps[0].status == @shared.RunStatus::Running {
+          running = true
+          break
+        }
+        @async.sleep(5)
+      }
+      assert_true(running)
+      let cancel_payload = mcp_tool_success(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(42, "cancel_run", { "run_id": "run-mcp-cancel" }),
+          ),
+        ),
+      )
+      assert_true(cancel_payload is { "id": "run-mcp-cancel", .. })
+      let cancelled = mcp_wait_terminal(group, store, "run-mcp-cancel")
+      assert_eq(cancelled.status, @shared.RunStatus::Cancelled)
+      assert_eq(cancelled.steps[0].status, @shared.RunStatus::Cancelled)
+      let cancel_logs = mcp_tool_success(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(43, "get_run_logs", {
+              "run_id": "run-mcp-cancel",
+              "step_id": "slow",
+              "offset": 0,
+            }),
+          ),
+        ),
+      )
+      assert_true(cancel_logs is { "content": String(_), .. })
+      let cancel_missing_response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_tool_line(44, "cancel_run", { "run_id": "missing" }),
+        ),
+      )
+      let (cancel_missing_code, _) = mcp_tool_failure(cancel_missing_response)
+      assert_eq(cancel_missing_code, "NOT_FOUND")
+    })
+  })
+}
