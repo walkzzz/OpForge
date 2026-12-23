@@ -8,6 +8,7 @@
 
 - `cmd/main/cli_wbtest.mbt`：新增 7 个 CLI 回归测试（`format_error_output`/`format_connection_error`/`format_version_output` 双模式、`exit_code_for_status` 状态码分桶、`build_pipeline_put_request`、`strip_trailing_slashes` 边界、`extract_pipeline_id` 非法输入）；native 测试 178→185
 - `docs/quality/enhancement-2026-12-23.md`：本轮质量与工程卫生加固报告（前后指标、验证命令、后续 backlog）
+- 累计质量增强：native 测试 178→200（+22），未覆盖行 572→540，业务包覆盖率 83.64%（≥80% 门禁），圈复杂度违规 0（详见 docs/quality/enhancement-2026-12-23.md）
 
 ### Changed
 
