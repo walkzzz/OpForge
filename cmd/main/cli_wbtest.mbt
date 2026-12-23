@@ -601,3 +601,70 @@ test "json flag detection works on raw arguments" {
   assert_true(!args_include_json(["operator", "list"]))
   assert_true(!args_include_json([]))
 }
+
+///|
+test "format_error_output honors json and human modes and exit code" {
+  let json_out = format_error_output("CONNECTION_ERROR", "boom", true, 3)
+  assert_eq(json_out.exit_code, 3)
+  assert_eq(json_out.stderr, "")
+  assert_true(json_out.stdout.contains("CONNECTION_ERROR"))
+  assert_true(json_out.stdout.contains("boom"))
+  let human_out = format_error_output("X", "boom", false, 7)
+  assert_eq(human_out.exit_code, 7)
+  assert_eq(human_out.stdout, "")
+  assert_eq(human_out.stderr, "opforge: boom")
+}
+
+///|
+test "format_connection_error always uses exit code 3" {
+  let human_out = format_connection_error("conn failed", false)
+  assert_eq(human_out.exit_code, 3)
+  assert_eq(human_out.stderr, "opforge: conn failed")
+  let json_out = format_connection_error("conn failed", true)
+  assert_eq(json_out.exit_code, 3)
+  assert_true(json_out.stdout.contains("CONNECTION_ERROR"))
+}
+
+///|
+test "format_version_output both modes" {
+  let json_out = format_version_output(true)
+  assert_eq(json_out.exit_code, 0)
+  assert_true(json_out.stdout.contains(@shared.OPFORGE_VERSION))
+  let human_out = format_version_output(false)
+  assert_eq(human_out.exit_code, 0)
+  assert_true(human_out.stdout.length() > 0)
+}
+
+///|
+test "exit_code_for_status maps status buckets" {
+  assert_eq(exit_code_for_status(200), 0)
+  assert_eq(exit_code_for_status(299), 0)
+  assert_eq(exit_code_for_status(300), 1)
+  assert_eq(exit_code_for_status(404), 1)
+  assert_eq(exit_code_for_status(500), 3)
+  assert_eq(exit_code_for_status(503), 3)
+}
+
+///|
+test "build_pipeline_put_request builds PUT to pipeline id" {
+  let request = build_pipeline_put_request("abc", "{\"id\":\"abc\"}")
+  assert_eq(request.http_method, "PUT")
+  assert_eq(request.path, "/api/v1/pipelines/abc")
+  assert_eq(request.body, "{\"id\":\"abc\"}")
+}
+
+///|
+test "strip_trailing_slashes edge cases" {
+  assert_eq(strip_trailing_slashes(""), "")
+  assert_eq(strip_trailing_slashes("http://x/"), "http://x")
+  assert_eq(strip_trailing_slashes("http://x///"), "http://x")
+  assert_eq(strip_trailing_slashes("http://x"), "http://x")
+}
+
+///|
+test "extract_pipeline_id returns Err on invalid body" {
+  match extract_pipeline_id("not a pipeline definition") {
+    Ok(_) => abort("expected Err for invalid pipeline body")
+    Err(message) => assert_true(message.length() > 0)
+  }
+}

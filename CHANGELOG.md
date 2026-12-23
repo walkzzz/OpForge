@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+### Added
+
+- `cmd/main/cli_wbtest.mbt`：新增 7 个 CLI 回归测试（`format_error_output`/`format_connection_error`/`format_version_output` 双模式、`exit_code_for_status` 状态码分桶、`build_pipeline_put_request`、`strip_trailing_slashes` 边界、`extract_pipeline_id` 非法输入）；native 测试 178→185
+- `docs/quality/enhancement-2026-12-23.md`：本轮质量与工程卫生加固报告（前后指标、验证命令、后续 backlog）
+
+### Changed
+
+- `.githooks/pre-commit`：在 `moon check --deny-warn --target all` 之外增加 `moon fmt --check`，拦截未格式化提交
+- `scripts/ci/{stable_check,quality}.yml`：与 `.github/workflows/` 同步（补齐 e2e job），消除陈旧副本漂移
+
 ### Planned
 
 - 无（0.1.x 稳定版 `v0.1.9` 已发布；下一阶段 0.2.x）

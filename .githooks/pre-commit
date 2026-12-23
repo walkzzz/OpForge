@@ -1,3 +1,6 @@
 #!/bin/sh
-
+# Enhanced pre-commit guard: block compiler warnings/errors and unformatted code.
+# (CSIV quality hardening: previously only ran `moon check`.)
+set -e
 moon check --deny-warn --target all
+moon fmt --check
