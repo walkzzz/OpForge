@@ -1032,3 +1032,35 @@ test "tool argument coercion helpers cover edge branches" {
     Ok(_) => abort("expected unknown status error")
   }
 }
+
+///|
+test "run options and pipeline decode helpers cover branches" {
+  // valid positive options -> Some branches
+  match
+    parse_run_options_arguments(
+      Map([
+        ("timeout_ms", Json::number(100.0)),
+        ("run_timeout_ms", Json::number(200.0)),
+        ("max_retries", Json::number(2.0)),
+      ]),
+    ) {
+    Ok(_) => ()
+    Err(e) => abort("expected ok options: \{e}")
+  }
+  // bad timeout type -> Err
+  match parse_run_options_arguments(Map([("timeout_ms", Json::string("x"))])) {
+    Err(_) => ()
+    Ok(_) => abort("expected bad timeout error")
+  }
+  // negative max_retries -> Err
+  match
+    parse_run_options_arguments(Map([("max_retries", Json::number(-1.0))])) {
+    Err(_) => ()
+    Ok(_) => abort("expected negative retries error")
+  }
+  // invalid pipeline json -> Err
+  match decode_pipeline_argument(Json::null()) {
+    Err(_) => ()
+    Ok(_) => abort("expected invalid pipeline error")
+  }
+}
