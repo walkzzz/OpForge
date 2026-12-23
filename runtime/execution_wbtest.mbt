@@ -494,6 +494,53 @@ async test "process policy errors and missing input fail cleanly" {
 }
 
 ///|
+async test "process success but missing declared output fails with OUTPUT_MISSING" {
+  with_exec_dir(async fn(dir) {
+    let store = exec_store(dir)
+    let command = @shared.ProcessCommand::new("git", ["--version"])
+    let descriptor = {
+      ..@shared.OperatorDescriptor::new("git.version", "Git Version", "1.0.0"),
+      runtime_kind: @shared.RuntimeKind::Process,
+      process_command: Some(command),
+      status: @shared.OperatorStatus::Active,
+    }
+    exec_register(store, descriptor)
+    let step = {
+      ..@shared.StepSpec::new(
+        "ver",
+        @shared.OperatorRef::with_version("git.version", "1.0.0"),
+      ),
+      outputs: [@shared.DataRef::new("out.txt")],
+    }
+    let pipeline = @shared.PipelineDefinition::linear(
+      "pipeline-missing-output",
+      "MissingOutput",
+      [step],
+    )
+    let record = match
+      execute_pipeline_run(
+        store,
+        dir,
+        pipeline,
+        exec_plan(store, pipeline),
+        "run-missing-output",
+        RunOptions::new(),
+      ) {
+      Ok(record) => record
+      Err(error) => abort("execute missing output failed: \{error.message}")
+    }
+    assert_eq(record.status, @shared.RunStatus::Failed)
+    match record.steps[0].error {
+      Some(error) => {
+        assert_eq(error.code, "OUTPUT_MISSING")
+        assert_true(error.message.contains("was not produced"))
+      }
+      None => abort("missing OUTPUT_MISSING error")
+    }
+  })
+}
+
+///|
 async test "process operator missing command fails with PROCESS_COMMAND_MISSING" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
