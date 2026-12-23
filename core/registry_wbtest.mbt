@@ -405,3 +405,31 @@ test "memory store removes only the requested version" {
   )
   assert_true(OperatorStore::get(store, "same.id", "2.0.0") is Some(_))
 }
+
+///|
+test "descriptor validation rejects empty param name and empty schema_version" {
+  let store = MemoryOperatorStore::new()
+  let empty_param_name = {
+    ..make_descriptor("op", "1.0.0", @shared.OperatorStatus::Draft),
+    params: [
+      @shared.ParamSpec::new("   ", @shared.ParamType::String, false, ""),
+    ],
+  }
+  assert_eq(
+    expect_err(register_operator(store, empty_param_name)).code,
+    @shared.ErrorCode::ValidationError,
+  )
+  let empty_schema = {
+    ..make_descriptor("op", "1.0.0", @shared.OperatorStatus::Draft),
+    schema_version: "",
+  }
+  assert_eq(
+    expect_err(register_operator(store, empty_schema)).code,
+    @shared.ErrorCode::ValidationError,
+  )
+  // from_operators seeds a store from an explicit operator list.
+  let seeded = MemoryOperatorStore::from_operators([
+    make_descriptor("seed", "1.0.0", @shared.OperatorStatus::Active),
+  ])
+  assert_eq(must_get_operator(seeded, "seed", "1.0.0").id, "seed")
+}
