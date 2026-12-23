@@ -202,3 +202,11 @@ test "process cwd normalization and program allowlist" {
     Ok(_) => abort("expected program path rejection")
   }
 }
+
+///|
+test "path normalization preserves leading parent segments and root cwd" {
+  assert_eq(normalize_fs_path("../a"), "../a")
+  assert_eq(normalize_fs_path("../../x"), "../../x")
+  assert_true(validate_process_cwd("/tmp/x", "/"))
+  assert_true(!validate_process_cwd("/tmp/x", "."))
+}
