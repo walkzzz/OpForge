@@ -494,6 +494,51 @@ async test "process policy errors and missing input fail cleanly" {
 }
 
 ///|
+async test "process operator missing command fails with PROCESS_COMMAND_MISSING" {
+  with_exec_dir(async fn(dir) {
+    let store = exec_store(dir)
+    let descriptor = {
+      ..@shared.OperatorDescriptor::new("missing.cmd", "Missing Cmd", "1.0.0"),
+      runtime_kind: @shared.RuntimeKind::Process,
+      status: @shared.OperatorStatus::Active,
+    }
+    exec_register(store, descriptor)
+    let step = {
+      ..@shared.StepSpec::new(
+        "run",
+        @shared.OperatorRef::with_version("missing.cmd", "1.0.0"),
+      ),
+      outputs: [@shared.DataRef::new("out.txt")],
+    }
+    let pipeline = @shared.PipelineDefinition::linear(
+      "pipeline-missing-cmd",
+      "MissingCmd",
+      [step],
+    )
+    let record = match
+      execute_pipeline_run(
+        store,
+        dir,
+        pipeline,
+        exec_plan(store, pipeline),
+        "run-missing-cmd",
+        RunOptions::new(),
+      ) {
+      Ok(record) => record
+      Err(error) => abort("execute missing cmd failed: \{error.message}")
+    }
+    assert_eq(record.status, @shared.RunStatus::Failed)
+    match record.steps[0].error {
+      Some(error) => {
+        assert_eq(error.code, "PROCESS_COMMAND_MISSING")
+        assert_true(error.message.contains("no process_command"))
+      }
+      None => abort("missing process command error")
+    }
+  })
+}
+
+///|
 async test "timeout terminates slow process and retries are recorded" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
