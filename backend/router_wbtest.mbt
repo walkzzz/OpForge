@@ -277,3 +277,14 @@ test "internal error response hides internal details" {
     None => abort("missing sanitized error")
   }
 }
+
+///|
+test "operator routes reject unsupported methods" {
+  assert_true(
+    resolve_route("DELETE", "/api/v1/operators") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("PATCH", "/api/v1/operators/text.length/versions/1.0.0")
+    is MethodNotAllowed(_),
+  )
+}

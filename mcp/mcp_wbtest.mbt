@@ -959,3 +959,26 @@ test "tool outcome error code ignores non-error-shaped payloads" {
     Some(_) => abort("expected none for non-error outcome")
   }
 }
+
+///|
+test "param value to schema json covers bool and json variants" {
+  assert_eq(
+    param_value_to_schema_json(@shared.ParamValue::BoolValue(true)).stringify(),
+    "true",
+  )
+  let jv : Json = { "a": 1 }
+  assert_true(
+    param_value_to_schema_json(@shared.ParamValue::JsonValue(jv))
+    .stringify()
+    .length() >
+    0,
+  )
+}
+
+///|
+test "parse_rpc_line rejects lines exceeding json depth limits" {
+  match parse_rpc_line("[".repeat(100)) {
+    RpcProtocolError(error) => assert_eq(error.code, RPC_PARSE_ERROR)
+    RpcMessage(_) => abort("expected parse error for oversized depth")
+  }
+}
