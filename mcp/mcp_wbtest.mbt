@@ -1064,3 +1064,11 @@ test "run options and pipeline decode helpers cover branches" {
     Ok(_) => abort("expected invalid pipeline error")
   }
 }
+
+///|
+test "negotiate protocol version ignores non-string request" {
+  assert_eq(
+    negotiate_protocol_version(Some({ "protocolVersion": 123 })),
+    MCP_PROTOCOL_VERSION,
+  )
+}

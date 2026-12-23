@@ -288,3 +288,26 @@ test "operator routes reject unsupported methods" {
     is MethodNotAllowed(_),
   )
 }
+
+///|
+test "pipeline and run routes reject unsupported methods" {
+  assert_true(resolve_route("PUT", "/api/v1/pipelines") is MethodNotAllowed(_))
+  assert_true(resolve_route("PUT", "/api/v1/runs") is MethodNotAllowed(_))
+  assert_true(
+    resolve_route("PATCH", "/api/v1/pipelines/someid") is MethodNotAllowed(_),
+  )
+}
+
+///|
+test "error code extraction handles non-error bodies" {
+  let spec : HttpResponseSpec = {
+    status: 500,
+    reason: "err",
+    content_type: "text/plain",
+    body: "not a json error",
+  }
+  match error_code_from_response(spec) {
+    None => ()
+    Some(_) => abort("expected none for non-error body")
+  }
+}
