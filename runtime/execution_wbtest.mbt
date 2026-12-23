@@ -494,6 +494,23 @@ async test "process policy errors and missing input fail cleanly" {
 }
 
 ///|
+test "process allowlist blocks disallowed program" {
+  let allowlist = resolve_program_allowlist_from(Some("python,node"))
+  match validate_program_allowlist("git", allowlist) {
+    Err(issue) => {
+      assert_eq(issue.code, "PROCESS_PROGRAM_FORBIDDEN")
+      assert_true(issue.message.contains("OPFORGE_ALLOWED_PROGRAMS"))
+    }
+    Ok(_) => abort("expected allowlist rejection")
+  }
+  let allowed = resolve_program_allowlist_from(Some("git,python"))
+  match validate_program_allowlist("git", allowed) {
+    Ok(_) => ()
+    Err(issue) => abort("unexpected allowlist rejection: \{issue.message}")
+  }
+}
+
+///|
 async test "process success but missing declared output fails with OUTPUT_MISSING" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
