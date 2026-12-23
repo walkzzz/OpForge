@@ -91,49 +91,80 @@ fn json_number(value : Int64) -> Json {
 }
 
 ///|
-async fn main {
-  let registry_store = bench_registry_store()
-  let list_filter = {
+fn measure_registry_list(
+  registry_store : @core.MemoryOperatorStore,
+) -> Result[Int64, String] {
+  let filter = {
     ..@core.OperatorFilter::new(),
     category: Some("bench"),
     page_size: 100,
   }
-  let list_iterations = 50
-  let list_start = @async.now()
-  for _ in 0..<list_iterations {
-    match @core.list_operators(registry_store, list_filter) {
+  let iterations = 50
+  let start = @async.now()
+  for _ in 0..<iterations {
+    match @core.list_operators(registry_store, filter) {
       Ok(_) => ()
-      Err(_) => fail("registry list benchmark failed")
+      Err(_) => return Err("registry list benchmark failed")
     }
   }
-  let list_elapsed = @async.now() - list_start
-  let keyword_filter = {
-    ..@core.OperatorFilter::new(),
-    keyword: Some("op-500"),
+  Ok(@async.now() - start)
+}
+
+///|
+fn measure_registry_query(
+  registry_store : @core.MemoryOperatorStore,
+) -> Result[Int64, String] {
+  let filter = { ..@core.OperatorFilter::new(), keyword: Some("op-500"), }
+  let iterations = 100
+  let start = @async.now()
+  for _ in 0..<iterations {
+    match @core.list_operators(registry_store, filter) {
+      Ok(_) => ()
+      Err(_) => return Err("registry query benchmark failed")
+    }
+  }
+  Ok(@async.now() - start)
+}
+
+///|
+fn measure_pipeline_plan(
+  pipeline_store : @core.MemoryOperatorStore,
+  pipeline : @shared.PipelineDefinition,
+) -> Result[Int64, String] {
+  let iterations = 20
+  let start = @async.now()
+  for _ in 0..<iterations {
+    match @core.build_execution_plan(pipeline_store, pipeline) {
+      Ok(_) => ()
+      Err(_) => return Err("pipeline 100 plan benchmark failed")
+    }
+  }
+  Ok(@async.now() - start)
+}
+
+///|
+async fn main {
+  let registry_store = bench_registry_store()
+  let list_iterations = 50
+  let list_elapsed = match measure_registry_list(registry_store) {
+    Ok(value) => value
+    Err(message) => fail(message)
   }
   let query_iterations = 100
-  let query_start = @async.now()
-  for _ in 0..<query_iterations {
-    match @core.list_operators(registry_store, keyword_filter) {
-      Ok(_) => ()
-      Err(_) => fail("registry query benchmark failed")
-    }
+  let query_elapsed = match measure_registry_query(registry_store) {
+    Ok(value) => value
+    Err(message) => fail(message)
   }
-  let query_elapsed = @async.now() - query_start
 
   let pipeline_store = @core.MemoryOperatorStore::from_operators([
     bench_text_length_descriptor(),
   ])
   let pipeline = bench_pipeline_100()
   let plan_iterations = 20
-  let plan_start = @async.now()
-  for _ in 0..<plan_iterations {
-    match @core.build_execution_plan(pipeline_store, pipeline) {
-      Ok(_) => ()
-      Err(_) => fail("pipeline 100 plan benchmark failed")
-    }
+  let plan_elapsed = match measure_pipeline_plan(pipeline_store, pipeline) {
+    Ok(value) => value
+    Err(message) => fail(message)
   }
-  let plan_elapsed = @async.now() - plan_start
 
   let dir = @fs.tmpdir(prefix="opforge-perf-")
   defer (@fs.remove(dir, recursive=true, allow_missing=true) catch { _ => () })

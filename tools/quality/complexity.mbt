@@ -247,6 +247,6 @@ pub async fn collect_source_files(path : String, out : Array[String]) -> Unit {
 pub fn default_source_paths() -> Array[String] {
   [
     "shared", "core", "runtime", "backend", "frontend", "console", "cmd/main", "mcp",
-    "tools/quality",
+    "tools/quality", "tools/perf",
   ]
 }
