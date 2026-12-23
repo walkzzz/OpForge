@@ -278,3 +278,24 @@ test "request timeout concurrency and json limits" {
     Ok(_) => abort("expected run request json limit rejection")
   }
 }
+
+///|
+async test "response_for_route covers health, frontend present and fallback" {
+  let health = response_for_route(Health, INDEX_HTML_PATH, FRONTEND_JS_PATH)
+  assert_eq(health.status, 200)
+  let dir = @fs.tmpdir(prefix="opforge-app-")
+  let js_path = "\{dir}/frontend.js"
+  @fs.write_text(js_path, "console.log(1)")
+  let js = response_for_route(FrontendJs, INDEX_HTML_PATH, js_path)
+  assert_eq(js.status, 200)
+  assert_true(js.body.contains("console.log"))
+  let fallback = response_for_route(
+    ListOperators,
+    INDEX_HTML_PATH,
+    FRONTEND_JS_PATH,
+  )
+  assert_eq(fallback.status, 500)
+  @fs.remove(dir, recursive=true, allow_missing=true) catch {
+    _ => ()
+  }
+}
