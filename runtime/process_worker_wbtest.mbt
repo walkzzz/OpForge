@@ -210,3 +210,31 @@ test "path normalization preserves leading parent segments and root cwd" {
   assert_true(validate_process_cwd("/tmp/x", "/"))
   assert_true(!validate_process_cwd("/tmp/x", "."))
 }
+
+///|
+test "process template formats float enum and path param values" {
+  let command = @shared.ProcessCommand::new("git", [
+    "{param.ratio}", "{param.mode}", "{param.p}",
+  ])
+  let params : Map[String, @shared.ParamValue] = Map([
+    ("ratio", @shared.ParamValue::FloatValue(1.5)),
+    ("mode", @shared.ParamValue::EnumValue("fast")),
+    ("p", @shared.ParamValue::PathValue("a/b")),
+  ])
+  let resolved = match
+    resolve_process_command(
+      command, params, "/tmp/data", "/tmp/in", "/tmp/out", "run-1", "step-1",
+    ) {
+    Ok(value) => value
+    Err(issue) => abort("resolve failed: \{issue.code}: \{issue.message}")
+  }
+  assert_eq(resolved.args[0], "1.5")
+  assert_eq(resolved.args[1], "fast")
+  assert_eq(resolved.args[2], "a/b")
+}
+
+///|
+test "program allowlist matches .exe-suffixed entries" {
+  assert_true(validate_program_allowlist("git", ["git.exe"]) is Ok(_))
+  assert_true(validate_program_allowlist("GIT.exe", ["git"]) is Ok(_))
+}
