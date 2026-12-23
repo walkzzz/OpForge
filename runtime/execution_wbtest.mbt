@@ -558,6 +558,27 @@ async test "process success but missing declared output fails with OUTPUT_MISSIN
 }
 
 ///|
+async test "builtin text.length reports missing declared input file" {
+  with_exec_dir(async fn(dir) {
+    let step = count_step("s1", "missing.txt", "stats")
+    let outcome = run_builtin_attempt(
+      "text.length",
+      step,
+      Map([]),
+      join_path(dir, "in"),
+      join_path(dir, "out"),
+    )
+    match outcome.error {
+      Some(err) => {
+        assert_eq(err.code, "INPUT_MISSING")
+        assert_true(err.message.contains("input file 'missing.txt' is missing"))
+      }
+      None => abort("expected INPUT_MISSING for missing declared input")
+    }
+  })
+}
+
+///|
 async test "builtin text.length reports missing input" {
   with_exec_dir(async fn(dir) {
     let step = @shared.StepSpec::new(
