@@ -1072,3 +1072,15 @@ test "negotiate protocol version ignores non-string request" {
     MCP_PROTOCOL_VERSION,
   )
 }
+
+///|
+test "parse_rpc_line rejects missing jsonrpc version or method" {
+  match parse_rpc_line("{\"method\":\"ping\"}") {
+    RpcProtocolError(error) => assert_eq(error.code, RPC_INVALID_REQUEST)
+    RpcMessage(_) => abort("expected invalid request for missing jsonrpc")
+  }
+  match parse_rpc_line("{\"jsonrpc\":\"2.0\"}") {
+    RpcProtocolError(error) => assert_eq(error.code, RPC_INVALID_REQUEST)
+    RpcMessage(_) => abort("expected invalid request for missing method")
+  }
+}

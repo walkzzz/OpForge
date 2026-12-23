@@ -311,3 +311,15 @@ test "error code extraction handles non-error bodies" {
     Some(_) => abort("expected none for non-error body")
   }
 }
+
+///|
+test "operator deprecate and run subroutes reject unsupported methods" {
+  assert_true(
+    resolve_route("GET", "/api/v1/operators/o/versions/1.0.0/deprecate")
+    is MethodNotAllowed(_),
+  )
+  assert_true(resolve_route("POST", "/api/v1/runs/abc") is MethodNotAllowed(_))
+  assert_true(
+    resolve_route("POST", "/api/v1/runs/abc/logs") is MethodNotAllowed(_),
+  )
+}
