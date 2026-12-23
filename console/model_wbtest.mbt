@@ -715,3 +715,22 @@ test "api error text handles success and failure responses" {
   let empty : @shared.ApiResponse[String] = { ..success, data: None, }
   assert_true(response_data(empty) is Err("response data is missing"))
 }
+
+///|
+test "status labels and query joining cover all variants" {
+  let empty_parts : Array[String] = []
+  assert_eq(join_query("base", empty_parts), "base")
+  assert_eq(join_query("base", ["a=1"]), "base?a=1")
+  assert_eq(join_query("base", ["a=1", "b=2"]), "base?a=1&b=2")
+  assert_eq(run_status_label(@shared.RunStatus::Pending), "pending")
+  assert_eq(run_status_label(@shared.RunStatus::Running), "running")
+  assert_eq(run_status_label(@shared.RunStatus::Succeeded), "succeeded")
+  assert_eq(run_status_label(@shared.RunStatus::Failed), "failed")
+  assert_eq(run_status_label(@shared.RunStatus::Cancelled), "cancelled")
+  assert_eq(operator_status_label(@shared.OperatorStatus::Draft), "draft")
+  assert_eq(operator_status_label(@shared.OperatorStatus::Active), "active")
+  assert_eq(
+    operator_status_label(@shared.OperatorStatus::Deprecated),
+    "deprecated",
+  )
+}
