@@ -668,3 +668,27 @@ test "extract_pipeline_id returns Err on invalid body" {
     Err(message) => assert_true(message.length() > 0)
   }
 }
+
+///|
+test "cli format helpers fall back to raw body and status text maps variants" {
+  let bad = "not-json-body"
+  assert_eq(format_operator_list_body(bad), bad)
+  assert_eq(format_validation_body(bad), bad)
+  assert_eq(format_pipeline_named_body("get", bad), bad)
+  assert_eq(format_pipeline_list_body(bad), bad)
+  assert_eq(format_run_body(bad), bad)
+  assert_eq(format_run_list_body(bad), bad)
+  assert_eq(format_log_chunk_body(bad), bad)
+  assert_true(!pipeline_report_is_invalid(bad))
+  assert_eq(operator_status_text(@shared.OperatorStatus::Active), "active")
+  assert_eq(operator_status_text(@shared.OperatorStatus::Draft), "draft")
+  assert_eq(run_status_text(@shared.RunStatus::Pending), "pending")
+  assert_eq(run_status_text(@shared.RunStatus::Failed), "failed")
+  assert_eq(run_status_text(@shared.RunStatus::Running), "running")
+  match require_file_content("op", None) {
+    Err(_) => ()
+    Ok(_) => abort("expected missing file content error")
+  }
+  assert_eq(operation_file_path(PipelineList), None)
+  assert_true(format_success_human(PrintVersion, "").length() > 0)
+}
