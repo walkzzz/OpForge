@@ -558,6 +558,30 @@ async test "process success but missing declared output fails with OUTPUT_MISSIN
 }
 
 ///|
+async test "builtin executor reports missing builtin operator" {
+  with_exec_dir(async fn(dir) {
+    let step = @shared.StepSpec::new(
+      "s1",
+      @shared.OperatorRef::with_version("missing.builtin", "1.0.0"),
+    )
+    let outcome = run_builtin_attempt(
+      "missing.builtin",
+      step,
+      Map([]),
+      join_path(dir, "in"),
+      join_path(dir, "out"),
+    )
+    match outcome.error {
+      Some(err) => {
+        assert_eq(err.code, "BUILTIN_NOT_FOUND")
+        assert_true(err.message.contains("missing.builtin"))
+      }
+      None => abort("expected BUILTIN_NOT_FOUND")
+    }
+  })
+}
+
+///|
 async test "process operator missing command fails with PROCESS_COMMAND_MISSING" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
