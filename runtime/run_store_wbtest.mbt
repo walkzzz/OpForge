@@ -351,3 +351,21 @@ async test "schema version mismatch and oversized json are rejected" {
     ignore(future_pipeline)
   })
 }
+
+///|
+test "join_path handles empty and slash-suffixed bases" {
+  assert_eq(join_path("", "child"), "child")
+  assert_eq(join_path("base/", "child"), "base/child")
+  assert_eq(join_path("base", "child"), "base/child")
+}
+
+///|
+async test "save_run_record rejects invalid run id" {
+  with_run_temp_dir(async fn(dir) {
+    let bad = @shared.RunRecord::new("../escape", "p", 100L)
+    match save_run_record(dir, bad) {
+      Err(e) => assert_eq(e.code, @shared.ErrorCode::ValidationError)
+      Ok(_) => abort("expected invalid run id error")
+    }
+  })
+}

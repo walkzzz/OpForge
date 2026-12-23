@@ -196,3 +196,21 @@ async test "deeply nested operator snapshot is rejected" {
     assert_true(@fs.exists("\{path}.corrupt"))
   })
 }
+
+///|
+test "validate_snapshot rejects empty schema_version and duplicate entries" {
+  let desc = sample_operator("dup.op", "1.0.0", @shared.OperatorStatus::Active)
+  let empty_schema = {
+    ..@shared.OperatorSnapshot::new([desc]),
+    schema_version: "",
+  }
+  match validate_snapshot(empty_schema) {
+    Err(e) => assert_eq(e.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected empty schema_version error")
+  }
+  let dup = @shared.OperatorSnapshot::new([desc, desc])
+  match validate_snapshot(dup) {
+    Err(e) => assert_eq(e.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected duplicate entry error")
+  }
+}
