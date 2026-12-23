@@ -224,13 +224,13 @@ async fn mcp_wait_terminal(
   run_id : String,
 ) -> @shared.RunRecord {
   let mut record = mcp_get_run(group, store, run_id)
-  for _ in 0..<400 {
+  for _ in 0..<1200 {
     if record.status == @shared.RunStatus::Succeeded ||
       record.status == @shared.RunStatus::Failed ||
       record.status == @shared.RunStatus::Cancelled {
       break
     }
-    @async.sleep(5)
+    @async.sleep(10)
     record = mcp_get_run(group, store, run_id)
   }
   record

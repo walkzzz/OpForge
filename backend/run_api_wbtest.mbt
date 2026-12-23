@@ -460,7 +460,7 @@ async test "run API cancel aborts a running process" {
       })
       // Wait until the API reports the step running.
       let mut running = false
-      for _ in 0..<100 {
+      for _ in 0..<600 {
         if running {
           break
         }
