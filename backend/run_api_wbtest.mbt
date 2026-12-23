@@ -75,6 +75,8 @@ async fn with_run_api_server(
   store : @runtime.FileOperatorStore,
   run : async (String) -> Unit,
 ) -> Unit {
+  let previous = @env.get_env_var("OPFORGE_REQUEST_TIMEOUT_MS")
+  @env.set_env_var("OPFORGE_REQUEST_TIMEOUT_MS", "120000")
   let server = @http.Server(@socket.Addr::parse("127.0.0.1:0"))
   let port = server.local_addr().port
   @async.with_task_group <| group => {
@@ -82,6 +84,10 @@ async fn with_run_api_server(
       server.run_forever((request, conn) => handle_request(request, conn, store))
     }
     run("http://127.0.0.1:\{port}")
+  }
+  match previous {
+    Some(value) => @env.set_env_var("OPFORGE_REQUEST_TIMEOUT_MS", value)
+    None => @env.unset_env_var("OPFORGE_REQUEST_TIMEOUT_MS")
   }
 }
 
