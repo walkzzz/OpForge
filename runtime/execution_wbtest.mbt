@@ -762,3 +762,18 @@ test "executor helper branches: builtin existence, stderr snippet, first output 
     Ok(_) => abort("expected OUTPUT_EMPTY")
   }
 }
+
+///|
+async test "submit pipeline run rejects invalid run id" {
+  with_exec_dir(async fn(dir) {
+    let store = exec_store(dir)
+    let pipeline = @shared.PipelineDefinition::linear("p-submit", "Submit", [
+      count_step("count", "raw_text", "stats"),
+    ])
+    let plan = exec_plan(store, pipeline)
+    match submit_pipeline_run(dir, pipeline, plan, "../escape") {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Ok(_) => abort("expected invalid run id error")
+    }
+  })
+}
