@@ -212,6 +212,52 @@ test "path normalization preserves leading parent segments and root cwd" {
 }
 
 ///|
+test "process command rejects NUL bytes in program and args" {
+  let nul_program = @shared.ProcessCommand::new("gi\u{0}t", ["--version"])
+  match
+    resolve_process_command(
+      nul_program,
+      Map([]),
+      "/tmp/data",
+      "/in",
+      "/out",
+      "r",
+      "s",
+    ) {
+    Err(issue) => {
+      assert_eq(issue.code, "PROCESS_COMMAND_INVALID")
+      assert_true(issue.message.contains("invalid path"))
+    }
+    Ok(_) => abort("expected NUL program rejection")
+  }
+  let nul_arg = @shared.ProcessCommand::new("git", ["--out\u{0}put"])
+  match
+    resolve_process_command(
+      nul_arg,
+      Map([]),
+      "/tmp/data",
+      "/in",
+      "/out",
+      "r",
+      "s",
+    ) {
+    Err(issue) => {
+      assert_eq(issue.code, "PROCESS_COMMAND_INVALID")
+      assert_true(issue.message.contains("NUL"))
+    }
+    Ok(_) => abort("expected NUL arg rejection")
+  }
+  let bad = ResolvedProcessCommand::new("git", ["ok", "bad\u{0}arg"])
+  match validate_process_invocation(bad, "/tmp/data/runs/r1", "/tmp/data") {
+    Err(issue) => {
+      assert_eq(issue.code, "PROCESS_COMMAND_INVALID")
+      assert_true(issue.message.contains("NUL"))
+    }
+    Ok(_) => abort("expected NUL invocation arg rejection")
+  }
+}
+
+///|
 test "process template formats float enum and path param values" {
   let command = @shared.ProcessCommand::new("git", [
     "{param.ratio}", "{param.mode}", "{param.p}",
