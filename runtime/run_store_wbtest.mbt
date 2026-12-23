@@ -369,3 +369,14 @@ async test "save_run_record rejects invalid run id" {
     }
   })
 }
+
+///|
+test "compare_pipeline_ids orders lexicographically with length tiebreak" {
+  assert_eq(compare_pipeline_ids("a", "b"), -1)
+  assert_eq(compare_pipeline_ids("b", "a"), 1)
+  assert_eq(compare_pipeline_ids("a", "a"), 0)
+  assert_eq(compare_pipeline_ids("ab", "a"), 1)
+  assert_eq(compare_pipeline_ids("a", "ab"), -1)
+  assert_eq(compare_pipeline_ids("", "a"), -1)
+  assert_eq(compare_pipeline_ids("a", ""), 1)
+}
