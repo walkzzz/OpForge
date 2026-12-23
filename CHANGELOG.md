@@ -13,6 +13,8 @@
 
 - `.githooks/pre-commit`：在 `moon check --deny-warn --target all` 之外增加 `moon fmt --check`，拦截未格式化提交
 - `scripts/ci/{stable_check,quality}.yml`：与 `.github/workflows/` 同步（补齐 e2e job），消除陈旧副本漂移
+- `.github/workflows/stable_check.yml`：格式检查步骤增加 `moon info` + `git diff --exit-code`（接口 `.mbti` 漂移检查，落实 roadmap §3.4）
+- `CHANGELOG.md`：合并重复的 `## [0.1.1]` 两张标题为单节
 
 ### Planned
 
@@ -190,6 +192,8 @@
 
 ## [0.1.1] - 0.1.x Sprint 1
 
+### Added
+
 - 测试系统规范 `docs/testing-system.md` 与质量报告模板 `docs/templates/sprint-quality-report.md`
 - 质量工具包 `tools/quality/`：MoonBit 实现的圈复杂度检查与变异测试（含词法分析器与白盒测试）
 - Makefile `test-fast`、`coverage`、`complexity`、`mutation`、`quality`、`gate` 目标
@@ -197,19 +201,6 @@
 - Sprint 1 质量报告 `docs/quality/sprint-0.1.1.md`
 - 测试系统落地：覆盖率驱动补齐 backend/cmd 错误分支与入口内纯函数测试
 - 本地终端质量脚本：`scripts/quality.ps1`、`scripts/quality.cmd`、`scripts/quality.sh`（复杂度/变异/覆盖率/门禁任务）
-
-### Changed
-
-- `docs/sdd.md`、`specs/constitution.md`、`roadmap.md`、`README.mbt.md` 纳入测试系统四层模型、双环反馈与质量报告要求
-
-### Planned
-
-- Sprint 2 (0.1.2)：共享领域模型与协议
-
-## [0.1.1] - 0.1.x Sprint 1
-
-### Added
-
 - MoonBit 单模块多 target 全栈骨架：`shared` / `core` / `runtime` / `backend` / `frontend` / `cmd/main`
 - `shared`：`HealthResponse`、`ApiError`、`ApiErrorEnvelope`、`OPFORGE_VERSION` 及 JSON 契约测试
 - `backend`：native HTTP 服务、`GET /api/v1/health`、统一 404 JSON 错误、静态资源托管（`/` 与 `/frontend.js`）、前端未构建提示（503）与 HTTP 集成测试
@@ -220,8 +211,13 @@
 
 ### Changed
 
+- `docs/sdd.md`、`specs/constitution.md`、`roadmap.md`、`README.mbt.md` 纳入测试系统四层模型、双环反馈与质量报告要求
 - `moon.mod`：`preferred_target` 改为 `native`，增加 `supported_targets`，引入 `moonbit-community/rabbita@0.18.0`
 - `.githooks/pre-commit` 改为 `moon check --deny-warn --target all`
+
+### Planned
+
+- Sprint 2 (0.1.2)：共享领域模型与协议
 
 ## [0.1.0] - 基线
 

@@ -40,9 +40,10 @@ jobs:
       - name: build frontend
         run: moon build frontend --target js
 
-      - name: format diff
+      - name: format & interface diff
         run: |
           moon fmt
+          moon info
           git diff --exit-code
 
       - name: moon test
