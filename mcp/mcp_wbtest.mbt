@@ -982,3 +982,53 @@ test "parse_rpc_line rejects lines exceeding json depth limits" {
     RpcMessage(_) => abort("expected parse error for oversized depth")
   }
 }
+
+///|
+test "tool argument coercion helpers cover edge branches" {
+  match tool_arguments(Json::null()) {
+    Ok(_) => ()
+    Err(e) => abort("expected empty map: \{e}")
+  }
+  match tool_arguments(Json::string("x")) {
+    Err(_) => ()
+    Ok(_) => abort("expected error for non-object args")
+  }
+  match opt_trimmed_string_field(Map([("k", Json::string("   "))]), "k") {
+    Ok(None) => ()
+    Ok(Some(_)) => abort("expected None for whitespace string")
+    Err(e) => abort("unexpected error: \{e}")
+  }
+  let empty : Map[String, Json] = Map([])
+  match required_trimmed_string_field(empty, "k") {
+    Err(_) => ()
+    Ok(_) => abort("expected missing required error")
+  }
+  match opt_int_field(Map([("n", Json::number(1.5))]), "n") {
+    Err(_) => ()
+    Ok(_) => abort("expected non-integer error")
+  }
+  match opt_int_field(Map([("n", Json::string("x"))]), "n") {
+    Err(_) => ()
+    Ok(_) => abort("expected non-number error")
+  }
+  match opt_int_field(empty, "n") {
+    Ok(None) => ()
+    _ => abort("expected None for missing int")
+  }
+  match opt_object_field(Map([("o", Json::string("x"))]), "o") {
+    Err(_) => ()
+    Ok(_) => abort("expected non-object error")
+  }
+  match parse_operator_status_arg("draft") {
+    Ok(status) => assert_eq(status, @shared.OperatorStatus::Draft)
+    Err(_) => abort("expected draft status")
+  }
+  match parse_operator_status_arg("deprecated") {
+    Ok(status) => assert_eq(status, @shared.OperatorStatus::Deprecated)
+    Err(_) => abort("expected deprecated status")
+  }
+  match parse_operator_status_arg("bogus") {
+    Err(_) => ()
+    Ok(_) => abort("expected unknown status error")
+  }
+}
