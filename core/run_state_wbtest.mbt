@@ -181,3 +181,42 @@ test "run failed and pending cancellation" {
   assert_eq(record.error, Some(failure))
   assert_eq(record.finished_at, Some(104L))
 }
+
+///|
+test "state machine rejects invalid run start and unknown steps" {
+  // start_run on an already-running record conflicts.
+  let running = rs_ok(
+    start_run(create_run_record("run-x", "p", 100L, ["s"]), 101L),
+  )
+  assert_eq(
+    rs_expect_conflict(start_run(running, 102L)).code,
+    @shared.ErrorCode::Conflict,
+  )
+  // finish_run_succeeded requires the run to be running.
+  let pending = create_run_record("run-z", "p", 100L, ["s"])
+  assert_eq(
+    rs_expect_conflict(finish_run_succeeded(pending, 102L)).code,
+    @shared.ErrorCode::Conflict,
+  )
+  // Unknown step ids return NotFound across step transitions.
+  let fresh = rs_ok(
+    start_run(create_run_record("run-y", "p", 100L, ["s"]), 101L),
+  )
+  let err = @shared.ErrorSummary::new("EXECUTION_FAILED", "x")
+  match complete_step_succeeded(fresh, "missing", 102L, []) {
+    Err(e) => assert_eq(e.code, @shared.ErrorCode::NotFound)
+    Ok(_) => abort("expected not found")
+  }
+  match complete_step_failed(fresh, "missing", 102L, err) {
+    Err(e) => assert_eq(e.code, @shared.ErrorCode::NotFound)
+    Ok(_) => abort("expected not found")
+  }
+  match complete_step_cancelled(fresh, "missing", 102L, err) {
+    Err(e) => assert_eq(e.code, @shared.ErrorCode::NotFound)
+    Ok(_) => abort("expected not found")
+  }
+  match prepare_step_retry(fresh, "missing") {
+    Err(e) => assert_eq(e.code, @shared.ErrorCode::NotFound)
+    Ok(_) => abort("expected not found")
+  }
+}
