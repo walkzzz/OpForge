@@ -60,6 +60,26 @@ jobs:
       - name: coverage
         run: moon coverage analyze
 
+  coverage-gate:
+    name: coverage-gate (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: moon update
+        run: moon update
+
+      - name: coverage gate (business packages >= 80%)
+        run: sh scripts/coverage-gate.sh --min 80
+
   e2e:
     name: e2e (ubuntu-latest)
     runs-on: ubuntu-latest

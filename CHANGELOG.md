@@ -14,7 +14,8 @@
 - `.githooks/pre-commit`：在 `moon check --deny-warn --target all` 之外增加 `moon fmt --check`，拦截未格式化提交
 - `scripts/ci/{stable_check,quality}.yml`：与 `.github/workflows/` 同步（补齐 e2e job），消除陈旧副本漂移
 - `.github/workflows/stable_check.yml`：格式检查步骤增加 `moon info` + `git diff --exit-code`（接口 `.mbti` 漂移检查，落实 roadmap §3.4）
-- `tools/perf/main.mbt`：拆分 `main` 为计时辅助函数（圈复杂度 16→10），并将 `tools/perf` 纳入复杂度门禁扫描路径
+- `tools/perf/main.mbt`：拆分 `main` 为计时辅助函数（原 16，现 ≤15），并将 `tools/perf` 纳入复杂度门禁扫描路径
+- `scripts/coverage-gate.sh` + Makefile `coverage-gate` + CI `coverage-gate` 作业：业务包行覆盖率门禁（≥80%，排除 tools/*）
 - `CHANGELOG.md`：合并重复的 `## [0.1.1]` 两张标题为单节
 
 ### Planned

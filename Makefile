@@ -1,4 +1,4 @@
-.PHONY: help build-frontend run-backend check test test-native test-fast coverage complexity mutation gate quality fmt verify e2e clean dev
+.PHONY: help build-frontend run-backend check test test-native test-fast coverage complexity mutation gate quality fmt verify e2e clean dev coverage-gate
 
 help:
 	@echo "Targets:"
@@ -61,3 +61,6 @@ e2e: build-frontend verify complexity
 
 clean:
 	rm -rf _build
+
+coverage-gate:
+	sh scripts/coverage-gate.sh
