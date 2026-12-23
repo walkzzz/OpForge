@@ -558,6 +558,30 @@ async test "process success but missing declared output fails with OUTPUT_MISSIN
 }
 
 ///|
+async test "builtin text.length reports missing input" {
+  with_exec_dir(async fn(dir) {
+    let step = @shared.StepSpec::new(
+      "s1",
+      @shared.OperatorRef::with_version("text.length", "1.0.0"),
+    )
+    let outcome = run_builtin_attempt(
+      "text.length",
+      step,
+      Map([]),
+      join_path(dir, "in"),
+      join_path(dir, "out"),
+    )
+    match outcome.error {
+      Some(err) => {
+        assert_eq(err.code, "INPUT_MISSING")
+        assert_true(err.message.contains("no input data or text parameter"))
+      }
+      None => abort("expected INPUT_MISSING")
+    }
+  })
+}
+
+///|
 async test "builtin executor reports missing builtin operator" {
   with_exec_dir(async fn(dir) {
     let step = @shared.StepSpec::new(
