@@ -746,3 +746,19 @@ async test "submitted pending run persists and executes" {
     assert_eq(@fs.read_text(output_path), "5")
   })
 }
+
+///|
+test "executor helper branches: builtin existence, stderr snippet, first output name" {
+  assert_true(builtin_operator_exists("text.length"))
+  assert_true(!builtin_operator_exists("process.echo"))
+  assert_eq(stderr_snippet(""), "")
+  assert_eq(stderr_snippet("boom"), ": boom")
+  let step_no_out = @shared.StepSpec::new(
+    "s",
+    @shared.OperatorRef::new("text.length"),
+  )
+  match first_output_name(step_no_out) {
+    Err(failure) => assert_eq(failure.code, "OUTPUT_EMPTY")
+    Ok(_) => abort("expected OUTPUT_EMPTY")
+  }
+}
