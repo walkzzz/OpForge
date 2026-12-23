@@ -797,3 +797,34 @@ test "validate execution names rejects unsafe step id" {
     Ok(_) => abort("expected invalid step id error")
   }
 }
+
+///|
+test "executor timeout helpers compute remaining and effective values" {
+  let base = RunOptions::new()
+  assert_eq(remaining_run_timeout(base, 0L, 100L), None)
+  assert_eq(
+    remaining_run_timeout({ ..base, run_timeout_ms: Some(1000), }, 0L, 400L),
+    Some(600L),
+  )
+  assert_eq(
+    remaining_run_timeout({ ..base, run_timeout_ms: Some(1000), }, 0L, 1500L),
+    Some(0L),
+  )
+  assert_eq(
+    effective_step_timeout({ ..base, timeout_ms: Some(500), }, 0L, 400L),
+    Some(500L),
+  )
+  assert_eq(
+    effective_step_timeout({ ..base, run_timeout_ms: Some(1000), }, 0L, 400L),
+    Some(600L),
+  )
+  assert_eq(
+    effective_step_timeout(
+      { ..base, timeout_ms: Some(500), run_timeout_ms: Some(1000), },
+      0L,
+      400L,
+    ),
+    Some(500L),
+  )
+  assert_eq(effective_step_timeout(base, 0L, 0L), None)
+}

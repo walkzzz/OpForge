@@ -323,3 +323,8 @@ test "operator deprecate and run subroutes reject unsupported methods" {
     resolve_route("POST", "/api/v1/runs/abc/logs") is MethodNotAllowed(_),
   )
 }
+
+///|
+test "unmatched pipeline path segments return not found" {
+  assert_true(resolve_route("GET", "/api/v1/pipelines/a/b/c") is NotFound(_))
+}
