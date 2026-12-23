@@ -777,3 +777,23 @@ async test "submit pipeline run rejects invalid run id" {
     }
   })
 }
+
+///|
+async test "validate step outputs rejects empty outputs" {
+  let step = @shared.StepSpec::new("s", @shared.OperatorRef::new("text.length"))
+  match validate_step_outputs(step, "/tmp") {
+    Err(failure) => assert_eq(failure.code, "OUTPUT_EMPTY")
+    Ok(_) => abort("expected OUTPUT_EMPTY")
+  }
+}
+
+///|
+test "validate execution names rejects unsafe step id" {
+  let pipeline = @shared.PipelineDefinition::linear("p", "P", [
+    @shared.StepSpec::new("bad/id", @shared.OperatorRef::new("text.length")),
+  ])
+  match validate_execution_names(pipeline) {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected invalid step id error")
+  }
+}
