@@ -915,3 +915,47 @@ async test "mcp validate run poll logs and cancel flow" {
     })
   })
 }
+
+///|
+test "mcp cli rejects empty data-dir values" {
+  match parse_mcp_args(["--data-dir", "   "]) {
+    McpFail(message) => assert_true(message.contains("non-empty"))
+    _ => abort("expected empty data-dir failure")
+  }
+  match parse_mcp_args(["--data-dir="]) {
+    McpFail(message) => assert_true(message.contains("non-empty"))
+    _ => abort("expected inline empty data-dir failure")
+  }
+}
+
+///|
+test "param value to schema json covers string float and path" {
+  assert_eq(
+    param_value_to_schema_json(@shared.ParamValue::StringValue("hi")).stringify(),
+    "\"hi\"",
+  )
+  assert_true(
+    param_value_to_schema_json(@shared.ParamValue::FloatValue(1.5))
+    .stringify()
+    .length() >
+    0,
+  )
+  assert_eq(
+    param_value_to_schema_json(@shared.ParamValue::PathValue("a/b")).stringify(),
+    "\"a/b\"",
+  )
+}
+
+///|
+test "tool outcome error code ignores non-error-shaped payloads" {
+  let err_like : ToolOutcome = { is_error: true, payload: Json::null(), }
+  match tool_outcome_error_code(err_like) {
+    None => ()
+    Some(_) => abort("expected none for non-error payload")
+  }
+  let ok : ToolOutcome = { is_error: false, payload: Json::null(), }
+  match tool_outcome_error_code(ok) {
+    None => ()
+    Some(_) => abort("expected none for non-error outcome")
+  }
+}
