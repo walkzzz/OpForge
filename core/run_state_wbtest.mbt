@@ -220,3 +220,16 @@ test "state machine rejects invalid run start and unknown steps" {
     Ok(_) => abort("expected not found")
   }
 }
+
+///|
+test "cancelling an already-terminal step conflicts" {
+  let record = create_run_record("run-c", "p", 100L, ["s"])
+  let record = rs_ok(start_run(record, 101L))
+  let record = rs_ok(start_step(record, "s", 102L))
+  let record = rs_ok(complete_step_succeeded(record, "s", 103L, []))
+  let err = @shared.ErrorSummary::new("CANCELLED", "x")
+  assert_eq(
+    rs_expect_conflict(complete_step_cancelled(record, "s", 104L, err)).code,
+    @shared.ErrorCode::Conflict,
+  )
+}
