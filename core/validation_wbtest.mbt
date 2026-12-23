@@ -593,3 +593,27 @@ test "isolated steps are configurable and single step is valid" {
   let single_plan = v_expect_ok(build_execution_plan(store, single))
   assert_eq(single_plan.ordered_steps[0].step_id, "only")
 }
+
+///|
+test "validation flags empty operator id and empty input name" {
+  let store = validation_store()
+  let empty_op = step("s", "", Some("1.0.0"))
+  let op_pipeline = {
+    ..@shared.PipelineDefinition::new("p1", "Empty operator"),
+    steps: [empty_op],
+  }
+  let op_report = validate_pipeline(store, op_pipeline)
+  assert_true(!op_report.valid)
+  assert_true(has_code(op_report.errors, "OPERATOR_NOT_FOUND"))
+  let bad_input = {
+    ..step("s", "text.length", Some("1.0.0")),
+    inputs: [@shared.DataRef::new("")],
+  }
+  let in_pipeline = {
+    ..@shared.PipelineDefinition::new("p2", "Empty input"),
+    steps: [bad_input],
+  }
+  let in_report = validate_pipeline(store, in_pipeline)
+  assert_true(!in_report.valid)
+  assert_true(has_code(in_report.errors, "DATA_REF_EMPTY"))
+}
