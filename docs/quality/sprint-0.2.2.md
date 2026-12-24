@@ -95,7 +95,7 @@ Sprint 11 交付 Worker 注册与健康检查：`WorkerDescriptor`/`WorkerKind`/
   - 准入与执行分离：`worker_id` 只做准入 + 归属记录，执行仍本地引擎；外部进程派发预留 0.2.3。
   - 健康读时派生，无后台线程；存储 `status` 反映最后写入，读路径派生覆盖。
   - MCP 最小工具面：注册/摘除经 API/CLI，不经 MCP。
-- 发布状态：见发布记录（commit/tag `v0.2.2` 经 api.github.com Git Data API 外发，tree/commit SHA 与本地逐字节一致；`moon publish` 0.2.2）。凭证仅进程内使用，未持久化。
+- 发布状态：commit `277994c` 与 tag `v0.2.2` 已推送 GitHub（github.com:443 被阻断，经 api.github.com Git Data API 外发，tree `d5c8d3f`/commit SHA 与本地逐字节一致，48 blobs）；`moon publish` 0.2.2 成功（Server status: 200 OK）。凭证仅进程内使用，未持久化。
 - 工作区既有改动（`scripts/coverage-gate.sh` mode-only、`shared/log.mbt` 行尾、已删评估报告 md、untracked `.csiv/`）保留不动，未纳入本 Sprint 提交。
 
 ## 9. 后续行动
@@ -105,4 +105,4 @@ Sprint 11 交付 Worker 注册与健康检查：`WorkerDescriptor`/`WorkerKind`/
 | 外部算子适配协议 + Python 包装器参考实现 + C2 数据目录锁与 schema 迁移框架 | 0.2.3（roadmap-0.2.md） | 下一 Sprint |
 | Worker 外部派发（准入与执行合一） | 0.2.3 之后 | 0.2.x |
 | worker_store/worker_api 损坏备份与 IO 失败防御分支补测 | 质量 | 0.2.x |
-| push + moon publish 0.2.2 | 发布 | 本轮 |
+| push + moon publish 0.2.2 | 发布 | 已完成（2026-12-24） |

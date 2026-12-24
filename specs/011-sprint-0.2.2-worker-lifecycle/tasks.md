@@ -25,7 +25,7 @@
 - [x] docs/workers.md（新）+ api/mcp/README/roadmap 引用
 - [x] scripts/e2e.sh worker 场景；Windows Git Bash 通过
 - [x] 全 target check/test、coverage-gate、complexity；docs/quality/sprint-0.2.2.md
-- [ ] CHANGELOG + 版本 0.2.2（moon.mod/shared/version.mbt/health 黄金串/cmd 前缀断言）+ commit/tag/外发
+- [x] CHANGELOG + 版本 0.2.2（moon.mod/shared/version.mbt/health 黄金串/cmd 前缀断言）+ commit/tag/外发
 
 ## 追溯矩阵
 
