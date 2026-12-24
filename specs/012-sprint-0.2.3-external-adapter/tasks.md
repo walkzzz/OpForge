@@ -21,5 +21,5 @@
 
 ## T6 验证与发布
 - [x] VERIFY：check/test --deny-warn --target all（98/98/100/280）、coverage 82.13%≥80%、complexity max=15 违规 0、e2e exit 0（含 Python 场景）真实退出码。
-- [ ] RELEASE：commit + tag v0.2.3，Git Data API 外发、moon publish 0.2.3。
-- [ ] REVIEW：issues.jsonl + 事后复盘 + 自我迭代。
+- [x] RELEASE：commit 55d18d0 + tag v0.2.3，Git Data API 外发（tree c250e41/commit SHA 逐字节一致，22 blobs）、moon publish 0.2.3 Server 200 OK；origin/main 同步至 55d18d0。
+- [x] REVIEW：issues.jsonl 追加 5 项 + 事后复盘（27 issues 聚合，0 blocker/3 major 历史已解决/17 minor/7 nit）+ 自我迭代（2 doc 提案 PROP-001/002 收敛）；state.json DONE/G5_pass。
