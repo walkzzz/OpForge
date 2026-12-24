@@ -468,3 +468,42 @@ test "descriptor validation rejects empty param name and empty schema_version" {
   ])
   assert_eq(must_get_operator(seeded, "seed", "1.0.0").id, "seed")
 }
+
+///|
+test "registry lifecycle error and highest active version branches" {
+  let store = MemoryOperatorStore::new()
+  // Two active versions for the same id exercise the version comparison path.
+  OperatorStore::put(
+    store,
+    make_descriptor("op.pick", "1.0.0", @shared.OperatorStatus::Active),
+  )
+  OperatorStore::put(
+    store,
+    make_descriptor("op.pick", "1.10.0", @shared.OperatorStatus::Active),
+  )
+  assert_eq(expect_ok(get_operator(store, "op.pick", None)).version, "1.10.0")
+  let draft = make_descriptor(
+    "op.draft",
+    "1.0.0",
+    @shared.OperatorStatus::Draft,
+  )
+  ignore(expect_ok(register_operator(store, draft)))
+  assert_eq(
+    expect_err(
+      update_operator(store, "op.draft", "1.0.0", { ..draft, name: "   ", }),
+    ).code,
+    @shared.ErrorCode::ValidationError,
+  )
+  assert_eq(
+    expect_err(activate_operator(store, "missing", "1.0.0")).code,
+    @shared.ErrorCode::NotFound,
+  )
+  assert_eq(
+    expect_err(deprecate_operator(store, "missing", "1.0.0")).code,
+    @shared.ErrorCode::NotFound,
+  )
+  assert_eq(
+    expect_err(deprecate_operator(store, "op.draft", "1.0.0")).code,
+    @shared.ErrorCode::Conflict,
+  )
+}
