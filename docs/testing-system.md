@@ -257,11 +257,11 @@ sh scripts/quality.sh all
 - 理论定位：§6.1/§11.1 最实用的领先指标——存量覆盖率是滞后量，变更行覆盖率直接约束「新引入代码是否被测试约束」，防 Goodhart（定律3/定律5）。
 - 实现：[scripts/diff-coverage-gate.py](../scripts/diff-coverage-gate.py) + [scripts/diff-coverage-gate.sh](../scripts/diff-coverage-gate.sh)。
 - 数据源：`moon coverage report -f coveralls` 的逐行 JSON——`source_files[].coverage[L-1]` 为 `null`（非可执行行）/ `0`（未覆盖可执行行）/ `≥1`（已覆盖）。以 `null` 区分可执行性，避免把注释/声明误判为未覆盖。
-- 变更行：`git diff --unified=0 <base> <head>` 解析 hunk 新侧行号（新增/修改，删除不计）。
+- 变更行：`git diff --unified=0 <base> <head>` 解析 hunk 新侧行号（新增/修改，删除不计）。`--head WORKTREE` 额外纳入未跟踪的产品 `.mbt` 新文件（Sprint 15 / v0.2.6 修复传感器盲区：`git ls-files --others --exclude-standard` 枚举 → `git add -N` intent-to-add 使其进入 diff → 计算后 `git reset -q` 仅还原本次占位；已 stage 内容与 worktree 不受影响，输出透明化提示）。
 - 计算：`cΔ = 已覆盖的可执行变更行 / 可执行变更行总数`；排除 `tools/*`、`*_test.mbt`/`*_wbtest.mbt`、`.mbti`、入口适配 `main.mbt`（`mcp/main`、`backend/main`、`cmd/main`）。
 - 判定：`score < threshold`（默认 80）退出 1；无可执行变更行退出 0（注明 trivial pass）；运行错误退出 2。
-- 自证：`--self-test` 内建夹具断言已覆盖/未覆盖/非可执行/缺文件/阈值边界/diff 解析/排除规则，不依赖 moon/git。
-- 用法：`sh scripts/diff-coverage-gate.sh --base origin/main --head HEAD --threshold 80`（`--head WORKTREE` 含未提交改动）；`make diff-coverage`；`scripts/quality.cmd diff-coverage`。
+- 自证：`--self-test` 内建夹具断言已覆盖/未覆盖/非可执行/缺文件/阈值边界/diff 解析/新文件 diff 形状/排除规则，不依赖 moon/git。
+- 用法：`sh scripts/diff-coverage-gate.sh --base origin/main --head HEAD --threshold 80`（`--head WORKTREE` 含未提交改动与未跟踪新文件）；`make diff-coverage`；`scripts/quality.cmd diff-coverage`。
 - 已知边界：coveralls 路径为 Windows 反斜杠，脚本归一化为 `/`；base 缺失回退 `HEAD~1`；CI 中 PR 以 `origin/<base_ref>` 为基线、push 以 `HEAD~1` 为基线。
 
 ---

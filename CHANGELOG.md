@@ -8,6 +8,30 @@
 
 - 0.2.x 后续：算子注册表跨进程复制（tombstone/版本向量，见 `docs/persistence.md` §2.3 已知边界）
 
+## [0.2.6] - 0.2.x Sprint 15：cΔ 未跟踪文件盲区修复 + 0.2.x 收官
+
+### Fixed
+
+- `scripts/diff-coverage-gate.py`：`--head WORKTREE` 模式纳入未跟踪的产品 `.mbt` 新文件——`git ls-files --others --exclude-standard` 枚举（与既有排除规则同源过滤）→ `git add -N` intent-to-add 使其进入 `git diff` → `try/finally` 中 `git reset -q` 仅还原本次占位；已 stage 内容与 worktree 不受影响，输出透明化提示（纳入 N 个未跟踪文件）。修复 Sprint 14 发现的传感器盲区（新文件在 `git add -A` 前对 cΔ 不可见）
+- `--self-test` 新增夹具：新文件 diff 形状（`--- /dev/null` + `@@ -0,0 +1,3 @@`）解析、未插桩新文件 not-instrumented 判定、未跟踪候选排除规则同源断言
+
+### Added
+
+- `docs/quality/0.2.x-closure.md`（新）：0.2.x 收官复盘——Sprint 10–15 退出标志矩阵、累计指标演进（native 251→309、业务覆盖 81.80%→82.41%、cΔ 门禁从无到盲区清零）、已知限制台账 L1–L8、0.3.x 候选方向
+- 规格包 `specs/015-sprint-0.2.6-cdelta-untracked-closure/`、`sprints-0.2/sprint-0.2.6.md`、质量报告 `docs/quality/sprint-0.2.6.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.2.6`
+- `docs/testing-system.md` §9.6：WORKTREE 未跟踪纳入机制与 self-test 夹具说明
+- `roadmap-0.2.md`：Sprint 15 行 + 收口说明 + 里程碑 M9/M10 + 0.2.x 收官标注
+
+### Compatibility
+
+- 无 MoonBit 产品行为变更；`.mbti` 仅版本常量 `0.2.5→0.2.6`。`SCHEMA_VERSION` 仍为 `1.0`
+- cΔ 真实区间口径复核：`v0.2.4..v0.2.5` = 90.91%（100/110）不漂移；WORKTREE 无产品变更时 trivial PASS
+- sh 包装与 CI（push `HEAD~1`、PR `origin/base_ref`）不变
+
 ## [0.2.5] - 0.2.x Sprint 14：C2 跨进程数据目录锁 + schema_version 迁移框架
 
 ### Added

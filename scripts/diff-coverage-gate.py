@@ -5,6 +5,8 @@
 数据源：`moon coverage report -f coveralls` 的逐行覆盖 JSON。
   source_files[].coverage[L-1]：null=非可执行行，0=未覆盖可执行行，>=1=已覆盖。
 变更行：`git diff --unified=0 <base> <head>` 的新侧行号（新增/修改，删除不计）。
+  --head WORKTREE 额外纳入未跟踪的产品 .mbt 新文件（git add -N intent-to-add，
+  计算后 git reset 还原 index；已 stage 内容与 worktree 不受影响）。
 cΔ = 已覆盖的可执行变更行 / 可执行变更行总数。
 
 排除：tools/*、测试文件（*_test.mbt/*_wbtest.mbt）、.mbti、入口适配 main.mbt
@@ -134,6 +136,37 @@ def git_diff(base, head, repo):
     return r.stdout
 
 
+def untracked_product_files(repo):
+    """未跟踪的产品 .mbt 文件（git diff 默认不可见，WORKTREE 模式需纳入）。"""
+    r = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard"],
+        cwd=repo, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("git ls-files failed: " + r.stderr.strip())
+    return [norm(p) for p in r.stdout.splitlines()
+            if p.strip() and is_product_mbt(p)]
+
+
+def intent_to_add(repo, paths):
+    if not paths:
+        return
+    r = subprocess.run(["git", "add", "-N", "--"] + paths, cwd=repo,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError("git add -N failed: " + r.stderr.strip())
+
+
+def undo_intent_to_add(repo, paths):
+    """仅移除本次 add -N 的 index 占位；worktree 与已 stage 内容不受影响。"""
+    if not paths:
+        return
+    r = subprocess.run(["git", "reset", "-q", "--"] + paths, cwd=repo,
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        print("WARNING: failed to restore intent-to-add index entries: %s"
+              % r.stderr.strip())
+
+
 def self_test():
     """内建夹具自证计算正确性（不依赖 moon/git）。"""
     cov = {
@@ -185,6 +218,24 @@ def self_test():
     ch = parse_changed_lines(diff)
     assert ch.get("runtime/a.mbt") == {11, 12, 25}, ch
     assert "runtime/gone.mbt" not in ch, ch
+    # 新文件 diff 形状（WORKTREE 模式 intent-to-add 产生）：全部行计入变更
+    new_diff = (
+        "diff --git a/runtime/new.mbt b/runtime/new.mbt\n"
+        "new file mode 100644\n"
+        "--- /dev/null\n"
+        "+++ b/runtime/new.mbt\n"
+        "@@ -0,0 +1,3 @@\n"
+        "+a\n+b\n+c\n"
+    )
+    chn = parse_changed_lines(new_diff)
+    assert chn.get("runtime/new.mbt") == {1, 2, 3}, chn
+    # 新文件不在 coveralls（未编译/未插桩）-> not-instrumented，不贡献可执行行
+    sn, pfn = compute({"runtime/new.mbt": {1, 2, 3}}, {})
+    assert sn["executable"] == 0 and sn["files_changed"] == 1, sn
+    assert pfn[0][3] == "not-instrumented", pfn
+    # 未跟踪候选与既有排除规则同源（tools/测试/入口/非 mbt 一律不纳入）
+    assert not is_product_mbt("runtime/probe_wbtest.mbt")
+    assert is_product_mbt("runtime/cdelta_probe.mbt")
     # 排除规则
     assert is_product_mbt("runtime/operator_store.mbt")
     assert not is_product_mbt("tools/quality/main.mbt")
@@ -192,7 +243,7 @@ def self_test():
     assert not is_product_mbt("runtime/x_test.mbt")
     assert not is_product_mbt("cmd/main/main.mbt")
     assert not is_product_mbt("shared/pkg.generated.mbti")
-    print("diff-coverage-gate self-test: PASS (compute/threshold/diff-parse/exclusions)")
+    print("diff-coverage-gate self-test: PASS (compute/threshold/diff-parse/new-file/exclusions)")
     return 0
 
 
@@ -216,11 +267,25 @@ def main():
                          capture_output=True, text=True)
     if chk.returncode != 0:
         base = "HEAD~1"
+    untracked = []
+    if args.head == "WORKTREE":
+        try:
+            untracked = untracked_product_files(repo)
+            intent_to_add(repo, untracked)
+        except RuntimeError as e:
+            print("ERROR: %s" % e)
+            return 2
     try:
-        diff_text = git_diff(base, args.head, repo)
-    except RuntimeError as e:
-        print("ERROR: %s" % e)
-        return 2
+        try:
+            diff_text = git_diff(base, args.head, repo)
+        except RuntimeError as e:
+            print("ERROR: %s" % e)
+            return 2
+    finally:
+        undo_intent_to_add(repo, untracked)
+    if untracked:
+        print("WORKTREE: included %d untracked product file(s) via "
+              "intent-to-add (index restored)." % len(untracked))
     changed = parse_changed_lines(diff_text)
 
     cov_path = args.coverage_json
