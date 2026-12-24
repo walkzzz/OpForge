@@ -21,7 +21,19 @@
 
 ### Planned
 
-- 无（0.1.x 稳定版 `v0.1.9` 已发布；下一阶段 0.2.x）
+- 无（0.1.x 稳定版 `v0.1.10` 已发布；下一阶段 0.2.x）
+
+## [0.1.10] - 0.1.x 稳定性与覆盖率加固
+
+### Added
+
+- `frontend/frontend_wbtest.mbt`：前端 JS 目标纯函数测试（视图标签辅助、API 基址解析、结果包装与滚动消息映射），结束 `frontend` 包 0 测试状态
+- 测试补强（仅测试文件，无产品契约变更）：`cmd/main/cli_wbtest.mbt` 覆盖 CLI 解析错误与请求构造分支；`console/model_wbtest.mbt` 覆盖导航与流水线缺数据/无错误载荷分支；`core/validation_wbtest.mbt` 覆盖祖先图与计划构造缺省分支；`mcp/mcp_wbtest.mbt` 覆盖 7 个 MCP 工具参数校验与报告消息分支
+- 业务包行覆盖率 80.75%→83.01%，全目标测试 wasm 85/85、wasm-gc 85/85、js 87/87、native 238/238
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.1.10`，健康检查黄金字符串同步
 
 ## [0.1.9] - 0.1.x Sprint 9（0.1.x 稳定版）
 
