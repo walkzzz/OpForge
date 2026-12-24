@@ -80,6 +80,33 @@ jobs:
       - name: coverage gate (business packages >= 80%)
         run: sh scripts/coverage-gate.sh --min 80
 
+  diff-coverage:
+    name: diff-coverage (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install MoonBit toolchain
+        uses: moonbit-community/setup-moonbit@04293a8a813bfd4b6c2fce22701b52ae1050d100
+
+      - name: moon update
+        run: moon update
+
+      - name: determine diff base
+        id: base
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            git fetch origin "${{ github.base_ref }}" --depth=1
+            echo "ref=origin/${{ github.base_ref }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=HEAD~1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: diff coverage gate (cDelta >= 80%)
+        run: sh scripts/diff-coverage-gate.sh --base "${{ steps.base.outputs.ref }}" --head HEAD --threshold 80
+
   e2e:
     name: e2e (ubuntu-latest)
     runs-on: ubuntu-latest

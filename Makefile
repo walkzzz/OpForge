@@ -1,4 +1,4 @@
-.PHONY: help build-frontend run-backend check test test-native test-fast coverage complexity mutation gate quality fmt verify e2e clean dev coverage-gate
+.PHONY: help build-frontend run-backend check test test-native test-fast coverage complexity mutation gate quality fmt verify e2e clean dev coverage-gate diff-coverage
 
 help:
 	@echo "Targets:"
@@ -10,6 +10,8 @@ help:
 	@echo "  test-native     moon test --deny-warn --target native"
 	@echo "  test-fast       check + native tests (inner loop)"
 	@echo "  coverage        moon coverage analyze (coverage observation)"
+	@echo "  coverage-gate   business line-coverage floor (tools/* excluded)"
+	@echo "  diff-coverage   changed-line coverage gate cDelta (default base origin/main, floor 80%)"
 	@echo "  complexity      cyclomatic complexity gate via tools/quality"
 	@echo "  mutation        mutation testing via tools/quality"
 	@echo "  gate            verify + coverage + complexity"
@@ -49,7 +51,7 @@ mutation:
 
 quality: coverage complexity
 
-gate: verify coverage complexity
+gate: verify coverage complexity diff-coverage
 
 fmt:
 	moon fmt
@@ -64,3 +66,6 @@ clean:
 
 coverage-gate:
 	sh scripts/coverage-gate.sh
+
+diff-coverage:
+	sh scripts/diff-coverage-gate.sh

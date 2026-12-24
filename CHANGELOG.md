@@ -6,7 +6,31 @@
 
 ### Planned
 
-- 0.2.4：C2 跨进程数据目录锁与 `schema_version` 迁移框架
+- 0.2.5：C2 跨进程数据目录锁与 `schema_version` 迁移框架（Sprint 14）
+
+## [0.2.4] - 0.2.x Sprint 13：测试系统全面加固（理论驱动）
+
+### Added
+
+- `scripts/diff-coverage-gate.py`（新）：变更覆盖率 cΔ 门禁——基于 `moon coverage report -f coveralls` 逐行覆盖（null=非可执行 / 0=未覆盖 / ≥1=已覆盖）∩ `git diff --unified=0` 变更行；排除 `tools/*`、测试文件、`.mbti`、入口适配 `main.mbt`；`--self-test` 内建夹具自证（计算/阈值/diff 解析/排除规则）；阈值默认 80%，低于阈值退出 1、无可执行变更退出 0
+- `scripts/diff-coverage-gate.sh`（新）：包装（python/python3 探测、`moon coverage analyze` 采集 trace、coveralls 生成）；`--base/--head/--threshold/--self-test`
+- 回归测试（8 条，真实断言）：`runtime/operator_store_wbtest.mbt`（`validate_snapshot` 拒绝非法 descriptor + 加载时备份 `.corrupt`；`resolve_data_dir`  honoring `OPFORGE_DATA_DIR` + 反斜杠路径归一化——变异存活驱动补断言）、`runtime/worker_store_wbtest.mbt`（非法 worker descriptor + 重复条目加载拒绝并备份）、`runtime/run_store_wbtest.mbt`（列表跳过损坏记录、created_at 同值按 id 排序、无 schema_version 的合法 JSON 对象判损坏）
+- 规格包 `specs/013-sprint-0.2.4-hardening/`、`sprints-0.2/sprint-0.2.4.md`、质量报告 `docs/quality/sprint-0.2.4.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.2.4`
+- `Makefile`：新增 `diff-coverage` 目标，`gate` 纳入 diff-coverage
+- `scripts/quality.sh` / `scripts/quality.ps1`（`quality.cmd` 透传）：新增 `diff-coverage` 任务
+- `.github/workflows/stable_check.yml`：新增 `diff-coverage` job（fetch-depth 0；PR 以 `origin/<base_ref>`、push 以 `HEAD~1` 为基线，floor 80%）
+- `docs/testing-system.md`：基线同步（complexity max=13→15、业务覆盖约 82%、0.2.x 成熟度）；cΔ 门禁落地更新（§5.1/§5.2/§8/§9.1/§9.4/§9.5 + 新增 §9.6）；§9.3 增补变异中断安全纪律
+- `roadmap.md`：移除指向已删除评估报告的悬空链接，改为有效文档链接
+- `roadmap-0.2.md`：Sprint 13=测试系统加固（0.2.4），C2 顺延 Sprint 14（0.2.5）
+
+### Compatibility
+
+- 零产品行为变更、零公开 API 变更：新增为门禁脚本/回归测试/文档/CI；`.mbti` 仅版本相关变化。
+- 不引入新持久化格式；`schema_version` 策略不变。既有 API/MCP/CLI 契约与缺省行为零回归。
 
 ## [0.2.3] - 0.2.x Sprint 12：外部算子适配协议
 

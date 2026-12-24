@@ -2,7 +2,7 @@
 # opforge 本地质量脚本（Linux / macOS / Git Bash）
 # 用法：
 #   sh scripts/quality.sh <task> [options]
-# 任务：check | test-fast | test | verify | complexity | coverage |
+# 任务：check | test-fast | test | verify | complexity | coverage | diff-coverage |
 #       mutation | quality | gate | all | build-frontend | run-backend | help
 
 set -eu
@@ -36,6 +36,7 @@ opforge 本地质量脚本
   verify           check + 测试
   complexity       圈复杂度门禁（默认阈值 15）
   coverage         覆盖率摘要（加 --detailed 输出逐行明细）
+  diff-coverage    变更行覆盖率门禁 cΔ（默认 base origin/main，阈值 80%）
   mutation         变异测试（默认抽样 20 个，最低得分 80）
   quality          complexity + coverage
   gate             verify + complexity + coverage
@@ -127,6 +128,10 @@ invoke_coverage() {
   fi
 }
 
+invoke_diff_coverage() {
+  sh scripts/diff-coverage-gate.sh
+}
+
 invoke_mutation() {
   if [ "$LIST_MUTANTS" -eq 1 ]; then
     run_moon run tools/quality --target native -- mutation --list --max-mutants "$MAX_MUTANTS"
@@ -171,6 +176,9 @@ case "$TASK" in
     ;;
   coverage)
     invoke_coverage
+    ;;
+  diff-coverage)
+    invoke_diff_coverage
     ;;
   quality)
     invoke_complexity

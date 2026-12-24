@@ -380,3 +380,54 @@ test "compare_pipeline_ids orders lexicographically with length tiebreak" {
   assert_eq(compare_pipeline_ids("", "a"), -1)
   assert_eq(compare_pipeline_ids("a", ""), 1)
 }
+
+///|
+async test "list_run_records skips corrupt records" {
+  with_run_temp_dir(async fn(dir) {
+    let good = @shared.RunRecord::new("run-good", "p", 100L)
+    match save_run_record(dir, good) {
+      Ok(_) => ()
+      Err(error) => abort("save failed: \{error.message}")
+    }
+    @fs.mkdir(run_dir_path(dir, "run-bad"), recursive=true, allow_existing=true)
+    @fs.write_text(run_record_path(dir, "run-bad"), "{not json")
+    let records = match list_run_records(dir) {
+      Ok(records) => records
+      Err(error) => abort("list failed: \{error.message}")
+    }
+    assert_eq(records.length(), 1)
+    assert_eq(records[0].id, "run-good")
+  })
+}
+
+///|
+async test "list_run_records breaks created_at ties by id" {
+  with_run_temp_dir(async fn(dir) {
+    let z = @shared.RunRecord::new("run-z", "p", 100L)
+    let a = @shared.RunRecord::new("run-a", "p", 100L)
+    ignore(save_run_record(dir, z))
+    ignore(save_run_record(dir, a))
+    let records = match list_run_records(dir) {
+      Ok(records) => records
+      Err(error) => abort("list failed: \{error.message}")
+    }
+    assert_eq(records.length(), 2)
+    assert_eq(records[0].id, "run-a")
+    assert_eq(records[1].id, "run-z")
+  })
+}
+
+///|
+async test "load_run_record treats schema-less json object as corrupt" {
+  with_run_temp_dir(async fn(dir) {
+    @fs.mkdir(run_dir_path(dir, "run-x"), recursive=true, allow_existing=true)
+    @fs.write_text(run_record_path(dir, "run-x"), "{\"id\":\"run-x\"}")
+    match load_run_record(dir, "run-x") {
+      Err(error) => {
+        assert_eq(error.code, @shared.ErrorCode::InternalError)
+        assert_true(error.message.contains("corrupt"))
+      }
+      Ok(_) => abort("expected corrupt run record error")
+    }
+  })
+}

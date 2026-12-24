@@ -175,3 +175,42 @@ async test "unsupported worker snapshot schema is rejected and backed up" {
     assert_true(@fs.exists("\{path}.corrupt"))
   })
 }
+
+///|
+async test "worker snapshot with invalid descriptor is backed up as corrupt" {
+  with_worker_dir(async fn(dir) {
+    let path = worker_file_path(dir)
+    let bad = { ..wk_sample("bad-1"), name: "", }
+    let snapshot = @shared.WorkerSnapshot::new([bad])
+    @fs.write_text(path, snapshot.to_json().stringify())
+    match load_workers(dir) {
+      Ok(_) => abort("expected invalid worker descriptor to fail loading")
+      Err(error) => {
+        assert_eq(error.code, @shared.ErrorCode::ValidationError)
+        assert_true(error.message.contains("name"))
+      }
+    }
+    assert_true(@fs.exists("\{path}.corrupt"))
+    assert_true(!@fs.exists(path))
+    let recovered = wk_unwrap(load_workers(dir))
+    assert_eq(recovered.length(), 0)
+  })
+}
+
+///|
+async test "duplicate worker entries in snapshot are rejected and backed up" {
+  with_worker_dir(async fn(dir) {
+    let path = worker_file_path(dir)
+    let w = wk_sample("dup-1")
+    let snapshot = @shared.WorkerSnapshot::new([w, w])
+    @fs.write_text(path, snapshot.to_json().stringify())
+    match load_workers(dir) {
+      Ok(_) => abort("expected duplicate worker rejection")
+      Err(error) => {
+        assert_eq(error.code, @shared.ErrorCode::ValidationError)
+        assert_true(error.message.contains("duplicate"))
+      }
+    }
+    assert_true(@fs.exists("\{path}.corrupt"))
+  })
+}

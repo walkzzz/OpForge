@@ -30,14 +30,14 @@
 
 ## 2. 四层模型与当前落地
 
-| 层 | 职责 | opforge 载体 | Sprint 1 状态 |
+| 层 | 职责 | opforge 载体 | 当前状态（0.2.x） |
 | --- | --- | --- | --- |
 | L1 规范层 | 定目标：测什么、什么算合格 | `specs/` 规格与契约、`specs/constitution.md`、本文档、各 Sprint 验收标准 | 已建立；每个 Sprint 先写规格与测试范围 |
 | L2 观测层 | 看现状：用数据替代主观判断 | 单测/集成测试、`moon coverage analyze`、圈复杂度报告、变异测试报告、`docs/quality/sprint-x.y.z.md` | 已建立基线（测试、覆盖率、复杂度、变异工具已接入） |
-| L3 决策层 | 做拦截：不合格不得进入下一阶段 | `moon check --deny-warn --target all`、`moon test`、CI、`make gate`、PR 评审、发布门槛 | 基础门禁已生效；覆盖率/变异按成熟度渐进收紧 |
-| L4 进化层 | 再校准：让系统越跑越准 | Sprint 质量报告、缺陷闭环、存活变异复盘、阈值与计划调整、回顾记录 | 已形成 Sprint 1 首份质量报告与反馈项 |
+| L3 决策层 | 做拦截：不合格不得进入下一阶段 | `moon check --deny-warn --target all`、`moon test`、CI、`make gate`、PR 评审、发布门槛 | 基础门禁 + 业务覆盖率 floor 80% + 变更覆盖率 cΔ 门禁已生效；变异按成熟度渐进收紧 |
+| L4 进化层 | 再校准：让系统越跑越准 | Sprint 质量报告、缺陷闭环、存活变异复盘、阈值与计划调整、回顾记录 | 每 Sprint 质量报告 + 复盘/自我迭代闭环持续运转（0.2.x） |
 
-结构完整性：任一层缺失系统即降级。当前重点是补齐 L2 数据（复杂度、覆盖率、变异得分）并把 L4 的反馈落实到每个 Sprint 的路线图/阈值调整中。
+结构完整性：任一层缺失系统即降级。0.2.x 已补齐 L2 数据（复杂度、覆盖率、变异得分、变更覆盖率 cΔ）并把 L4 反馈落实到每个 Sprint 的路线图/阈值调整；当前重点是按成熟度把变异得分升为 CI 阻断、常态化故障注入（§8 反脆弱）。
 
 ---
 
@@ -89,7 +89,7 @@
 | 分量 | 含义 | 度量方式 | 当前目标（0.1.x） |
 | --- | --- | --- | --- |
 | p | 测试通过率 | 各 target 执行测试通过数 / 总数 | 100%（已执行 target 必须全绿） |
-| cΔ | 覆盖率 / 变更覆盖率 | `moon coverage analyze`；变更覆盖率按 Sprint 重点文件统计 | 0.1.1 记录基线；Sprint 2 起新增/改动的核心逻辑行覆盖 ≥ 80% |
+| cΔ | 覆盖率 / 变更覆盖率 | `moon coverage analyze`（存量）；`scripts/diff-coverage-gate.sh`（变更行，coveralls ∩ git diff） | 业务行覆盖 floor 80%；变更行覆盖 cΔ ≥ 80%（Sprint 13 起自动门禁） |
 | d | 缺陷密度 | 已知缺陷数 / KLOC，来源为缺陷记录与评审 | 0 个遗留 P0/P1；每 Sprint 统计 |
 | e | 缺陷逃逸率 | 上线/交付后发现缺陷 / 总缺陷 | 0.1.x 无对外发布，试用期开始采集 |
 | τ | 平均修复时长 MTTR | 缺陷登记到关闭时长 | 当前单人开发以「同 Sprint 内关闭」为目标 |
@@ -106,9 +106,9 @@
 
 - **必须阻断**：`moon check --deny-warn --target all`、已启用 target 的测试失败、阻塞级缺陷数 > 0、Flaky 未隔离。
 - **当前告警/报告**：覆盖率、变异得分（先观测后按阈值收紧）。
-- **已阻断**：圈复杂度单个函数 > 15（`tools/quality complexity`，阈值可通过 `--max` 调整并需评审）。
-- **Sprint 2 起阻断**：新增/修改的核心逻辑行覆盖不得低于 80%（人工核对 `moon coverage analyze` 与 diff）。
-- **成熟度提升后**：变异得分阈值、变更覆盖率自动门禁（见第 8 节）。
+- **已阻断**：圈复杂度单个函数 > 15（`tools/quality complexity`，阈值可通过 `--max` 调整并需评审）；业务逻辑行覆盖 < 80%（`scripts/coverage-gate.sh`，排除 `tools/`）。
+- **已阻断（Sprint 13 / v0.2.4 起）**：变更覆盖率 cΔ < 80%（`scripts/diff-coverage-gate.sh`，基于 coveralls 逐行覆盖 ∩ `git diff` 变更行；排除 `tools/`、测试文件、入口适配 `main.mbt`；`--self-test` 内建夹具自证）。
+- **成熟度提升后**：变异得分阈值升为 CI 阻断（当前周度/验收抽样运行）。
 
 Goodhart 警告：不得只用覆盖率单一指标；必须结合变异得分、缺陷逃逸与评审，防止「只执行不断言的僵尸用例」。
 
@@ -148,10 +148,10 @@ Goodhart 警告：不得只用覆盖率单一指标；必须结合变异得分�
 | 级别 | 特征 | opforge 状态 |
 | --- | --- | --- |
 | L1 随机型 | 无统一标准，靠个人经验 | 已超越 |
-| L2 规范型 | 有分层与流程，数据零散 | Sprint 1 已完成：SDD 规格、分层测试、统一门禁 |
-| L3 度量型 | 覆盖率/通过率可见，CI 有基础门禁 | 进行中：覆盖率、圈复杂度、变异测试工具已接入；Sprint 2 起按阈值收紧 |
-| L4 闭环型 | 双环运转，逃逸率驱动改进，阈值动态调整 | 目标：0.1.x 末期（Sprint 9）形成质量报告与阈值校准闭环 |
-| L5 自适应型 | 质量可预测，测试组合自主优化，故障注入常态化 | 0.2.x 及以后 |
+| L2 规范型 | 有分层与流程，数据零散 | 已达成：SDD 规格、分层测试、统一门禁 |
+| L3 度量型 | 覆盖率/通过率可见，CI 有基础门禁 | 已达成：覆盖率/圈复杂度/变异工具接入，业务覆盖率 floor 与变更覆盖率 cΔ 门禁阻断 |
+| L4 闭环型 | 双环运转，逃逸率驱动改进，阈值动态调整 | 进行中：每 Sprint 质量报告 + 复盘/自我迭代 + 阈值校准闭环（0.2.x 持续） |
+| L5 自适应型 | 质量可预测，测试组合自主优化，故障注入常态化 | 目标：故障注入常态化、变异得分升为 CI 阻断、测试组合按风险自主优化 |
 
 跃迁原则：先补缺失的层，再提升强度；不在数据不足时盲目启用高强度自适应门禁。
 
@@ -168,6 +168,7 @@ Goodhart 警告：不得只用覆盖率单一指标；必须结合变异得分�
 | native 测试（最快反馈） | `moon test --deny-warn --target native` |
 | 全 target 测试（需要 Node 运行 JS 测试） | `moon test --deny-warn --target all` |
 | 覆盖率 | `moon coverage analyze`（默认输出未覆盖行；可加 `-- -f summary` 等参数） |
+| 变更覆盖率 cΔ | `sh scripts/diff-coverage-gate.sh --base origin/main --head HEAD`（`--self-test` 自证） |
 | 圈复杂度 | `moon run tools/quality --target native -- complexity` |
 | 变异测试（列表/执行） | `moon run tools/quality --target native -- mutation --list` / `... mutation --max-mutants 20 --min-score 60` |
 | 接口差异检查 | `moon info` 后评审 `pkg.generated.mbti` 变更 |
@@ -195,10 +196,11 @@ Goodhart 警告：不得只用覆盖率单一指标；必须结合变异得分�
   - 数值字面量：整数 +1
   - 字符串字面量：替换为 `"mutated"`
 - 执行流程：收集候选 → 基线 native 测试必须通过 → 逐个应用变异并运行 `moon test --deny-warn --target native` → 立即恢复源文件 → 统计击杀/存活/得分（击杀数 / 有效变异数）。
-- 默认范围：`shared core runtime backend cmd/main`（排除 `frontend`：其 JS 测试需要 Node 环境；Node 可用时通过 `--paths frontend` 显式纳入）。
+- 默认范围：`shared core runtime backend cmd/main mcp`（排除 `frontend`：其 JS 测试需要 Node 环境；Node 可用时把 `frontend` 作为**位置参数**显式纳入，如 `... mutation frontend`）。路径为位置参数（非 `--paths`），可传目录或单个 `.mbt` 文件以定向抽样。
 - 迭代成本控制：`--max-mutants` 限制单次数量（默认 40），支持 `--list` 只生成候选；`--min-score` 设置得分门槛（0 表示仅报告）。
 - 判定口径：测试进程非零退出（断言失败或编译失败）计为 KILLED（保守口径，文档记录）；捕获进程异常计 ERROR 并中止；任何情况下必须恢复原始文件（写入前读取原文，测试结束后立即回写）。
 - 已知边界：不是完整 AST 级变异工具；对等价变异与入口 `main` 的存活变异需要人工归类。存活变异必须进入下一轮补测/重构清单（L7）。
+- **中断安全纪律（Sprint 13 增补）**：正常流程在每个变异体测试后立即回写原文，但**外部强制中断（kill/TaskStop）不会触发回写**，可能在源文件残留变异（实测曾残留 `shared/log.mbt` 字符串变异）。因此：① 运行前确认 `git status` 干净；② 运行期间禁止并发其它 `moon` 命令；③ 运行后（无论正常或中断）必须 `git status`/`git diff` 甄别，发现残留变异立即 `git checkout -- <file>` 恢复；④ 全量运行成本高（每变异体重跑完整 native 测试），交互式发现优先用 `--list` 与小型 `--max-mutants` 定向样本。
 
 ### 9.4 本地终端脚本
 
@@ -237,16 +239,30 @@ sh scripts/quality.sh all
 | `verify` | check + 测试 |
 | `complexity` | 圈复杂度门禁（默认 `--max 15`） |
 | `coverage` | `moon coverage analyze`（默认 summary，`--detailed` 输出逐行） |
+| `diff-coverage` | 变更覆盖率 cΔ 门禁（默认 base origin/main，阈值 80%） |
 | `mutation` | 变异测试（默认 `--max-mutants 20 --min-score 80`） |
 | `quality` | complexity + coverage |
-| `gate` | verify + complexity + coverage |
+| `gate` | verify + complexity + coverage + diff-coverage |
 | `all` | gate + mutation（较慢） |
 
 ### 9.5 当前运行策略（L4 门禁适配）
 
-- 圈复杂度：每次 PR / CI 阻断（轻量快速，当前基线 max=13，阈值 15）。
-- 变异测试：Sprint 验收与周度/手动触发（成本较高）；`make mutation` 使用抽样 20 个变异体与 `--min-score 80`，当前基线 20/20 击杀（得分 100%），全量候选每周/按需执行。
-- 覆盖率：CI 安装并运行 `moon coverage analyze` 输出报告；Sprint 2 起核心逻辑变更覆盖 ≥ 80% 作为合并检查项；当前业务逻辑模块行覆盖 100%，未覆盖项集中在进程入口 `main` 适配层与质量工具 CLI 入口。
+- 圈复杂度：每次 PR / CI 阻断（轻量快速，当前基线 max=15，位于 `runtime/executor.mbt` 的 `run_process_attempt`，阈值 15，违规 0）。
+- 变异测试：Sprint 验收与周度/手动触发（成本较高，每个变异体重跑完整 native 测试）；`make mutation` 使用抽样 20 个变异体与 `--min-score 80`，历史基线 20/20 击杀（得分 100%），全量候选（约 2347）每周/按需执行。运行纪律见 §9.3。
+- 覆盖率：CI 运行 `moon coverage analyze` 输出报告；业务逻辑模块（排除 `tools/`）行覆盖 floor 80%（`scripts/coverage-gate.sh`，当前基线约 82%），未覆盖项集中在进程入口 `main` 适配层、质量工具 CLI 入口与难触达防御分支。
+- 变更覆盖率 cΔ：`scripts/diff-coverage-gate.sh`（Sprint 13 / v0.2.4 落地）基于 `moon coverage report -f coveralls` 逐行覆盖与 `git diff` 变更行计算，floor 80%，已接入 `make gate` 与 CI（`diff-coverage` job）；详见 §5.2 与 §9.6。
+
+### 9.6 变更覆盖率门禁（cΔ）
+
+- 理论定位：§6.1/§11.1 最实用的领先指标——存量覆盖率是滞后量，变更行覆盖率直接约束「新引入代码是否被测试约束」，防 Goodhart（定律3/定律5）。
+- 实现：[scripts/diff-coverage-gate.py](../scripts/diff-coverage-gate.py) + [scripts/diff-coverage-gate.sh](../scripts/diff-coverage-gate.sh)。
+- 数据源：`moon coverage report -f coveralls` 的逐行 JSON——`source_files[].coverage[L-1]` 为 `null`（非可执行行）/ `0`（未覆盖可执行行）/ `≥1`（已覆盖）。以 `null` 区分可执行性，避免把注释/声明误判为未覆盖。
+- 变更行：`git diff --unified=0 <base> <head>` 解析 hunk 新侧行号（新增/修改，删除不计）。
+- 计算：`cΔ = 已覆盖的可执行变更行 / 可执行变更行总数`；排除 `tools/*`、`*_test.mbt`/`*_wbtest.mbt`、`.mbti`、入口适配 `main.mbt`（`mcp/main`、`backend/main`、`cmd/main`）。
+- 判定：`score < threshold`（默认 80）退出 1；无可执行变更行退出 0（注明 trivial pass）；运行错误退出 2。
+- 自证：`--self-test` 内建夹具断言已覆盖/未覆盖/非可执行/缺文件/阈值边界/diff 解析/排除规则，不依赖 moon/git。
+- 用法：`sh scripts/diff-coverage-gate.sh --base origin/main --head HEAD --threshold 80`（`--head WORKTREE` 含未提交改动）；`make diff-coverage`；`scripts/quality.cmd diff-coverage`。
+- 已知边界：coveralls 路径为 Windows 反斜杠，脚本归一化为 `/`；base 缺失回退 `HEAD~1`；CI 中 PR 以 `origin/<base_ref>` 为基线、push 以 `HEAD~1` 为基线。
 
 ---
 

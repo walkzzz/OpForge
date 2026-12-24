@@ -46,6 +46,7 @@ Tasks:
   verify          check + tests
   complexity      cyclomatic complexity gate (default max 15)
   coverage        coverage summary (--detailed for per-line report)
+  diff-coverage   changed-line coverage gate cDelta (base origin/main, floor 80%)
   mutation        mutation testing (default sample 20, min score 80)
   quality         complexity + coverage
   gate            verify + complexity + coverage
@@ -129,7 +130,7 @@ while ($i -lt $scriptArgs.Count) {
 
 $ValidTasks = @(
     "all", "check", "test-fast", "test", "complexity", "mutation",
-    "coverage", "quality", "gate", "verify", "build-frontend",
+    "coverage", "diff-coverage", "quality", "gate", "verify", "build-frontend",
     "run-backend", "help"
 )
 if ($ValidTasks -notcontains $Task) {
@@ -184,6 +185,17 @@ function Invoke-Coverage {
     }
 }
 
+function Invoke-DiffCoverage {
+    New-Item -ItemType Directory -Force -Path ".csiv" | Out-Null
+    Invoke-Moon -MoonArgs @("coverage", "report", "-f", "coveralls", "-o", ".csiv/cov-coveralls.json")
+    & python scripts/diff-coverage-gate.py --repo $Root --base origin/main --head HEAD --threshold 80 --coverage-json ".csiv/cov-coveralls.json"
+    $code = $LASTEXITCODE
+    if ($code -ne 0) {
+        Write-Host ("[quality] diff-coverage failed with exit code " + $code) -ForegroundColor Red
+        exit $code
+    }
+}
+
 function Invoke-Mutation {
     if ($ListMutants) {
         Invoke-Moon -MoonArgs @(
@@ -227,6 +239,7 @@ try {
         "complexity" { Invoke-Complexity }
         "mutation" { Invoke-Mutation }
         "coverage" { Invoke-Coverage }
+        "diff-coverage" { Invoke-DiffCoverage }
         "quality" {
             Invoke-Complexity
             Invoke-Coverage
