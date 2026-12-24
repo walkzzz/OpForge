@@ -377,6 +377,41 @@ test "semantic version comparison" {
 }
 
 ///|
+test "version comparison covers empty segment, longer and lexicographic prefix" {
+  assert_eq(compare_versions("1.2.3", "1.2"), 1)
+  assert_eq(compare_versions("1.2", "1.2.3"), -1)
+  assert_eq(compare_versions("1..2", "1.0"), -1)
+  assert_eq(compare_versions("v1", "v1.2"), -1)
+  assert_eq(compare_versions("v1.2", "v1"), 1)
+}
+
+///|
+test "get operator without version picks highest active and keyword matches tags" {
+  let store = MemoryOperatorStore::new()
+  ignore(
+    expect_ok(
+      register_operator(
+        store,
+        make_descriptor("op.multi", "1.0.0", @shared.OperatorStatus::Active),
+      ),
+    ),
+  )
+  ignore(
+    expect_ok(
+      register_operator(
+        store,
+        make_descriptor("op.multi", "2.0.0", @shared.OperatorStatus::Active),
+      ),
+    ),
+  )
+  assert_eq(expect_ok(get_operator(store, "op.multi", None)).version, "2.0.0")
+  let listed = expect_ok(
+    list_operators(store, { ..OperatorFilter::new(), keyword: Some("tag1"), }),
+  )
+  assert_eq(listed.items.length(), 2)
+}
+
+///|
 test "memory store removes only the requested version" {
   let store = MemoryOperatorStore::new()
   let keep = make_descriptor("same.id", "2.0.0", @shared.OperatorStatus::Draft)
