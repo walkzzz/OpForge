@@ -942,6 +942,22 @@ test "executor helper branches: builtin existence, stderr snippet, first output 
 }
 
 ///|
+test "executor log block and timeout helper branches" {
+  let empty = StringBuilder()
+  append_log_block(empty, "stdout:", "")
+  assert_eq(empty.to_string(), "stdout:\n")
+  let no_newline = StringBuilder()
+  append_log_block(no_newline, "stderr:", "boom")
+  assert_eq(no_newline.to_string(), "stderr:\nboom\n")
+  let with_newline = StringBuilder()
+  append_log_block(with_newline, "stdout:", "ok\n")
+  assert_eq(with_newline.to_string(), "stdout:\nok\n")
+  assert_true(!timed_out(0L, None))
+  assert_true(timed_out(0L, Some(0L)))
+  assert_true(!timed_out(@async.now(), Some(60000L)))
+}
+
+///|
 async test "submit pipeline run rejects invalid run id" {
   with_exec_dir(async fn(dir) {
     let store = exec_store(dir)
