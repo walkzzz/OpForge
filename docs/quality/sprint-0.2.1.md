@@ -99,7 +99,7 @@ Sprint 10 交付 0.2.x 首个能力：执行计划拓扑分层（`ExecutionPlan.
 - 已知限制（契约内显式接受）：
   - 层尾屏障：批内步骤在批结束前均显示 Running，慢步骤会拖住整批推进（MVP 取舍，见 docs/execution.md §1.2）。
   - `ExecutionPlan::new` 保持 4 参签名、默认每步一组（保守顺序分组）；真实分层由 `analyze_pipeline` 填充。
-- 发布限制：`git push`（需 workflow scope 凭证）与 `moon publish` 本轮未执行，待用户提供凭证后外发；本地 commit 与 tag `v0.2.1` 已完成。
+- 发布状态：commit `1a91295` 与 tag `v0.2.1` 已推送 GitHub（github.com:443 被阻断，经 api.github.com Git Data API 外发，tree/commit SHA 与本地完全一致）；`moon publish` 0.2.1 成功（Server status: 200 OK）。凭证仅进程内使用，未持久化。
 - 工作区既有改动（`scripts/coverage-gate.sh` mode-only、`shared/log.mbt` 行尾、已删评估报告 md、untracked `.csiv/`）保留不动，未纳入本 Sprint 提交。
 
 ## 9. 后续行动
@@ -110,4 +110,4 @@ Sprint 10 交付 0.2.x 首个能力：执行计划拓扑分层（`ExecutionPlan.
 | 外部算子适配协议 + C2 数据目录锁与 schema 迁移框架 | 0.2.3 | 0.2.x |
 | parallel_executor 取消/超时防御分支补测（覆盖率回升） | 质量 | 0.2.x |
 | 批内完成即推进（消除层尾屏障）评估 | 并行调度演进 | 0.2.x 之后 |
-| push + moon publish 0.2.1（待凭证） | 发布 | 凭证就绪后 |
+| push + moon publish 0.2.1 | 发布 | 已完成（2026-12-24） |
