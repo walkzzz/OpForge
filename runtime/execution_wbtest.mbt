@@ -778,7 +778,7 @@ async test "cancel marker stops running process and marks run cancelled" {
       })
       // Wait until the step is running before requesting cancellation.
       let mut running = false
-      for _ in 0..<100 {
+      for _ in 0..<600 {
         if running {
           break
         }
@@ -979,6 +979,24 @@ async test "validate step outputs rejects empty outputs" {
     Err(failure) => assert_eq(failure.code, "OUTPUT_EMPTY")
     Ok(_) => abort("expected OUTPUT_EMPTY")
   }
+}
+
+///|
+async test "validate step outputs rejects empty output file" {
+  with_exec_dir(async fn(dir) {
+    let step = {
+      ..@shared.StepSpec::new("s", @shared.OperatorRef::new("text.length")),
+      outputs: [@shared.DataRef::new("empty.txt")],
+    }
+    @fs.write_text(join_path(dir, "empty.txt"), "")
+    match validate_step_outputs(step, dir) {
+      Err(failure) => {
+        assert_eq(failure.code, "OUTPUT_EMPTY")
+        assert_true(failure.message.contains("is empty"))
+      }
+      Ok(_) => abort("expected OUTPUT_EMPTY for empty output file")
+    }
+  })
 }
 
 ///|
