@@ -522,6 +522,62 @@ async test "mcp server handshake listing and error mapping" {
 }
 
 ///|
+async test "mcp tools call params and default arguments branches" {
+  with_mcp_store(async fn(store, _dir) {
+    @async.with_task_group(group => {
+      let missing_params = mcp_parse_response(
+        handle_rpc_line(group, store, mcp_rpc_line(7, "tools/call", None)),
+      )
+      assert_eq(mcp_response_error_code(missing_params), RPC_INVALID_PARAMS)
+      match missing_params {
+        { "error": { "message": String(message), .. }, .. } =>
+          assert_eq(message, "tools/call requires params")
+        _ => abort("missing params error message")
+      }
+      let bad_params = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_rpc_line(8, "tools/call", Some(Json::string("not an object"))),
+        ),
+      )
+      assert_eq(mcp_response_error_code(bad_params), RPC_INVALID_PARAMS)
+      match bad_params {
+        { "error": { "message": String(message), .. }, .. } =>
+          assert_eq(message, "tools/call params must be an object")
+        _ => abort("bad params error message")
+      }
+      let omitted_args = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_rpc_line(9, "tools/call", Some({ "name": "list_operators" })),
+        ),
+      )
+      match mcp_tool_success(omitted_args) {
+        { "items": Array(_), .. } => ()
+        _ => abort("expected list_operators payload for omitted arguments")
+      }
+      let null_args = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_rpc_line(
+            10,
+            "tools/call",
+            Some({ "name": "list_operators", "arguments": Json::null() }),
+          ),
+        ),
+      )
+      match mcp_tool_success(null_args) {
+        { "items": Array(_), .. } => ()
+        _ => abort("expected list_operators payload for null arguments")
+      }
+    })
+  })
+}
+
+///|
 async test "mcp tools list get operator and argument validation" {
   with_mcp_store(async fn(store, _dir) {
     @async.with_task_group(group => {
