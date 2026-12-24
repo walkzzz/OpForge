@@ -10,6 +10,7 @@ pub fn worker_file_path(data_dir : String) -> String {
 ///|
 fn decode_worker_snapshot(
   text : String,
+  migrations : Array[SchemaMigration],
 ) -> Result[@shared.WorkerSnapshot, @shared.OpforgeError] {
   let json = match
     @shared.parse_json_limited(
@@ -24,6 +25,28 @@ fn decode_worker_snapshot(
         ),
       )
     Ok(json) => json
+  }
+  let json = if migrations.length() > 0 {
+    match json {
+      { "schema_version": String(version), .. } =>
+        if version != @shared.SCHEMA_VERSION {
+          match
+            apply_migrations(json, version, @shared.SCHEMA_VERSION, migrations) {
+            Err(error) =>
+              return Err(
+                @shared.OpforgeError::internal(
+                  "worker snapshot schema migration failed: \{error.message}",
+                ),
+              )
+            Ok(migrated) => migrated
+          }
+        } else {
+          json
+        }
+      _ => json
+    }
+  } else {
+    json
   }
   let parsed : @shared.WorkerSnapshot? = Some(@json.from_json(json)) catch {
     _ => None
@@ -77,6 +100,7 @@ fn validate_worker_snapshot(
 /// structured error is returned without crashing.
 pub async fn load_workers(
   data_dir : String,
+  migrations~ : Array[SchemaMigration] = [],
 ) -> Result[Array[@shared.WorkerDescriptor], @shared.OpforgeError] {
   let path = worker_file_path(data_dir)
   let exists = @fs.exists(path) catch { _ => false }
@@ -91,7 +115,7 @@ pub async fn load_workers(
       )
     }
   }
-  let result = match decode_worker_snapshot(text) {
+  let result = match decode_worker_snapshot(text, migrations) {
     Err(error) => Err(error)
     Ok(snapshot) =>
       match validate_worker_snapshot(snapshot) {
@@ -115,8 +139,19 @@ pub async fn load_workers(
 
 ///|
 /// Persist worker descriptors atomically: write `workers.json.tmp`, then
-/// rename it over `workers.json`.
+/// rename it over `workers.json`. Serialized across processes by the
+/// data-directory lock.
 pub async fn save_workers(
+  data_dir : String,
+  workers : Array[@shared.WorkerDescriptor],
+) -> Result[Unit, @shared.OpforgeError] {
+  with_data_lock(data_dir, () => save_workers_unlocked(data_dir, workers))
+}
+
+///|
+/// Unlocked persistence body; callers must already hold the data-directory
+/// lock (the RMW operations below do).
+async fn save_workers_unlocked(
   data_dir : String,
   workers : Array[@shared.WorkerDescriptor],
 ) -> Result[Unit, @shared.OpforgeError] {
@@ -144,8 +179,20 @@ pub async fn save_workers(
 
 ///|
 /// Register a worker: validate, reject duplicate ids with a conflict, stamp
-/// server timestamps and persist.
+/// server timestamps and persist. The whole read-modify-write runs under the
+/// data-directory lock so concurrent registrants cannot lose updates.
 pub async fn register_worker(
+  data_dir : String,
+  descriptor : @shared.WorkerDescriptor,
+  now_ms : Int64,
+) -> Result[@shared.WorkerDescriptor, @shared.OpforgeError] {
+  with_data_lock(data_dir, () => {
+    register_worker_unlocked(data_dir, descriptor, now_ms)
+  })
+}
+
+///|
+async fn register_worker_unlocked(
   data_dir : String,
   descriptor : @shared.WorkerDescriptor,
   now_ms : Int64,
@@ -174,7 +221,7 @@ pub async fn register_worker(
     last_heartbeat_at: now_ms,
   }
   workers.push(registered)
-  match save_workers(data_dir, workers) {
+  match save_workers_unlocked(data_dir, workers) {
     Err(error) => return Err(error)
     Ok(_) => ()
   }
@@ -223,8 +270,18 @@ pub async fn get_worker(
 }
 
 ///|
-/// Refresh a worker heartbeat at `now_ms`, reviving it to Active.
+/// Refresh a worker heartbeat at `now_ms`, reviving it to Active. The whole
+/// read-modify-write runs under the data-directory lock.
 pub async fn heartbeat_worker(
+  data_dir : String,
+  id : String,
+  now_ms : Int64,
+) -> Result[@shared.WorkerDescriptor, @shared.OpforgeError] {
+  with_data_lock(data_dir, () => heartbeat_worker_unlocked(data_dir, id, now_ms))
+}
+
+///|
+async fn heartbeat_worker_unlocked(
   data_dir : String,
   id : String,
   now_ms : Int64,
@@ -249,7 +306,7 @@ pub async fn heartbeat_worker(
   match updated {
     None => Err(@shared.OpforgeError::not_found("worker '\{id}' not found"))
     Some(worker) =>
-      match save_workers(data_dir, workers) {
+      match save_workers_unlocked(data_dir, workers) {
         Err(error) => Err(error)
         Ok(_) => Ok(worker)
       }
@@ -257,8 +314,17 @@ pub async fn heartbeat_worker(
 }
 
 ///|
-/// Remove a worker record; unknown ids report not found.
+/// Remove a worker record; unknown ids report not found. The whole
+/// read-modify-write runs under the data-directory lock.
 pub async fn remove_worker(
+  data_dir : String,
+  id : String,
+) -> Result[Unit, @shared.OpforgeError] {
+  with_data_lock(data_dir, () => remove_worker_unlocked(data_dir, id))
+}
+
+///|
+async fn remove_worker_unlocked(
   data_dir : String,
   id : String,
 ) -> Result[Unit, @shared.OpforgeError] {
@@ -269,7 +335,7 @@ pub async fn remove_worker(
   for index = 0; index < workers.length(); index = index + 1 {
     if workers[index].id == id {
       ignore(workers.remove(index))
-      return save_workers(data_dir, workers)
+      return save_workers_unlocked(data_dir, workers)
     }
   }
   Err(@shared.OpforgeError::not_found("worker '\{id}' not found"))

@@ -3,17 +3,27 @@ package "walkzzz/opforge/runtime"
 
 import {
   "moonbitlang/core/async",
+  "moonbitlang/core/async/fs",
   "moonbitlang/core/debug",
+  "moonbitlang/core/json",
   "walkzzz/opforge/core",
   "walkzzz/opforge/shared",
 }
 
 // Values
+pub const DEFAULT_DATA_LOCK_TIMEOUT_MS : Int32 = 10000
+
+pub async fn acquire_data_lock(String, timeout_ms? : Int32) -> Result[DataLock, @shared.OpforgeError]
+
 pub async fn admit_worker(String, String, Int64) -> Result[Unit, @shared.OpforgeError]
 
 pub async fn append_step_log(String, String, String, String) -> Unit
 
+pub fn apply_migrations(@json.Json, String, String, Array[SchemaMigration]) -> Result[@json.Json, @shared.OpforgeError]
+
 pub fn builtin_operator_exists(String) -> Bool
+
+pub fn data_lock_path(String) -> String
 
 pub async fn delete_pipeline(String, String) -> Result[@shared.PipelineDefinition, @shared.OpforgeError]
 
@@ -45,13 +55,13 @@ pub async fn list_run_records(String) -> Result[Array[@shared.RunRecord], @share
 
 pub async fn list_workers(String, Int64) -> Result[Array[@shared.WorkerDescriptor], @shared.OpforgeError]
 
-pub async fn load_operator_store(String?) -> Result[FileOperatorStore, @shared.OpforgeError]
+pub async fn load_operator_store(String?, migrations? : Array[SchemaMigration]) -> Result[FileOperatorStore, @shared.OpforgeError]
 
-pub async fn load_pipeline_by_id(String, String) -> Result[@shared.PipelineDefinition, @shared.OpforgeError]
+pub async fn load_pipeline_by_id(String, String, migrations? : Array[SchemaMigration]) -> Result[@shared.PipelineDefinition, @shared.OpforgeError]
 
-pub async fn load_run_record(String, String) -> Result[@shared.RunRecord, @shared.OpforgeError]
+pub async fn load_run_record(String, String, migrations? : Array[SchemaMigration]) -> Result[@shared.RunRecord, @shared.OpforgeError]
 
-pub async fn load_workers(String) -> Result[Array[@shared.WorkerDescriptor], @shared.OpforgeError]
+pub async fn load_workers(String, migrations? : Array[SchemaMigration]) -> Result[Array[@shared.WorkerDescriptor], @shared.OpforgeError]
 
 pub fn normalize_fs_path(String) -> String
 
@@ -117,11 +127,18 @@ pub fn validate_process_invocation(ResolvedProcessCommand, String, String) -> Re
 
 pub fn validate_program_allowlist(String, Array[String]) -> Result[Unit, ProcessIssue]
 
+pub async fn[T] with_data_lock(String, async () -> Result[T, @shared.OpforgeError], timeout_ms? : Int32) -> Result[T, @shared.OpforgeError]
+
 pub fn worker_file_path(String) -> String
 
 // Errors
 
 // Types and methods
+pub struct DataLock {
+  file : @fs.File
+}
+pub fn DataLock::release(Self) -> Unit
+
 pub struct FileOperatorStore {
   data_dir : String
   operators : Array[@shared.OperatorDescriptor]
@@ -154,6 +171,12 @@ pub(all) struct RunOptions {
   worker_id : String?
 }
 pub fn RunOptions::new() -> Self
+
+pub(all) struct SchemaMigration {
+  from_version : String
+  to_version : String
+  migrate : (@json.Json) -> Result[@json.Json, @shared.OpforgeError]
+}
 
 // Type aliases
 

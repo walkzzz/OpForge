@@ -157,6 +157,7 @@ fn validate_snapshot(
 ///|
 fn decode_snapshot(
   text : String,
+  migrations : Array[SchemaMigration],
 ) -> Result[@shared.OperatorSnapshot, @shared.OpforgeError] {
   let json = match
     @shared.parse_json_limited(
@@ -171,6 +172,28 @@ fn decode_snapshot(
         ),
       )
     Ok(json) => json
+  }
+  let json = if migrations.length() > 0 {
+    match json {
+      { "schema_version": String(version), .. } =>
+        if version != @shared.SCHEMA_VERSION {
+          match
+            apply_migrations(json, version, @shared.SCHEMA_VERSION, migrations) {
+            Err(error) =>
+              return Err(
+                @shared.OpforgeError::internal(
+                  "operator snapshot schema migration failed: \{error.message}",
+                ),
+              )
+            Ok(migrated) => migrated
+          }
+        } else {
+          json
+        }
+      _ => json
+    }
+  } else {
+    json
   }
   let parsed : @shared.OperatorSnapshot? = Some(@json.from_json(json)) catch {
     _ => None
@@ -233,6 +256,7 @@ async fn backup_corrupt_file(path : String) -> String {
 /// is logged, and a structured error is returned without crashing.
 pub async fn load_operator_store(
   data_dir : String?,
+  migrations~ : Array[SchemaMigration] = [],
 ) -> Result[FileOperatorStore, @shared.OpforgeError] {
   let dir = match data_dir {
     Some(raw) => resolve_data_dir_from(Some(raw))
@@ -253,7 +277,7 @@ pub async fn load_operator_store(
       )
     }
   }
-  let result = match decode_snapshot(text) {
+  let result = match decode_snapshot(text, migrations) {
     Err(error) => Err(error)
     Ok(snapshot) =>
       match validate_snapshot(snapshot) {
@@ -309,8 +333,18 @@ async fn replace_file(tmp_path : String, path : String) -> String? {
 
 ///|
 /// Persist the store snapshot atomically: write `operators.json.tmp`, then
-/// rename it over `operators.json`.
+/// rename it over `operators.json`. Serialized across processes by the
+/// data-directory lock.
 pub async fn save_operator_store(
+  store : FileOperatorStore,
+) -> Result[Unit, @shared.OpforgeError] {
+  with_data_lock(store.data_dir, () => save_operator_store_unlocked(store))
+}
+
+///|
+/// Unlocked persistence body; callers must already hold the data-directory
+/// lock (see `save_operator_store`).
+async fn save_operator_store_unlocked(
   store : FileOperatorStore,
 ) -> Result[Unit, @shared.OpforgeError] {
   let dir = store.data_dir

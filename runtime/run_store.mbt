@@ -112,8 +112,19 @@ fn run_is_terminal(status : @shared.RunStatus) -> Bool {
 }
 
 ///|
-/// Persist a run record atomically to `runs/<run_id>/run.json`.
+/// Persist a run record atomically to `runs/<run_id>/run.json`, serialized
+/// across processes by the data-directory lock.
 pub async fn save_run_record(
+  data_dir : String,
+  record : @shared.RunRecord,
+) -> Result[Unit, @shared.OpforgeError] {
+  with_data_lock(data_dir, () => save_run_record_unlocked(data_dir, record))
+}
+
+///|
+/// Unlocked persistence body; callers must already hold the data-directory
+/// lock (see `save_run_record`).
+async fn save_run_record_unlocked(
   data_dir : String,
   record : @shared.RunRecord,
 ) -> Result[Unit, @shared.OpforgeError] {
@@ -150,6 +161,7 @@ pub async fn save_run_record(
 pub async fn load_run_record(
   data_dir : String,
   run_id : String,
+  migrations~ : Array[SchemaMigration] = [],
 ) -> Result[@shared.RunRecord, @shared.OpforgeError] {
   if !is_safe_component(run_id) {
     return Err(@shared.OpforgeError::validation("invalid run id '\{run_id}'"))
@@ -173,16 +185,35 @@ pub async fn load_run_record(
     ) {
     Err(_) => None
     Ok(json) => {
-      match json {
+      let json = match json {
         { "schema_version": String(version), .. } =>
           if version != @shared.SCHEMA_VERSION {
-            return Err(
-              @shared.OpforgeError::internal(
-                "run record '\{run_id}' has unsupported schema_version '\{version}'",
-              ),
-            )
+            if migrations.length() == 0 {
+              return Err(
+                @shared.OpforgeError::internal(
+                  "run record '\{run_id}' has unsupported schema_version '\{version}'",
+                ),
+              )
+            }
+            match
+              apply_migrations(
+                json,
+                version,
+                @shared.SCHEMA_VERSION,
+                migrations,
+              ) {
+              Err(_) =>
+                return Err(
+                  @shared.OpforgeError::internal(
+                    "run record '\{run_id}' has unsupported schema_version '\{version}'",
+                  ),
+                )
+              Ok(migrated) => migrated
+            }
+          } else {
+            json
           }
-        _ => ()
+        _ => json
       }
       Some(@json.from_json(json)) catch {
         _ => None
@@ -351,6 +382,7 @@ pub async fn generate_run_id(data_dir : String) -> String {
 pub async fn load_pipeline_by_id(
   data_dir : String,
   pipeline_id : String,
+  migrations~ : Array[SchemaMigration] = [],
 ) -> Result[@shared.PipelineDefinition, @shared.OpforgeError] {
   if !is_safe_component(pipeline_id) || is_reserved_pipeline_id(pipeline_id) {
     return Err(
@@ -380,16 +412,35 @@ pub async fn load_pipeline_by_id(
     ) {
     Err(_) => None
     Ok(json) => {
-      match json {
+      let json = match json {
         { "schema_version": String(version), .. } =>
           if version != @shared.SCHEMA_VERSION {
-            return Err(
-              @shared.OpforgeError::internal(
-                "pipeline '\{pipeline_id}' has unsupported schema_version '\{version}'",
-              ),
-            )
+            if migrations.length() == 0 {
+              return Err(
+                @shared.OpforgeError::internal(
+                  "pipeline '\{pipeline_id}' has unsupported schema_version '\{version}'",
+                ),
+              )
+            }
+            match
+              apply_migrations(
+                json,
+                version,
+                @shared.SCHEMA_VERSION,
+                migrations,
+              ) {
+              Err(_) =>
+                return Err(
+                  @shared.OpforgeError::internal(
+                    "pipeline '\{pipeline_id}' has unsupported schema_version '\{version}'",
+                  ),
+                )
+              Ok(migrated) => migrated
+            }
+          } else {
+            json
           }
-        _ => ()
+        _ => json
       }
       Some(@json.from_json(json)) catch {
         _ => None
@@ -439,8 +490,19 @@ pub async fn pipeline_exists(data_dir : String, pipeline_id : String) -> Bool {
 }
 
 ///|
-/// Persist a pipeline definition atomically to `pipelines/<id>.json`.
+/// Persist a pipeline definition atomically to `pipelines/<id>.json`,
+/// serialized across processes by the data-directory lock.
 pub async fn save_pipeline(
+  data_dir : String,
+  pipeline : @shared.PipelineDefinition,
+) -> Result[Unit, @shared.OpforgeError] {
+  with_data_lock(data_dir, () => save_pipeline_unlocked(data_dir, pipeline))
+}
+
+///|
+/// Unlocked persistence body; callers must already hold the data-directory
+/// lock (see `save_pipeline`).
+async fn save_pipeline_unlocked(
   data_dir : String,
   pipeline : @shared.PipelineDefinition,
 ) -> Result[Unit, @shared.OpforgeError] {

@@ -11,6 +11,7 @@ DATA=$(mktemp -d "${TMPDIR:-/tmp}/opforge-e2e-XXXXXX")
 PORT=$((20000 + ($$ % 20000)))
 BASE="http://127.0.0.1:${PORT}"
 BACKEND_PID=""
+BACKEND2_PID=""
 RUN_PID=""
 MCP_PID=""
 
@@ -23,6 +24,10 @@ cleanup() {
   if [ -n "$RUN_PID" ]; then
     kill "$RUN_PID" 2>/dev/null || true
     wait "$RUN_PID" 2>/dev/null || true
+  fi
+  if [ -n "$BACKEND2_PID" ]; then
+    kill "$BACKEND2_PID" 2>/dev/null || true
+    wait "$BACKEND2_PID" 2>/dev/null || true
   fi
   if [ -n "$BACKEND_PID" ]; then
     kill "$BACKEND_PID" 2>/dev/null || true
@@ -255,6 +260,94 @@ CODE=$?
 set -e
 [ "$CODE" -eq 1 ] || { echo "expected exit 1 for removed worker, got $CODE" >&2; exit 1; }
 grep -q 'NOT_FOUND' "$DATA/worker-gone.out"
+
+echo "==> concurrent data-dir writers (C2, 0.2.5)"
+# A second backend shares the SAME data directory. Worker registration is a
+# read-modify-write under the data-directory lock, so parallel registrants
+# through different processes must both persist (no lost updates, no
+# corruption). Pipeline saves are per-id files serialized by the same lock.
+PORT2=$((PORT + 1))
+BASE2="http://127.0.0.1:${PORT2}"
+OPFORGE_ADDR="127.0.0.1:${PORT2}" OPFORGE_DATA_DIR="$DATA" OPFORGE_NO_SEED=1 \
+  "$API" >"$DATA/backend2.log" 2>&1 &
+BACKEND2_PID=$!
+i=0
+while [ "$i" -lt 80 ]; do
+  if "$CLI" --server "$BASE2" operator list --json >"$DATA/health2.out" 2>"$DATA/health2.err"; then
+    break
+  fi
+  i=$((i + 1))
+  sleep 0.25
+done
+if [ "$i" -ge 80 ]; then
+  echo "second backend did not become ready" >&2
+  cat "$DATA/backend2.log" >&2 || true
+  cat "$DATA/health2.err" >&2 || true
+  exit 1
+fi
+for name in conc-a conc-b; do
+  cat >"$DATA/$name-worker.json" <<EOF
+{
+  "schema_version": "1.0",
+  "id": "e2e-$name",
+  "name": "E2E Concurrent $name",
+  "kind": "LocalProcess",
+  "capabilities": {"cpu": true, "gpu": false},
+  "max_parallel_steps": 1,
+  "heartbeat_timeout_ms": 60000,
+  "status": "Active",
+  "registered_at": "0",
+  "last_heartbeat_at": "0"
+}
+EOF
+  cat >"$DATA/$name-pipeline.json" <<EOF
+{
+  "schema_version": "1.0",
+  "id": "pipeline-e2e-$name",
+  "name": "E2E Concurrent $name",
+  "description": "",
+  "steps": [
+    {
+      "id": "count",
+      "operator_ref": {"id": "text.length", "version": "1.0.0"},
+      "params": {"text": ["StringValue", "hello"]},
+      "inputs": [],
+      "outputs": [{"name": "stats"}]
+    }
+  ],
+  "edges": []
+}
+EOF
+done
+"$CLI" --server "$BASE" worker register --file "$DATA/conc-a-worker.json" --json >"$DATA/conc-a.out" 2>&1 &
+CONC_A_PID=$!
+"$CLI" --server "$BASE2" worker register --file "$DATA/conc-b-worker.json" --json >"$DATA/conc-b.out" 2>&1 &
+CONC_B_PID=$!
+wait "$CONC_A_PID" || { echo "concurrent worker register A failed" >&2; cat "$DATA/conc-a.out" >&2; exit 1; }
+wait "$CONC_B_PID" || { echo "concurrent worker register B failed" >&2; cat "$DATA/conc-b.out" >&2; exit 1; }
+"$CLI" --server "$BASE" pipeline save --file "$DATA/conc-a-pipeline.json" --json >"$DATA/conc-pa.out" 2>&1 &
+CONC_PA_PID=$!
+"$CLI" --server "$BASE2" pipeline save --file "$DATA/conc-b-pipeline.json" --json >"$DATA/conc-pb.out" 2>&1 &
+CONC_PB_PID=$!
+wait "$CONC_PA_PID" || { echo "concurrent pipeline save A failed" >&2; cat "$DATA/conc-pa.out" >&2; exit 1; }
+wait "$CONC_PB_PID" || { echo "concurrent pipeline save B failed" >&2; cat "$DATA/conc-pb.out" >&2; exit 1; }
+"$CLI" --server "$BASE2" worker list --json >"$DATA/conc-workers.json"
+grep -q '"id":"e2e-conc-a"' "$DATA/conc-workers.json"
+grep -q '"id":"e2e-conc-b"' "$DATA/conc-workers.json"
+"$CLI" --server "$BASE" pipeline list --json >"$DATA/conc-pipelines.json"
+grep -q "pipeline-e2e-conc-a" "$DATA/conc-pipelines.json"
+grep -q "pipeline-e2e-conc-b" "$DATA/conc-pipelines.json"
+# Concurrent writes must not produce corruption backups.
+if ls "$DATA"/*.corrupt >/dev/null 2>&1; then
+  echo "unexpected .corrupt backup after concurrent writes" >&2
+  ls "$DATA"/*.corrupt >&2
+  exit 1
+fi
+"$CLI" --server "$BASE" worker remove e2e-conc-a --json >/dev/null
+"$CLI" --server "$BASE2" worker remove e2e-conc-b --json >/dev/null
+kill "$BACKEND2_PID" 2>/dev/null || true
+wait "$BACKEND2_PID" 2>/dev/null || true
+BACKEND2_PID=""
 
 echo "==> external Python adapter protocol (0.2.3)"
 PYTHON=""

@@ -6,7 +6,31 @@
 
 ### Planned
 
-- 0.2.5：C2 跨进程数据目录锁与 `schema_version` 迁移框架（Sprint 14）
+- 0.2.x 后续：算子注册表跨进程复制（tombstone/版本向量，见 `docs/persistence.md` §2.3 已知边界）
+
+## [0.2.5] - 0.2.x Sprint 14：C2 跨进程数据目录锁 + schema_version 迁移框架
+
+### Added
+
+- `runtime/data_lock.mbt`（新）：OS 级数据目录锁——`{data_dir}/.opforge.lock` + `File::try_lock(Exclusive)` 退避重试（10ms 起倍增封顶 50ms，默认超时 `DEFAULT_DATA_LOCK_TIMEOUT_MS=10000`ms → `ErrorCode::Timeout`）；进程死亡由 OS 自动释放，无陈旧锁。公开 `acquire_data_lock` / `DataLock::release` / `with_data_lock`（持锁执行、成功/失败均释放）/ `data_lock_path` / `DEFAULT_DATA_LOCK_TIMEOUT_MS`
+- `runtime/schema_migration.mbt`（新）：`SchemaMigration{from_version,to_version,migrate}` + `apply_migrations`——注册序 BFS 最短链、visited 防环、逐跳错误透传、**终态 schema_version 强制校验**；无路径/失败跳/终态不符均明确报错，绝不静默损坏
+- 四个写边界接入锁（私有 `*_unlocked` 变体防嵌套死锁）：`save_operator_store`、`save_workers`、`save_run_record`、`save_pipeline`；`register_worker`/`heartbeat_worker`/`remove_worker` 整个读-改-写持锁（锁内重读磁盘，跨进程无丢失更新）
+- 四个加载入口新增可选参数 `migrations? : Array[SchemaMigration] = []`：`load_operator_store`、`load_workers`、`load_run_record`、`load_pipeline_by_id`；空注册表行为与 0.2.4 逐字节一致，非空时旧版本先经迁移链
+- 测试 +21：`runtime/data_lock_wbtest.mbt`（7：获取/嵌套目录递归创建/竞争超时/释放/助手成功与错误/零超时/默认超时常量黄金断言）、`runtime/schema_migration_wbtest.mbt`（14：identity/单跳/多跳/无路径/环/失败跳/终态校验/终态缺版本/最短路径优先 + operator/worker/run/pipeline 四路径成功集成 + 四路径失败拒绝）
+- `scripts/e2e.sh` 新场景「concurrent data-dir writers (C2, 0.2.5)」：双 backend 共享数据目录，并行 worker 注册与 pipeline 保存，断言全部持久化且无 `.corrupt`
+- `docs/persistence.md`（新）：存储布局、锁机制/接入纪律/保证边界（含算子注册表跨进程复制与日志追加的已知边界）、迁移框架政策/API/注册示例
+- 规格包 `specs/014-sprint-0.2.5-c2-lock-migration/`、`sprints-0.2/sprint-0.2.5.md`、质量报告 `docs/quality/sprint-0.2.5.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.2.5`
+- `roadmap-0.2.md`：Sprint 14 收口（链接 + 已知边界说明）
+
+### Compatibility
+
+- 公开 API 全部 additive：新增 7 个公开项（`acquire_data_lock`/`DataLock::release`/`with_data_lock`/`data_lock_path`/`DEFAULT_DATA_LOCK_TIMEOUT_MS`/`apply_migrations`/`SchemaMigration`），4 个加载函数新增可选参数；`.mbti` 无破坏性变更。
+- 缺省行为零回归：空迁移注册表下加载/拒绝/`.corrupt` 备份流与 0.2.4 一致；读路径仍无锁（原子 tmp+rename 保证读完整性）。
+- 不引入新持久化格式；`SCHEMA_VERSION` 仍为 `1.0`。锁文件 `.opforge.lock` 为新增运行时文件（OS 建议锁，进程退出自动释放）。
 
 ## [0.2.4] - 0.2.x Sprint 13：测试系统全面加固（理论驱动）
 
