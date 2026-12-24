@@ -1000,6 +1000,38 @@ async test "validate step outputs rejects empty output file" {
 }
 
 ///|
+test "executor lookup helpers find steps attempts and bindings" {
+  let pipeline = @shared.PipelineDefinition::linear("p", "P", [
+    @shared.StepSpec::new("s1", @shared.OperatorRef::new("text.length")),
+    @shared.StepSpec::new("s2", @shared.OperatorRef::new("text.length")),
+  ])
+  match find_pipeline_step(pipeline, "s2") {
+    Some(step) => assert_eq(step.id, "s2")
+    None => abort("expected pipeline step s2")
+  }
+  assert_true(find_pipeline_step(pipeline, "missing") is None)
+  let base = @core.create_run_record("r", "p", 0L, ["s1", "s2"])
+  let steps = base.steps.map(fn(s) {
+    if s.step_id == "s1" {
+      { ..s, attempts: 3, }
+    } else {
+      s
+    }
+  })
+  let record = { ..base, steps, }
+  assert_eq(step_attempts(record, "s1"), 3)
+  assert_eq(step_attempts(record, "s2"), 0)
+  assert_eq(step_attempts(record, "missing"), 0)
+  let ordered : Array[@shared.PlannedStep] = []
+  let plan = @shared.ExecutionPlan::new("p", ordered, Map([]), [
+    @shared.DataBinding::new("s2", "out", Some("s1")),
+  ])
+  assert_eq(binding_source(plan, "s2", "out"), Some("s1"))
+  assert_eq(binding_source(plan, "s2", "missing"), None)
+  assert_eq(binding_source(plan, "missing", "out"), None)
+}
+
+///|
 test "validate execution names rejects unsafe step id" {
   let pipeline = @shared.PipelineDefinition::linear("p", "P", [
     @shared.StepSpec::new("bad/id", @shared.OperatorRef::new("text.length")),
