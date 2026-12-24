@@ -1043,6 +1043,41 @@ test "validate execution names rejects unsafe step id" {
 }
 
 ///|
+test "validate execution names rejects unsafe data names" {
+  let bad_input = @shared.PipelineDefinition::linear("p", "P", [
+    {
+      ..@shared.StepSpec::new("s", @shared.OperatorRef::new("text.length")),
+      inputs: [@shared.DataRef::new("../escape")],
+    },
+  ])
+  match validate_execution_names(bad_input) {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected unsafe input name error")
+  }
+  let bad_output = @shared.PipelineDefinition::linear("p", "P", [
+    {
+      ..@shared.StepSpec::new("s", @shared.OperatorRef::new("text.length")),
+      outputs: [@shared.DataRef::new("bad/out")],
+    },
+  ])
+  match validate_execution_names(bad_output) {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected unsafe output name error")
+  }
+  let valid = @shared.PipelineDefinition::linear("p", "P", [
+    {
+      ..@shared.StepSpec::new("s", @shared.OperatorRef::new("text.length")),
+      inputs: [@shared.DataRef::new("raw_text")],
+      outputs: [@shared.DataRef::new("stats")],
+    },
+  ])
+  match validate_execution_names(valid) {
+    Ok(_) => ()
+    Err(error) => abort("unexpected validation error: \{error.message}")
+  }
+}
+
+///|
 test "executor timeout helpers compute remaining and effective values" {
   let base = RunOptions::new()
   assert_eq(remaining_run_timeout(base, 0L, 100L), None)
