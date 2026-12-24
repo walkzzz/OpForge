@@ -6,7 +6,29 @@
 
 ### Planned
 
-- 0.2.3：外部算子适配协议与 C2 数据目录锁/迁移框架
+- 0.2.4：C2 跨进程数据目录锁与 `schema_version` 迁移框架
+
+## [0.2.3] - 0.2.x Sprint 12：外部算子适配协议
+
+### Added
+
+- `docs/external-adapter.md`（新）：形式化外部算子进程边界契约——环境变量（`OPFORGE_INPUT_DIR/OUTPUT_DIR/DATA_DIR/RUN_ID/STEP_ID/ATTEMPT`）、argv 占位符（`{data_dir}/{input_dir}/{output_dir}/{run_id}/{step_id}/{param.x}`）、输入/输出与退出码、日志捕获、超时/取消/重试、安全约束（无 shell/cwd 限制/NUL 与 `..` 拒绝/可选白名单）、路径可移植性（Windows `cygpath -m`）、端到端流程与约束限制
+- Python 参考包装器（仅标准库）：`examples/external/python/word_count.py`（`wc.json`）、`char_count.py`（`cc.json`）、`merge_stats.py`（`merged.json`），遵守 env I/O + 退出码契约
+- 示例算子描述符：`examples/operators/python_{word_count,char_count,merge_stats}.json`（`runtime_kind=Process` + `process_command`，`@ADAPTER_DIR@` 占位符）
+- 示例流水线：`examples/pipelines/python_parallel.json`（菱形 DAG：`wc`/`cc` 独立并行 → `merge` 汇聚）
+- 规格包 `specs/012-sprint-0.2.3-external-adapter/`、`sprints-0.2/sprint-0.2.3.md`、质量报告 `docs/quality/sprint-0.2.3.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.2.3`
+- `scripts/e2e.sh`：增「external Python adapter protocol」场景（python/python3 探测、`cygpath -m` 路径、注册三算子、校验/保存/并行运行、三输出存在性断言）
+- `roadmap-0.2.md`：Sprint 12 聚焦外部适配协议（0.2.3），C2 数据目录锁/迁移框架移至 Sprint 13（0.2.4）；M8 外部生态起步
+- README：特性/示例/文档表引用外部算子适配协议
+
+### Compatibility
+
+- 无引擎执行机制改动：外部算子复用既有 `Process` 契约（`runtime/process_worker.mbt`、`runtime/executor.mbt`），所有新增为文档/示例/e2e，additive 可回滚。
+- 不引入新持久化格式；`schema_version` 策略不变。既有 API/MCP/CLI 契约与缺省行为零回归。
 
 ## [0.2.2] - 0.2.x Sprint 11：Worker 注册与健康检查
 

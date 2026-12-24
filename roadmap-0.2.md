@@ -39,7 +39,10 @@
 | --- | --- | --- | --- | --- |
 | [Sprint 10](sprints-0.2/sprint-0.2.1.md) | `0.2.1` | 并行调度 MVP | `ExecutionPlan.parallel_groups`、引擎按层并行（`max_parallel_steps`）、三形态参数接入 | 菱形 DAG 并行运行可复现；默认串行行为零回归；全门禁绿 |
 | [Sprint 11](sprints-0.2/sprint-0.2.2.md) | `0.2.2` | Worker 注册与健康检查 | Worker 描述/注册/心跳/读时派生健康/超时摘除，运行准入路由（`worker_id`，准入与执行分离） | Worker 生命周期 API/CLI/MCP + 心跳超时/准入回归测试全绿；不传 worker_id 零回归 |
-| Sprint 12 | `0.2.3` | 外部算子适配协议 | 适配协议文档、Python 包装器参考实现、C2 数据目录锁与迁移框架 | Python 算子经注册→校验→并行运行端到端通过 |
+| [Sprint 12](sprints-0.2/sprint-0.2.3.md) | `0.2.3` | 外部算子适配协议 | 适配协议文档（`docs/external-adapter.md`）、Python 包装器参考实现、示例算子/菱形流水线、e2e 端到端场景 | Python 算子经注册→校验→并行运行端到端通过 |
+| Sprint 13 | `0.2.4` | C2 数据目录锁与迁移框架 | 跨进程数据目录锁、`schema_version` 迁移框架（0.1.x backlog C2） | 并发写数据目录无损坏；格式变更经迁移框架而非静默改格式 |
+
+> 排序说明（Sprint 12 决策）：C2 是「未来持久化格式变更」的前置守卫，非外部算子接入的前置；故 0.2.3 先兑现 M8（外部生态起步），C2 移至 0.2.4。0.2.3 不引入新持久化格式，`schema_version` 策略不变。
 
 每个 Sprint 沿用 0.1.x 的 SDD 流程（Specify → Clarify → Plan → Tasks → RGR → Verify → Release）与质量门禁（`docs/sdd.md`、roadmap.md §3.4/§3.5）。
 

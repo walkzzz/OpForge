@@ -1,0 +1,33 @@
+{
+  "schema_version": "1.0",
+  "id": "pipeline-python-parallel",
+  "name": "Python parallel stats",
+  "description": "Diamond DAG: two independent external Python adapters run in the same parallel group, then merge",
+  "steps": [
+    {
+      "id": "wc",
+      "operator_ref": {"id": "python.word_count"},
+      "params": {},
+      "inputs": [{"name": "raw_text"}],
+      "outputs": [{"name": "wc.json"}]
+    },
+    {
+      "id": "cc",
+      "operator_ref": {"id": "python.char_count"},
+      "params": {},
+      "inputs": [{"name": "raw_text"}],
+      "outputs": [{"name": "cc.json"}]
+    },
+    {
+      "id": "merge",
+      "operator_ref": {"id": "python.merge_stats"},
+      "params": {},
+      "inputs": [{"name": "wc.json"}, {"name": "cc.json"}],
+      "outputs": [{"name": "merged.json"}]
+    }
+  ],
+  "edges": [
+    {"from_step": "wc", "to_step": "merge"},
+    {"from_step": "cc", "to_step": "merge"}
+  ]
+}

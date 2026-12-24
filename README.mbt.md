@@ -2,7 +2,7 @@
 
 opforge 是一个使用 MoonBit 全栈开发的通用异构数据处理算子库与智能编排平台（`0.2.x` 迭代中）。
 
-当前版本（`0.2.2`）：在 0.1.x 稳定版（安全、可观测性、兼容性、性能基线）基础上，0.2.1 引入 DAG 并行调度（`ExecutionPlan.parallel_groups` 拓扑分层 + 引擎按层并行，`max_parallel_steps` 可配，缺省串行零回归）；0.2.2 引入 Worker 注册与健康检查（`WorkerDescriptor` 模型、`workers.json` 生命周期存储、心跳/读时派生健康/超时摘除、运行准入路由 `worker_id`，准入与执行分离），API/CLI/MCP 三形态接入。子进程 direct argv/无 shell、程序路径与参数 NUL/`..` 校验、cwd 词法规范化、`OPFORGE_ALLOWED_PROGRAMS` 白名单；HTTP 请求超时（`OPFORGE_REQUEST_TIMEOUT_MS`）、并发上限（`OPFORGE_MAX_CONCURRENCY`）与内部错误脱敏；统一 JSON 深度/大小限制（1 MiB / 64 层）；结构化 JSON 日志（stderr、`OPFORGE_LOG_LEVEL`、请求/运行 id 与错误码）；持久化数据 `schema_version` 严格校验与损坏备份；性能基线工具 `tools/perf`；`make e2e` 覆盖成功/校验失败/执行失败/超时/取消/并行/Worker/MCP。安全审计见 [docs/security.md](docs/security.md)，性能基线见 [docs/performance.md](docs/performance.md)，已知限制见 [docs/known-issues.md](docs/known-issues.md)，MCP 接入见 [docs/mcp.md](docs/mcp.md)，Web 手测见 [docs/web-manual-test.md](docs/web-manual-test.md)，全接口见 [docs/api.md](docs/api.md)，执行模型见 [docs/execution.md](docs/execution.md)，Worker 生命周期见 [docs/workers.md](docs/workers.md)，DSL 见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)。
+当前版本（`0.2.3`）：在 0.1.x 稳定版（安全、可观测性、兼容性、性能基线）基础上，0.2.1 引入 DAG 并行调度（`ExecutionPlan.parallel_groups` 拓扑分层 + 引擎按层并行，`max_parallel_steps` 可配，缺省串行零回归）；0.2.2 引入 Worker 注册与健康检查（`WorkerDescriptor` 模型、`workers.json` 生命周期存储、心跳/读时派生健康/超时摘除、运行准入路由 `worker_id`，准入与执行分离），API/CLI/MCP 三形态接入；0.2.3 定义外部算子适配协议（`Process` 进程边界契约形式化 + Python 参考包装器，注册→校验→并行运行端到端，见 [docs/external-adapter.md](docs/external-adapter.md)）。子进程 direct argv/无 shell、程序路径与参数 NUL/`..` 校验、cwd 词法规范化、`OPFORGE_ALLOWED_PROGRAMS` 白名单；HTTP 请求超时（`OPFORGE_REQUEST_TIMEOUT_MS`）、并发上限（`OPFORGE_MAX_CONCURRENCY`）与内部错误脱敏；统一 JSON 深度/大小限制（1 MiB / 64 层）；结构化 JSON 日志（stderr、`OPFORGE_LOG_LEVEL`、请求/运行 id 与错误码）；持久化数据 `schema_version` 严格校验与损坏备份；性能基线工具 `tools/perf`；`make e2e` 覆盖成功/校验失败/执行失败/超时/取消/并行/Worker/外部 Python 算子/MCP。安全审计见 [docs/security.md](docs/security.md)，性能基线见 [docs/performance.md](docs/performance.md)，已知限制见 [docs/known-issues.md](docs/known-issues.md)，MCP 接入见 [docs/mcp.md](docs/mcp.md)，Web 手测见 [docs/web-manual-test.md](docs/web-manual-test.md)，全接口见 [docs/api.md](docs/api.md)，执行模型见 [docs/execution.md](docs/execution.md)，Worker 生命周期见 [docs/workers.md](docs/workers.md)，DSL 见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)。
 
 ## 快速开始
 
@@ -40,6 +40,9 @@ moon run cmd/main --target native -- worker list --json
 moon run cmd/main --target native -- worker heartbeat local-1
 moon run cmd/main --target native -- run start --pipeline-id pipeline-count-text --worker-id local-1 --json
 moon run cmd/main --target native -- worker remove local-1
+# 外部 Python 算子（0.2.3）：脚本路径替换为绝对路径后注册，菱形流水线并行运行，详见 docs/external-adapter.md
+moon run cmd/main --target native -- operator register --file examples/operators/python_word_count.json
+moon run cmd/main --target native -- run start --pipeline-id pipeline-python-parallel --max-parallel-steps 2 --json
 moon run cmd/main --target native -- run get demo-run
 moon run cmd/main --target native -- run logs demo-run --offset 0
 moon run cmd/main --target native -- run cancel demo-run
@@ -184,6 +187,7 @@ sh scripts/push.sh
 - 流水线 DSL 与校验规则：[docs/pipeline-dsl.md](docs/pipeline-dsl.md)
 - 执行模型与子进程契约：[docs/execution.md](docs/execution.md)
 - Worker 生命周期：[docs/workers.md](docs/workers.md)
+- 外部算子适配协议：[docs/external-adapter.md](docs/external-adapter.md)
 - MCP 服务端接入文档：[docs/mcp.md](docs/mcp.md)
 - Web 控制台手测清单：[docs/web-manual-test.md](docs/web-manual-test.md)
 - 测试系统规范：[docs/testing-system.md](docs/testing-system.md)

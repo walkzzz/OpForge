@@ -256,6 +256,33 @@ set -e
 [ "$CODE" -eq 1 ] || { echo "expected exit 1 for removed worker, got $CODE" >&2; exit 1; }
 grep -q 'NOT_FOUND' "$DATA/worker-gone.out"
 
+echo "==> external Python adapter protocol (0.2.3)"
+PYTHON=""
+for cand in python python3; do
+  if command -v "$cand" >/dev/null 2>&1; then PYTHON="$cand"; break; fi
+done
+[ -n "$PYTHON" ] || { echo "python/python3 not found on PATH (required for external adapter scenario)" >&2; exit 1; }
+ADAPTER_DIR="$PWD/examples/external/python"
+if command -v cygpath >/dev/null 2>&1; then ADAPTER_DIR=$(cygpath -m "$ADAPTER_DIR"); fi
+for op in python_word_count python_char_count python_merge_stats; do
+  sed -e "s|@ADAPTER_DIR@|$ADAPTER_DIR|g" -e "s|\"program\": \"python\"|\"program\": \"$PYTHON\"|" \
+    "examples/operators/$op.json" > "$DATA/$op.json"
+  "$CLI" --server "$BASE" operator register --file "$DATA/$op.json" --json >/dev/null
+done
+"$CLI" --server "$BASE" pipeline validate --file examples/pipelines/python_parallel.json --json >"$DATA/py-validate.json"
+grep -q '"valid":true' "$DATA/py-validate.json"
+"$CLI" --server "$BASE" pipeline save --file examples/pipelines/python_parallel.json --json >/dev/null
+"$CLI" --server "$BASE" run start --pipeline-id pipeline-python-parallel --run-id run-e2e-py --max-parallel-steps 2 --json >"$DATA/py-run.json"
+grep -q '"status":"Succeeded"' "$DATA/py-run.json"
+"$CLI" --server "$BASE" run get run-e2e-py | grep -q "status=succeeded"
+PYSTEPS="$DATA/runs/run-e2e-py/steps"
+[ -f "$PYSTEPS/wc/output/wc.json" ] || { echo "missing python wc.json output" >&2; exit 1; }
+[ -f "$PYSTEPS/cc/output/cc.json" ] || { echo "missing python cc.json output" >&2; exit 1; }
+[ -f "$PYSTEPS/merge/output/merged.json" ] || { echo "missing python merged.json output" >&2; exit 1; }
+grep -q '"words"' "$PYSTEPS/wc/output/wc.json"
+grep -q '"chars"' "$PYSTEPS/cc/output/cc.json"
+grep -q 'wc.json' "$PYSTEPS/merge/output/merged.json"
+
 echo "==> cancelling a running pipeline"
 "$CLI" --server "$BASE" run start --pipeline-id pipeline-e2e-slow --run-id run-e2e-cancel --json >"$DATA/cancel-run.json" 2>"$DATA/cancel-run.err" &
 RUN_PID=$!

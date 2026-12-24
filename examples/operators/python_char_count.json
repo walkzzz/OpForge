@@ -1,0 +1,20 @@
+{
+  "schema_version": "1.0",
+  "id": "python.char_count",
+  "name": "Python Char Count",
+  "version": "1.0.0",
+  "category": "text",
+  "modalities": ["text"],
+  "description": "Count characters via an external Python adapter (opforge external adapter protocol)",
+  "tags": ["text", "process", "python", "external"],
+  "runtime_kind": "Process",
+  "params": [],
+  "capabilities": {"cpu": true, "gpu": false},
+  "status": "Active",
+  "created_at": "1700000000000",
+  "updated_at": "1700000001000",
+  "process_command": {
+    "program": "python",
+    "args": ["@ADAPTER_DIR@/char_count.py"]
+  }
+}

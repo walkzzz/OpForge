@@ -11,7 +11,7 @@ pub const DEFAULT_JSON_MAX_CHARS : Int32 = 1048576
 
 pub const DEFAULT_JSON_MAX_DEPTH : Int32 = 64
 
-pub const OPFORGE_VERSION : String = "0.2.2"
+pub const OPFORGE_VERSION : String = "0.2.3"
 
 pub const SCHEMA_VERSION : String = "1.0"
 
