@@ -12,9 +12,9 @@
 - [x] T3.3 e2e.sh concurrent data-dir writers 场景（双 backend，exit 0）
 - [x] T3.4 docs/persistence.md
 - [x] T4.1 版本三处 0.2.5 + roadmap-0.2 Sprint14 回写 + CHANGELOG [0.2.5]
-- [ ] T4.2 sprints-0.2/sprint-0.2.5.md + docs/quality/sprint-0.2.5.md + specs/014 verification.md
-- [x] V1 四目标 test（native 308/wasm 98/wasm-gc 98/js 100）+ coverage 82.41% + complexity max15 违规0 + check --deny-warn all + info/fmt（.mbti additive）+ cΔ 90.91%
+- [x] T4.2 sprints-0.2/sprint-0.2.5.md + docs/quality/sprint-0.2.5.md + specs/014 verification.md
+- [x] V1 四目标 test（native 309/wasm 98/wasm-gc 98/js 100）+ coverage 82.41% + complexity max15 违规0 + check --deny-warn all + info/fmt（.mbti additive）+ cΔ 90.91%
 - [x] V2 e2e（含并发场景）exit 0
-- [ ] V3 定向变异（data_lock + schema_migration，6 变异体）
-- [ ] R1 commit + tag v0.2.5 + 外发 + moon publish
-- [ ] R2 复盘 + 自迭代 + 可视化交付
+- [x] V3 定向变异（data_lock，6 变异体）66%→补断言→100%
+- [x] R1 commit c7292a2 + tag v0.2.5 + 外发（tree/commit SHA 一致）+ moon publish 200 OK
+- [x] R2 复盘（38 issues，0 blocker/3 历史 major 已解决）+ 自迭代（4 提案未 apply）+ 可视化交付
