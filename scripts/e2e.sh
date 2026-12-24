@@ -271,7 +271,15 @@ grep -q "CONNECTION_ERROR" "$DATA/conn.json"
 echo "==> MCP stdio handshake and tool flow"
 MCP_IN="$DATA/mcp.in"
 mkfifo "$MCP_IN"
-"$MCP" --data-dir "$DATA" <"$MCP_IN" >"$DATA/mcp.out" 2>"$DATA/mcp.err" &
+case "$(uname -s 2>/dev/null || echo unknown)" in
+  MINGW*|MSYS*|CYGWIN*)
+    # Native Windows executables cannot open MSYS FIFOs directly; bridge via a pipe.
+    cat <"$MCP_IN" | "$MCP" --data-dir "$DATA" >"$DATA/mcp.out" 2>"$DATA/mcp.err" &
+    ;;
+  *)
+    "$MCP" --data-dir "$DATA" <"$MCP_IN" >"$DATA/mcp.out" 2>"$DATA/mcp.err" &
+    ;;
+esac
 MCP_PID=$!
 exec 3>"$MCP_IN"
 NEXT_ID=1000
