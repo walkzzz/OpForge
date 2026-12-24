@@ -1,27 +1,35 @@
 # Changelog
 
-本文件记录 opforge 的所有重要变更，格式遵循 Keep a Changelog，版本号遵循 0.1.x 迭代计划（见 [roadmap.md](roadmap.md)）。
+本文件记录 opforge 的所有重要变更，格式遵循 Keep a Changelog，版本号遵循迭代计划（0.1.x 见 [roadmap.md](roadmap.md)，0.2.x 见 [roadmap-0.2.md](roadmap-0.2.md)）。
 
 ## [Unreleased]
 
+### Planned
+
+- 0.2.2：Worker 注册与健康检查；0.2.3：外部算子适配协议与 C2 数据目录锁/迁移框架
+
+## [0.2.1] - 0.2.x Sprint 10：并行调度 MVP
+
 ### Added
 
-- `cmd/main/cli_wbtest.mbt`：新增 7 个 CLI 回归测试（`format_error_output`/`format_connection_error`/`format_version_output` 双模式、`exit_code_for_status` 状态码分桶、`build_pipeline_put_request`、`strip_trailing_slashes` 边界、`extract_pipeline_id` 非法输入）；native 测试 178→185
-- `docs/quality/enhancement-2026-12-23.md`：本轮质量与工程卫生加固报告（前后指标、验证命令、后续 backlog）
-- 累计质量增强：native 测试 178→209（+31），未覆盖行 572→492，业务包覆盖率 85.20%（≥80% 门禁），圈复杂度违规 0，共 21 次增强提交（详见 docs/quality/enhancement-2026-12-23.md）
+- `shared.ExecutionPlan.parallel_groups`：确定性拓扑分层（组间层号升序、组内按 ordered_steps 相对序；不相交且覆盖全部步骤）；`ExecutionPlan::new` 签名不变，默认每步一组（保守顺序分组）；计划不持久化，新增输出字段为 additive
+- `core/parallel.mbt`：最长路径分层算法（`compute_parallel_groups`），计划构建时填充真实分层
+- `runtime/parallel_executor.mbt`：层同步并行执行——层间串行、层内按 `max_parallel_steps` 分批并发（async TaskGroup）；批内任务只做 IO，全部 RunRecord 状态迁移由单一所有者在批间顺序应用（单写者不变量）；失败/重试/取消/超时语义与串行一致
+- `runtime.RunOptions.max_parallel_steps`（默认 1=串行零回归）；`shared.RunRequest.max_parallel_steps` 可选字段（≤0 → 422）
+- CLI `run start --max-parallel-steps <n>`（正整数校验，非法退出码 2）；MCP `run_pipeline` 参数白名单与 inputSchema 增补 `max_parallel_steps`（integer, minimum 1）
+- 测试夹具 `tools/stepfix`（互等/延时/失败模式进程，仅测试用）；`runtime/parallel_wbtest.mbt` 7 组并行回归（互等夹具证明真实重叠、并发上限、失败停止跳层、重试、取消、超时、线性兼容）；core 六类 DAG 分层黄金用例；shared/backend/cli/mcp 契约测试
+- `scripts/e2e.sh` 并行场景（fan-out 流水线 `--max-parallel-steps 2` 运行成功 + 非法并行度退出码 2）
+- 文档：`roadmap-0.2.md`、`sprints-0.2/sprint-0.2.1.md`、规格包 `specs/010-sprint-0.2.1-parallel-scheduling/`、`docs/execution.md §1.2`、`docs/api.md`/`docs/mcp.md`/README 并行参数说明、质量报告 `docs/quality/sprint-0.2.1.md`
 
 ### Changed
 
-- `.githooks/pre-commit`：在 `moon check --deny-warn --target all` 之外增加 `moon fmt --check`，拦截未格式化提交
-- `scripts/ci/{stable_check,quality}.yml`：与 `.github/workflows/` 同步（补齐 e2e job），消除陈旧副本漂移
-- `.github/workflows/stable_check.yml`：格式检查步骤增加 `moon info` + `git diff --exit-code`（接口 `.mbti` 漂移检查，落实 roadmap §3.4）
-- `tools/perf/main.mbt`：拆分 `main` 为计时辅助函数（原 16，现 ≤15），并将 `tools/perf` 纳入复杂度门禁扫描路径
-- `scripts/coverage-gate.sh` + Makefile `coverage-gate` + CI `coverage-gate` 作业：业务包行覆盖率门禁（≥80%，排除 tools/*）
-- `CHANGELOG.md`：合并重复的 `## [0.1.1]` 两张标题为单节
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.2.1`
+- backend 计划 API 黄金快照增补 `parallel_groups` 字段（契约 additive，消费方按旧方式顺序消费仍然正确）
+- `mcp/mcp_wbtest.mbt` 轮询预算 1200→3000 次（并发测试拥塞下的时序稳健性，断言不变）
 
-### Planned
+### Known limitations
 
-- 无（0.1.x 稳定版 `v0.1.10` 已发布；下一阶段 0.2.x）
+- 层尾屏障：批内步骤状态迁移在整批结束后落盘，批执行期间批内步骤均显示 Running；完全异步事件驱动调度留待后续版本
 
 ## [0.1.10] - 0.1.x 稳定性与覆盖率加固
 
@@ -29,11 +37,19 @@
 
 - `frontend/frontend_wbtest.mbt`：前端 JS 目标纯函数测试（视图标签辅助、API 基址解析、结果包装与滚动消息映射），结束 `frontend` 包 0 测试状态
 - 测试补强（仅测试文件，无产品契约变更）：`cmd/main/cli_wbtest.mbt` 覆盖 CLI 解析错误与请求构造分支；`console/model_wbtest.mbt` 覆盖导航与流水线缺数据/无错误载荷分支；`core/validation_wbtest.mbt` 覆盖祖先图与计划构造缺省分支；`mcp/mcp_wbtest.mbt` 覆盖 7 个 MCP 工具参数校验与报告消息分支
+- `cmd/main/cli_wbtest.mbt`：新增 7 个 CLI 回归测试（`format_error_output`/`format_connection_error`/`format_version_output` 双模式、`exit_code_for_status` 状态码分桶、`build_pipeline_put_request`、`strip_trailing_slashes` 边界、`extract_pipeline_id` 非法输入）
+- `docs/quality/enhancement-2026-12-23.md`：质量与工程卫生加固报告（前后指标、验证命令、后续 backlog）
 - 业务包行覆盖率 80.75%→83.01%，全目标测试 wasm 85/85、wasm-gc 85/85、js 87/87、native 238/238
 
 ### Changed
 
 - `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.1.10`，健康检查黄金字符串同步
+- `.githooks/pre-commit`：在 `moon check --deny-warn --target all` 之外增加 `moon fmt --check`，拦截未格式化提交
+- `scripts/ci/{stable_check,quality}.yml`：与 `.github/workflows/` 同步（补齐 e2e job），消除陈旧副本漂移
+- `.github/workflows/stable_check.yml`：格式检查步骤增加 `moon info` + `git diff --exit-code`（接口 `.mbti` 漂移检查，落实 roadmap §3.4）
+- `tools/perf/main.mbt`：拆分 `main` 为计时辅助函数（原 16，现 ≤15），并将 `tools/perf` 纳入复杂度门禁扫描路径
+- `scripts/coverage-gate.sh` + Makefile `coverage-gate` + CI `coverage-gate` 作业：业务包行覆盖率门禁（≥80%，排除 tools/*）
+- `CHANGELOG.md`：合并重复的 `## [0.1.1]` 两张标题为单节
 
 ## [0.1.9] - 0.1.x Sprint 9（0.1.x 稳定版）
 

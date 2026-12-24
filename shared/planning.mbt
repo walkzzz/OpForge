@@ -145,6 +145,9 @@ pub fn DataBinding::new(
 
 ///|
 /// Deterministic execution plan produced from a valid pipeline definition.
+/// `parallel_groups` lists topological levels: steps within one group have no
+/// dependencies on each other and may run concurrently; groups must run in
+/// order. Groups are disjoint and cover every step in `ordered_steps`.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct ExecutionPlan {
   schema_version : String
@@ -152,6 +155,7 @@ pub(all) struct ExecutionPlan {
   ordered_steps : Array[PlannedStep]
   step_params : Map[String, Map[String, ParamValue]]
   data_bindings : Array[DataBinding]
+  parallel_groups : Array[Array[String]]
 }
 
 ///|
@@ -167,17 +171,25 @@ pub extend ExecutionPlan with ToJson::{to_json}
 pub extend ExecutionPlan with @moonbitlang/core/json.FromJson::{from_json}
 
 ///|
+/// Create a plan with a conservative sequential grouping (one step per
+/// group, in `ordered_steps` order). Plan builders override
+/// `parallel_groups` with the real topological levels.
 pub fn ExecutionPlan::new(
   pipeline_id : String,
   ordered_steps : Array[PlannedStep],
   step_params : Map[String, Map[String, ParamValue]],
   data_bindings : Array[DataBinding],
 ) -> ExecutionPlan {
+  let parallel_groups : Array[Array[String]] = []
+  for step in ordered_steps {
+    parallel_groups.push([step.step_id])
+  }
   {
     schema_version: SCHEMA_VERSION,
     pipeline_id,
     ordered_steps,
     step_params,
     data_bindings,
+    parallel_groups,
   }
 }

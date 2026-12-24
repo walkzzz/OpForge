@@ -1,15 +1,23 @@
 ///|
-/// Execution options for a pipeline run.
+/// Execution options for a pipeline run. `max_parallel_steps` bounds the
+/// number of independent steps executed concurrently within one parallel
+/// group; values <= 1 keep the classic sequential execution path.
 #derive(Eq, Debug)
 pub(all) struct RunOptions {
   timeout_ms : Int32?
   run_timeout_ms : Int32?
   max_retries : Int32
+  max_parallel_steps : Int32
 }
 
 ///|
 pub fn RunOptions::new() -> RunOptions {
-  { timeout_ms: None, run_timeout_ms: None, max_retries: 0, }
+  {
+    timeout_ms: None,
+    run_timeout_ms: None,
+    max_retries: 0,
+    max_parallel_steps: 1,
+  }
 }
 
 ///|
@@ -1120,6 +1128,11 @@ pub async fn[T : @core.OperatorStore] execute_submitted_pipeline_run(
     Err(error) => return Err(error)
   }
   log_runtime(@shared.LogLevel::Info, "run started", Some(run_id), None)
+  if options.max_parallel_steps > 1 {
+    return execute_parallel_run(
+      store, data_dir, pipeline, plan, record, options, run_started,
+    )
+  }
   for planned in plan.ordered_steps {
     match
       execute_step_with_retries(

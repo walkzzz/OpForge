@@ -21,6 +21,7 @@ test "ProcessCommand and RunRequest JSON roundtrip" {
     timeout_ms: Some(500),
     run_timeout_ms: Some(1000),
     max_retries: Some(2),
+    max_parallel_steps: Some(4),
   }
   let parsed_request : @shared.RunRequest = @json.from_json(
     @json.parse(request.to_json().stringify()),
@@ -33,6 +34,7 @@ test "ProcessCommand and RunRequest JSON roundtrip" {
   assert_eq(minimal.pipeline_id, Some("p"))
   assert_eq(minimal.pipeline, None)
   assert_eq(minimal.max_retries, None)
+  assert_eq(minimal.max_parallel_steps, None)
 }
 
 ///|

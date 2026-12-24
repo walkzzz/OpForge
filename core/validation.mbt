@@ -744,7 +744,15 @@ fn[T : OperatorStore] analyze_pipeline(
   validate_data_contracts(pipeline, nodes, graph, ctx)
   let report = @shared.ValidationReport::new(ctx.errors, ctx.warnings)
   if report.valid {
-    (report, build_plan_from_context(pipeline, nodes, topo, ctx))
+    let plan = match build_plan_from_context(pipeline, nodes, topo, ctx) {
+      Some(plan) =>
+        Some({
+          ..plan,
+          parallel_groups: compute_parallel_groups(topo, graph.rev),
+        })
+      None => None
+    }
+    (report, plan)
   } else {
     (report, None)
   }

@@ -139,10 +139,10 @@ async test "pipeline validate and plan API returns stable plan" {
     assert_eq(plan.ordered_steps.length(), 2)
     assert_eq(plan.ordered_steps[0].step_id, "clean")
     assert_eq(plan.ordered_steps[1].step_id, "count")
-    // Golden snapshot of the deterministic plan JSON.
+    // Golden snapshot of the deterministic plan JSON (0.2.1: + parallel_groups).
     assert_eq(
       plan.to_json().stringify(),
-      "{\"schema_version\":\"1.0\",\"pipeline_id\":\"pipeline-1\",\"ordered_steps\":[{\"step_id\":\"clean\",\"operator_id\":\"text.trim\",\"operator_version\":\"1.0.0\",\"runtime_kind\":\"Builtin\"},{\"step_id\":\"count\",\"operator_id\":\"text.length\",\"operator_version\":\"1.0.0\",\"runtime_kind\":\"Builtin\"}],\"step_params\":{\"clean\":{},\"count\":{\"max_chars\":[\"IntValue\",5]}},\"data_bindings\":[{\"step_id\":\"clean\",\"input_name\":\"raw_text\"},{\"step_id\":\"count\",\"input_name\":\"clean_text\",\"source_step\":\"clean\"}]}",
+      "{\"schema_version\":\"1.0\",\"pipeline_id\":\"pipeline-1\",\"ordered_steps\":[{\"step_id\":\"clean\",\"operator_id\":\"text.trim\",\"operator_version\":\"1.0.0\",\"runtime_kind\":\"Builtin\"},{\"step_id\":\"count\",\"operator_id\":\"text.length\",\"operator_version\":\"1.0.0\",\"runtime_kind\":\"Builtin\"}],\"step_params\":{\"clean\":{},\"count\":{\"max_chars\":[\"IntValue\",5]}},\"data_bindings\":[{\"step_id\":\"clean\",\"input_name\":\"raw_text\"},{\"step_id\":\"count\",\"input_name\":\"clean_text\",\"source_step\":\"clean\"}],\"parallel_groups\":[[\"clean\"],[\"count\"]]}",
     )
   })
 }

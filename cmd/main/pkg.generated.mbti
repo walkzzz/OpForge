@@ -130,6 +130,7 @@ pub(all) struct RunStartOptions {
   timeout_ms : Int32?
   run_timeout_ms : Int32?
   max_retries : Int32?
+  max_parallel_steps : Int32?
 }
 
 // Type aliases

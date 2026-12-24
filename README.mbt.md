@@ -32,6 +32,8 @@ moon run cmd/main --target native -- pipeline validate --file examples/pipelines
 moon run cmd/main --target native -- pipeline save --file examples/pipelines/count_text.json
 # 准备外部输入后再运行：data/inputs/raw_text
 moon run cmd/main --target native -- run start --pipeline-id pipeline-count-text --run-id demo-run --json
+# 并行运行（0.2.1）：同一并行分组内最多 2 个独立步骤并发，缺省串行
+moon run cmd/main --target native -- run start --pipeline-id pipeline-count-text --max-parallel-steps 2 --json
 moon run cmd/main --target native -- run get demo-run
 moon run cmd/main --target native -- run logs demo-run --offset 0
 moon run cmd/main --target native -- run cancel demo-run

@@ -798,10 +798,21 @@ fn parse_run_options(
     Some(value) => value
     None => 0
   }
+  let max_parallel_steps = match request.max_parallel_steps {
+    Some(value) if value <= 0 =>
+      return Err(
+        @shared.OpforgeError::validation(
+          "max_parallel_steps must be a positive integer",
+        ),
+      )
+    Some(value) => value
+    None => 1
+  }
   Ok({
     timeout_ms: request.timeout_ms,
     run_timeout_ms: request.run_timeout_ms,
     max_retries,
+    max_parallel_steps,
   })
 }
 

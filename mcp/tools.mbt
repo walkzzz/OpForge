@@ -354,7 +354,17 @@ fn parse_run_options_arguments(
         value
       }
   }
-  Ok({ timeout_ms, run_timeout_ms, max_retries, })
+  let max_parallel_steps = match opt_int_field(obj, "max_parallel_steps") {
+    Err(message) => return Err(message)
+    Ok(None) => 1
+    Ok(Some(value)) =>
+      if value <= 0 {
+        return Err("max_parallel_steps must be a positive integer")
+      } else {
+        value
+      }
+  }
+  Ok({ timeout_ms, run_timeout_ms, max_retries, max_parallel_steps, })
 }
 
 ///|
@@ -366,6 +376,7 @@ async fn tool_run_pipeline(
   match
     ensure_allowed_arguments(obj, [
       "pipeline", "pipeline_id", "run_id", "timeout_ms", "run_timeout_ms", "max_retries",
+      "max_parallel_steps",
     ]) {
     Err(message) => return tool_validation(message)
     Ok(_) => ()

@@ -9,6 +9,7 @@ pub(all) struct RunRequest {
   timeout_ms : Int32?
   run_timeout_ms : Int32?
   max_retries : Int32?
+  max_parallel_steps : Int32?
 }
 
 ///|
@@ -32,6 +33,7 @@ pub fn RunRequest::new() -> RunRequest {
     timeout_ms: None,
     run_timeout_ms: None,
     max_retries: None,
+    max_parallel_steps: None,
   }
 }
 

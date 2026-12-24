@@ -650,3 +650,93 @@ test "validation graph helpers handle missing ancestor and param entries" {
     None => abort("expected a plan for resolved step")
   }
 }
+
+///|
+test "execution plan parallel groups follow topological levels" {
+  let store = validation_store()
+  // Diamond a -> {b, c} -> d with shuffled declaration order.
+  let diamond = {
+    ..@shared.PipelineDefinition::new("diamond", "Diamond"),
+    steps: [
+      step("d", "text.trim", None),
+      step("b", "text.trim", None),
+      step("c", "text.trim", None),
+      step("a", "text.trim", None),
+    ],
+    edges: [
+      @shared.StepEdge::new("a", "b"),
+      @shared.StepEdge::new("a", "c"),
+      @shared.StepEdge::new("b", "d"),
+      @shared.StepEdge::new("c", "d"),
+    ],
+  }
+  let diamond_plan = v_expect_ok(build_execution_plan(store, diamond))
+  assert_eq(diamond_plan.parallel_groups, [["a"], ["b", "c"], ["d"]])
+  // Deterministic across rebuilds.
+  let diamond_again = v_expect_ok(build_execution_plan(store, diamond))
+  assert_eq(diamond_again, diamond_plan)
+  // Linear chain: one step per level.
+  let linear = {
+    ..@shared.PipelineDefinition::new("linear", "Linear"),
+    steps: [step("trim", "text.trim", None), step("length", "text.trim", None)],
+    edges: [@shared.StepEdge::new("trim", "length")],
+  }
+  let linear_plan = v_expect_ok(build_execution_plan(store, linear))
+  assert_eq(linear_plan.parallel_groups, [["trim"], ["length"]])
+  // Wide fan-out a -> {b, c, d}: second level holds all independent steps.
+  let wide = {
+    ..@shared.PipelineDefinition::new("wide", "Wide"),
+    steps: [
+      step("a", "text.trim", None),
+      step("b", "text.trim", None),
+      step("c", "text.trim", None),
+      step("d", "text.trim", None),
+    ],
+    edges: [
+      @shared.StepEdge::new("a", "b"),
+      @shared.StepEdge::new("a", "c"),
+      @shared.StepEdge::new("a", "d"),
+    ],
+  }
+  let wide_plan = v_expect_ok(build_execution_plan(store, wide))
+  assert_eq(wide_plan.parallel_groups, [["a"], ["b", "c", "d"]])
+  // Two disconnected chains a->b and x->y: levels merge components.
+  let components = {
+    ..@shared.PipelineDefinition::new("components", "Components"),
+    steps: [
+      step("a", "text.trim", None),
+      step("b", "text.trim", None),
+      step("x", "text.trim", None),
+      step("y", "text.trim", None),
+    ],
+    edges: [@shared.StepEdge::new("a", "b"), @shared.StepEdge::new("x", "y")],
+  }
+  let components_plan = v_expect_ok(build_execution_plan(store, components))
+  assert_eq(components_plan.parallel_groups, [["a", "x"], ["b", "y"]])
+  // Isolated steps (allowed via options) all land in level 0.
+  let isolated = {
+    ..@shared.PipelineDefinition::new("isolated", "Isolated"),
+    steps: [step("a", "text.trim", None), step("b", "text.trim", None)],
+  }
+  let isolated_plan = v_expect_ok(
+    build_execution_plan_with_options(store, isolated, {
+      allow_isolated_steps: true,
+    }),
+  )
+  assert_eq(isolated_plan.parallel_groups, [["a", "b"]])
+  // Single step.
+  let single = {
+    ..@shared.PipelineDefinition::new("single", "Single"),
+    steps: [step("only", "text.trim", None)],
+  }
+  let single_plan = v_expect_ok(build_execution_plan(store, single))
+  assert_eq(single_plan.parallel_groups, [["only"]])
+}
+
+///|
+test "compute_parallel_groups handles empty and missing parents" {
+  assert_eq(compute_parallel_groups([], Map([])), [])
+  // Unknown parents (not in topo) are ignored defensively.
+  let groups = compute_parallel_groups(["s"], Map([("s", ["ghost"])]))
+  assert_eq(groups, [["s"]])
+}

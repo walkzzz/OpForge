@@ -307,6 +307,13 @@ fn run_pipeline_tool() -> Json {
     "max_retries",
     integer_property("Maximum retries per failed step", 0),
   )
+  properties.set(
+    "max_parallel_steps",
+    integer_property(
+      "Maximum independent steps executed concurrently (default 1 = sequential)",
+      1,
+    ),
+  )
   tool_definition(
     "run_pipeline",
     "Submit a pipeline run asynchronously and return its run_id immediately; poll get_run for status.",

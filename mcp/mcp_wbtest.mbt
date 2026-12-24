@@ -224,7 +224,9 @@ async fn mcp_wait_terminal(
   run_id : String,
 ) -> @shared.RunRecord {
   let mut record = mcp_get_run(group, store, run_id)
-  for _ in 0..<1200 {
+  // Generous budget: the async suite runs many process tests concurrently and
+  // event-loop starvation can stretch each 10ms sleep well beyond nominal.
+  for _ in 0..<3000 {
     if record.status == @shared.RunStatus::Succeeded ||
       record.status == @shared.RunStatus::Failed ||
       record.status == @shared.RunStatus::Cancelled {
@@ -762,6 +764,7 @@ async test "mcp validate run poll logs and cancel flow" {
       let run_line = mcp_tool_line(30, "run_pipeline", {
         "pipeline": pipeline_json,
         "run_id": "run-mcp-1",
+        "max_parallel_steps": 2,
       })
       let run_payload = mcp_tool_success(
         mcp_parse_response(handle_rpc_line(group, store, run_line)),
@@ -1098,10 +1101,32 @@ test "run options and pipeline decode helpers cover branches" {
         ("timeout_ms", Json::number(100.0)),
         ("run_timeout_ms", Json::number(200.0)),
         ("max_retries", Json::number(2.0)),
+        ("max_parallel_steps", Json::number(3.0)),
       ]),
     ) {
-    Ok(_) => ()
+    Ok(options) => assert_eq(options.max_parallel_steps, 3)
     Err(e) => abort("expected ok options: \{e}")
+  }
+  // default parallelism is sequential
+  match parse_run_options_arguments(Map([])) {
+    Ok(options) => assert_eq(options.max_parallel_steps, 1)
+    Err(e) => abort("expected default options: \{e}")
+  }
+  // non-positive max_parallel_steps -> Err
+  match
+    parse_run_options_arguments(
+      Map([("max_parallel_steps", Json::number(0.0))]),
+    ) {
+    Err(_) => ()
+    Ok(_) => abort("expected zero parallelism error")
+  }
+  // bad max_parallel_steps type -> Err
+  match
+    parse_run_options_arguments(
+      Map([("max_parallel_steps", Json::string("x"))]),
+    ) {
+    Err(_) => ()
+    Ok(_) => abort("expected bad parallelism type error")
   }
   // bad timeout type -> Err
   match parse_run_options_arguments(Map([("timeout_ms", Json::string("x"))])) {
@@ -1118,6 +1143,23 @@ test "run options and pipeline decode helpers cover branches" {
   match decode_pipeline_argument(Json::null()) {
     Err(_) => ()
     Ok(_) => abort("expected invalid pipeline error")
+  }
+}
+
+///|
+test "run_pipeline schema exposes max_parallel_steps" {
+  match run_pipeline_tool() {
+    {
+      "inputSchema": {
+        "properties": {
+          "max_parallel_steps": { "type": "integer", "minimum": 1, .. },
+          ..
+        },
+        ..
+      },
+      ..
+    } => ()
+    def => abort("missing max_parallel_steps schema: \{def.stringify()}")
   }
 }
 

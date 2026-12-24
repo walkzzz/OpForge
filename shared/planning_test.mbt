@@ -84,3 +84,43 @@ test "ExecutionPlan JSON roundtrip" {
   }
   assert_eq(missing, None)
 }
+
+///|
+test "ExecutionPlan parallel groups default and roundtrip" {
+  let steps = [
+    @shared.PlannedStep::new(
+      "a",
+      "text.trim",
+      "1.0.0",
+      @shared.RuntimeKind::Builtin,
+    ),
+    @shared.PlannedStep::new(
+      "b",
+      "text.trim",
+      "1.0.0",
+      @shared.RuntimeKind::Builtin,
+    ),
+    @shared.PlannedStep::new(
+      "c",
+      "text.length",
+      "1.0.0",
+      @shared.RuntimeKind::Builtin,
+    ),
+  ]
+  let plan = @shared.ExecutionPlan::new("p", steps, Map([]), [])
+  // Default is a conservative sequential grouping: one step per group,
+  // in ordered_steps order.
+  assert_eq(plan.parallel_groups, [["a"], ["b"], ["c"]])
+  let grouped : @shared.ExecutionPlan = {
+    ..plan,
+    parallel_groups: [["a", "b"], ["c"]],
+  }
+  let parsed : @shared.ExecutionPlan = @json.from_json(
+    @json.parse(grouped.to_json().stringify()),
+  )
+  assert_eq(parsed, grouped)
+  assert_eq(parsed.parallel_groups, [["a", "b"], ["c"]])
+  // An empty plan has no groups.
+  let empty = @shared.ExecutionPlan::new("e", [], Map([]), [])
+  assert_eq(empty.parallel_groups, [])
+}

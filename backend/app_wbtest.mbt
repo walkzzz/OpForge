@@ -228,6 +228,30 @@ test "run request decoding handles direct pipeline and wrapper" {
 }
 
 ///|
+test "run options parse max_parallel_steps with validation" {
+  let base = @shared.RunRequest::new()
+  match parse_run_options(base) {
+    Ok(options) => assert_eq(options.max_parallel_steps, 1)
+    Err(error) => abort("default options failed: \{error.message}")
+  }
+  match parse_run_options({ ..base, max_parallel_steps: Some(4), }) {
+    Ok(options) => assert_eq(options.max_parallel_steps, 4)
+    Err(error) => abort("positive parallelism failed: \{error.message}")
+  }
+  match parse_run_options({ ..base, max_parallel_steps: Some(0), }) {
+    Err(error) => {
+      assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      assert_true(error.message.contains("max_parallel_steps"))
+    }
+    Ok(_) => abort("expected zero parallelism rejection")
+  }
+  match parse_run_options({ ..base, max_parallel_steps: Some(-2), }) {
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+    Ok(_) => abort("expected negative parallelism rejection")
+  }
+}
+
+///|
 test "max body bytes configuration falls back to default" {
   assert_eq(resolve_max_body_bytes_from(None), DEFAULT_MAX_BODY_BYTES)
   assert_eq(resolve_max_body_bytes_from(Some("2048")), 2048)

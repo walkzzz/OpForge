@@ -19,7 +19,7 @@ test "unknown subcommand is reported" {
 ///|
 test "version text matches shared constant" {
   assert_eq(version_text(), "opforge \{@shared.OPFORGE_VERSION}")
-  assert_true(version_text().has_prefix("opforge 0.1."))
+  assert_true(version_text().has_prefix("opforge 0.2."))
 }
 
 ///|

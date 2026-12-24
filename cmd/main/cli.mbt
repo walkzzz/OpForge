@@ -8,6 +8,7 @@ pub(all) struct RunStartOptions {
   timeout_ms : Int32?
   run_timeout_ms : Int32?
   max_retries : Int32?
+  max_parallel_steps : Int32?
 }
 
 ///|
@@ -248,6 +249,9 @@ fn run_command() -> @argparse.Command {
       cli_option("timeout_ms", "timeout-ms", "Per-step timeout in ms"),
       cli_option("run_timeout_ms", "run-timeout-ms", "Total run timeout in ms"),
       cli_option("max_retries", "max-retries", "Maximum step retries"),
+      cli_option(
+        "max_parallel_steps", "max-parallel-steps", "Maximum concurrent independent steps (default 1)",
+      ),
     ]),
     @argparse.Command("list", about="List runs", options=[
       cli_option("status", "status", "Filter by run status"),
@@ -486,6 +490,16 @@ fn parse_run_start(leaf : @argparse.Matches) -> Result[CliOperation, String] {
     Err(message) => return Err(message)
     Ok(value) => value
   }
+  let max_parallel_steps = match
+    parse_optional_int(leaf, "max_parallel_steps", "max-parallel-steps") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  match max_parallel_steps {
+    Some(value) if value <= 0 =>
+      return Err("--max-parallel-steps must be a positive integer")
+    _ => ()
+  }
   Ok(
     RunStart({
       file,
@@ -494,6 +508,7 @@ fn parse_run_start(leaf : @argparse.Matches) -> Result[CliOperation, String] {
       timeout_ms,
       run_timeout_ms,
       max_retries,
+      max_parallel_steps,
     }),
   )
 }
@@ -748,6 +763,7 @@ fn build_run_start_body(
     timeout_ms: options.timeout_ms,
     run_timeout_ms: options.run_timeout_ms,
     max_retries: options.max_retries,
+    max_parallel_steps: options.max_parallel_steps,
   }
   match options.file {
     Some(_) => {

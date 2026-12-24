@@ -11,7 +11,7 @@ pub const DEFAULT_JSON_MAX_CHARS : Int32 = 1048576
 
 pub const DEFAULT_JSON_MAX_DEPTH : Int32 = 64
 
-pub const OPFORGE_VERSION : String = "0.1.10"
+pub const OPFORGE_VERSION : String = "0.2.1"
 
 pub const SCHEMA_VERSION : String = "1.0"
 
@@ -148,6 +148,7 @@ pub(all) struct ExecutionPlan {
   ordered_steps : Array[PlannedStep]
   step_params : Map[String, Map[String, ParamValue]]
   data_bindings : Array[DataBinding]
+  parallel_groups : Array[Array[String]]
 }
 pub fn ExecutionPlan::equal(Self, Self) -> Bool
 pub fn ExecutionPlan::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -488,6 +489,7 @@ pub(all) struct RunRequest {
   timeout_ms : Int32?
   run_timeout_ms : Int32?
   max_retries : Int32?
+  max_parallel_steps : Int32?
 }
 pub fn RunRequest::equal(Self, Self) -> Bool
 pub fn RunRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError

@@ -85,6 +85,7 @@ test "cli parse and request builders cover error and format branches" {
     timeout_ms: None,
     run_timeout_ms: None,
     max_retries: None,
+    max_parallel_steps: None,
   }
   assert_eq(
     build_run_start_body(start_without_body, None),
@@ -269,7 +270,8 @@ test "pipeline commands parse files and ids" {
 test "run commands parse start options logs and list filters" {
   let started = require_operation([
     "run", "start", "--file", "pipeline.json", "--run-id", "run-1", "--timeout-ms",
-    "150", "--run-timeout-ms", "900", "--max-retries", "2",
+    "150", "--run-timeout-ms", "900", "--max-retries", "2", "--max-parallel-steps",
+    "3",
   ])
   assert_eq(
     started,
@@ -280,6 +282,7 @@ test "run commands parse start options logs and list filters" {
       timeout_ms: Some(150),
       run_timeout_ms: Some(900),
       max_retries: Some(2),
+      max_parallel_steps: Some(3),
     }),
   )
   assert_eq(
@@ -291,8 +294,17 @@ test "run commands parse start options logs and list filters" {
       timeout_ms: None,
       run_timeout_ms: None,
       max_retries: None,
+      max_parallel_steps: None,
     }),
   )
+  match
+    parse_cli(
+      ["run", "start", "--file", "a.json", "--max-parallel-steps", "0"],
+      None,
+    ) {
+    CliFailed(message) => assert_true(message.contains("max-parallel-steps"))
+    _ => abort("expected non-positive max-parallel-steps failure")
+  }
   assert_eq(
     require_operation([
       "run", "list", "--status", "failed", "--pipeline-id", "p1", "--page", "3",
@@ -416,6 +428,7 @@ test "request builder handles run start bodies and errors" {
       timeout_ms: Some(150),
       run_timeout_ms: Some(900),
       max_retries: Some(1),
+      max_parallel_steps: Some(2),
     }),
     None,
   )
@@ -427,6 +440,7 @@ test "request builder handles run start bodies and errors" {
   assert_eq(decoded.timeout_ms, Some(150))
   assert_eq(decoded.run_timeout_ms, Some(900))
   assert_eq(decoded.max_retries, Some(1))
+  assert_eq(decoded.max_parallel_steps, Some(2))
   assert_eq(decoded.pipeline, None)
   let from_file = require_build(
     RunStart({
@@ -436,6 +450,7 @@ test "request builder handles run start bodies and errors" {
       timeout_ms: None,
       run_timeout_ms: None,
       max_retries: None,
+      max_parallel_steps: None,
     }),
     Some(pipeline_json),
   )
@@ -455,6 +470,7 @@ test "request builder handles run start bodies and errors" {
         timeout_ms: None,
         run_timeout_ms: None,
         max_retries: None,
+        max_parallel_steps: None,
       }),
       Some("not json"),
     ) {

@@ -1,7 +1,8 @@
-# 执行引擎、数据目录与子进程算子契约（v0.1.5）
+# 执行引擎、数据目录与子进程算子契约（v0.1.5，0.2.1 增补并行调度）
 
-- 对应版本：`0.1.5`（Sprint 5）
+- 对应版本：`0.1.5`（Sprint 5）；并行调度增补：`0.2.1`（Sprint 10）
 - 规格包：[specs/005-sprint-0.1.5-execution-engine/spec.md](../specs/005-sprint-0.1.5-execution-engine/spec.md)
+- 并行调度规格包：[specs/010-sprint-0.2.1-parallel-scheduling/spec.md](../specs/010-sprint-0.2.1-parallel-scheduling/spec.md)
 - 运行 API 契约：[specs/005-sprint-0.1.5-execution-engine/contracts/run-api.md](../specs/005-sprint-0.1.5-execution-engine/contracts/run-api.md)
 - 流水线校验与计划：[docs/pipeline-dsl.md](pipeline-dsl.md)
 
@@ -15,7 +16,7 @@
 2. 解析流水线（内联 `pipeline` 或从 `{data_dir}/pipelines/<id>.json` 读取 `pipeline_id`）；
 3. 使用 Sprint 4 校验器重新校验并生成 `ExecutionPlan`（非法流水线返回 400）；
 4. 创建 `RunRecord`（状态 `Pending`）并持久化，随后迁移为 `Running`；
-5. 按 `ExecutionPlan.ordered_steps` 顺序执行每个步骤；
+5. 按 `ExecutionPlan.ordered_steps` 顺序执行每个步骤（默认）；当请求携带 `max_parallel_steps > 1` 时按 `parallel_groups` 分层并行执行（见 §1.2）；
 6. 每个步骤：准备输入/输出目录并复制数据、执行步骤（内置或子进程）、校验输出、更新 `StepRun` 与 `RunRecord`、追加日志；
 7. 全部步骤成功后运行 `Succeeded`；任何不可重试失败标记 `Failed` 并返回记录；取消标记 `Cancelled`。
 
@@ -43,6 +44,23 @@ Failed --prepare_step_retry--> Pending (保留 attempts，清空 error/started_a
 ```
 
 实现见 `core/run_state.mbt`；状态机为纯函数，不进行 IO。
+
+### 1.2 并行分组与并行执行（0.2.1）
+
+`ExecutionPlan.parallel_groups` 是确定性的拓扑分层：group 0 为无上游步骤依赖的步骤，group k 的全部依赖位于更小的层且至少一个依赖位于 k-1 层。组间按层号升序、组内按 `ordered_steps` 相对序；各组两两不相交并覆盖全部步骤。分层由 `core/parallel.mbt` 的最长路径算法计算；`ExecutionPlan::new` 直接构造时默认每步一组（保守顺序分组）。
+
+运行请求可选 `max_parallel_steps`（正整数，默认 1）：
+
+- `<= 1`：走既有串行路径，行为与 0.1.x 完全一致。
+- `> 1`：层同步并行执行（`runtime/parallel_executor.mbt`）——层间串行，层内按 `max_parallel_steps` 分批并发（async TaskGroup）。批内任务只做 IO（目录准备、进程/内置执行、日志追加）；**全部 RunRecord 状态迁移由单一所有者在批间顺序应用**（单写者不变量）。
+
+语义与串行一致：
+
+- 失败：层结束后按组内顺序处理失败步骤；可重试（≤`max_retries`）则顺序重试，重试耗尽则运行 `Failed`（取组内顺序首个终态失败），后续层不再启动；同批已启动的步骤允许跑完。
+- 取消：进程等待内轮询取消标记，批内运行中的进程都会被终止；运行 `Cancelled`。
+- 超时：步骤有效超时 = min(步骤超时, 剩余运行超时)；批前剩余运行超时 ≤0 直接 `Failed(TIMEOUT)`。
+
+已知限制：层尾屏障——批内步骤的状态迁移在整批结束后才落盘，批执行期间轮询看到的批内步骤均为 `Running`；完全异步的事件驱动调度留待后续版本。
 
 ---
 
@@ -264,7 +282,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/runs \
 
 ## 8. 已知限制与后续
 
-- 当前为同步执行与顺序调度；并行执行、异步运行队列与分布式 Worker 留待后续版本。
+- 0.2.1 起支持层同步并行调度（`max_parallel_steps`，见 §1.2）；完全异步事件驱动调度、异步运行队列与分布式 Worker 留待后续版本。
 - 日志目前完整保留在步骤日志文件中；单步骤日志大小上限与截断标记尚未实现。
 - 内置算子仅有 `text.length`；更多内置算子与 GPU 能力在后续迭代扩展。
 - 进程算子依赖可执行文件存在于 PATH 或显式路径；跨平台命令需按平台提供（例如测试中使用 `git` 与平台长睡眠命令）。

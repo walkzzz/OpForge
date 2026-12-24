@@ -4,7 +4,7 @@ test "HealthResponse JSON roundtrip" {
   let json = health.to_json()
   assert_eq(
     json.stringify(),
-    "{\"status\":\"ok\",\"service\":\"opforge\",\"version\":\"0.1.10\"}",
+    "{\"status\":\"ok\",\"service\":\"opforge\",\"version\":\"0.2.1\"}",
   )
   let parsed : @shared.HealthResponse = @json.from_json(
     @json.parse(json.stringify()),

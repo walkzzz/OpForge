@@ -132,6 +132,7 @@ pub(all) struct RunOptions {
   timeout_ms : Int32?
   run_timeout_ms : Int32?
   max_retries : Int32
+  max_parallel_steps : Int32
 }
 pub fn RunOptions::new() -> Self
 

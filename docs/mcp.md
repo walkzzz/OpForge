@@ -99,7 +99,7 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 
 ### 4.4 `run_pipeline`
 
-参数：`pipeline`/`pipeline_id` 二选一；可选 `run_id`（缺省自动生成）、`timeout_ms`（步骤超时，>0）、`run_timeout_ms`（整运行超时，>0）、`max_retries`（≥0，默认0）。
+参数：`pipeline`/`pipeline_id` 二选一；可选 `run_id`（缺省自动生成）、`timeout_ms`（步骤超时，>0）、`run_timeout_ms`（整运行超时，>0）、`max_retries`（≥0，默认0）、`max_parallel_steps`（≥1，默认1=串行；同一并行分组内最多并发执行的独立步骤数，0.2.1 增补）。
 
 行为：校验参数与流水线、构建执行计划、提交并持久化 Pending 运行记录，随后后台异步执行；立即返回：
 

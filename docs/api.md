@@ -119,6 +119,8 @@ curl -X DELETE http://127.0.0.1:8080/api/v1/pipelines/pipeline-count-text
 | GET | `/api/v1/runs/{id}/steps/{step_id}/logs?offset=` | 单步骤日志增量 | 200 `LogChunk` |
 | POST | `/api/v1/runs/{id}/cancel` | 请求取消运行 | 200 `RunRecord`（当前记录） |
 
+运行提交可选字段（0.2.1 增补）：`max_parallel_steps`（正整数，默认 1=串行）——同一并行分组内最多并发执行的独立步骤数；`<=0` 返回 `422 VALIDATION_ERROR`。计划输出新增 `parallel_groups`（拓扑分层，见 [execution.md §1.2](execution.md)）。
+
 运行列表查询参数：
 
 - `status`：`Pending|Running|Succeeded|Failed|Cancelled`（大小写不敏感）
@@ -146,6 +148,11 @@ curl -X DELETE http://127.0.0.1:8080/api/v1/pipelines/pipeline-count-text
 curl -X POST http://127.0.0.1:8080/api/v1/runs \
   -H "Content-Type: application/json" \
   -d '{"run_id":"demo-run","pipeline_id":"pipeline-count-text","timeout_ms":5000}'
+
+# 并行运行：同一分组内最多 2 个独立步骤并发（0.2.1）
+curl -X POST http://127.0.0.1:8080/api/v1/runs \
+  -H "Content-Type: application/json" \
+  -d '{"pipeline_id":"pipeline-count-text","max_parallel_steps":2}'
 
 curl "http://127.0.0.1:8080/api/v1/runs?status=succeeded&page=1&page_size=20"
 curl http://127.0.0.1:8080/api/v1/runs/demo-run

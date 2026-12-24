@@ -147,6 +147,53 @@ grep -q "counted" "$DATA/logs.txt"
 "$CLI" --server "$BASE" run logs run-e2e --offset 0 --step count --json >"$DATA/step.json"
 grep -q "counted" "$DATA/step.json"
 
+echo "==> parallel run with bounded concurrency"
+cat >"$DATA/parallel-pipeline.json" <<'EOF'
+{
+  "schema_version": "1.0",
+  "id": "pipeline-e2e-par",
+  "name": "E2E Parallel",
+  "description": "",
+  "steps": [
+    {
+      "id": "seed",
+      "operator_ref": {"id": "text.length", "version": "1.0.0"},
+      "params": {"text": ["StringValue", "hello"]},
+      "inputs": [{"name": "raw_text"}],
+      "outputs": [{"name": "stats"}]
+    },
+    {
+      "id": "left",
+      "operator_ref": {"id": "text.length", "version": "1.0.0"},
+      "params": {"text": ["StringValue", "hello"]},
+      "inputs": [{"name": "stats"}],
+      "outputs": [{"name": "left_stats"}]
+    },
+    {
+      "id": "right",
+      "operator_ref": {"id": "text.length", "version": "1.0.0"},
+      "params": {"text": ["StringValue", "hello"]},
+      "inputs": [{"name": "stats"}],
+      "outputs": [{"name": "right_stats"}]
+    }
+  ],
+  "edges": [
+    {"from_step": "seed", "to_step": "left"},
+    {"from_step": "seed", "to_step": "right"}
+  ]
+}
+EOF
+"$CLI" --server "$BASE" run start --file "$DATA/parallel-pipeline.json" --run-id run-e2e-par --max-parallel-steps 2 --json >"$DATA/par-run.json"
+grep -q '"id":"run-e2e-par"' "$DATA/par-run.json"
+"$CLI" --server "$BASE" run get run-e2e-par | grep -q "status=succeeded"
+"$CLI" --server "$BASE" run logs run-e2e-par --step left | grep -q "counted"
+"$CLI" --server "$BASE" run logs run-e2e-par --step right | grep -q "counted"
+set +e
+"$CLI" --server "$BASE" run start --file "$DATA/parallel-pipeline.json" --max-parallel-steps 0 >"$DATA/par-bad.out" 2>&1
+CODE=$?
+set -e
+[ "$CODE" -eq 2 ] || { echo "expected exit 2 for non-positive max-parallel-steps, got $CODE" >&2; exit 1; }
+
 echo "==> cancelling a running pipeline"
 "$CLI" --server "$BASE" run start --pipeline-id pipeline-e2e-slow --run-id run-e2e-cancel --json >"$DATA/cancel-run.json" 2>"$DATA/cancel-run.err" &
 RUN_PID=$!
