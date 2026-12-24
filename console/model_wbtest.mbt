@@ -717,6 +717,63 @@ test "api error text handles success and failure responses" {
 }
 
 ///|
+test "console navigation and pipeline result edge branches" {
+  let base = initial_model()
+  let idle_operators = { ..base, operators: { ..base.operators, load: Idle, }, }
+  let nav = update(idle_operators, Msg::Navigate(PageOperators))
+  assert_eq(nav.model.page, PageOperators)
+  assert_eq(nav.model.operators.load, Loading)
+  assert_eq(nav.model.operators.error, None)
+  assert_eq(nav.effects, [
+    FetchOperators("/api/v1/operators?page=1&page_size=20"),
+  ])
+
+  let missing_list_data : @shared.ApiResponse[Array[@shared.PipelineDefinition]] = {
+    ..@shared.ApiResponse::success([]),
+    data: None,
+  }
+  let list_step = update(
+    base,
+    Msg::Pipelines(PipelinesMsg::Loaded(Ok(missing_list_data))),
+  )
+  assert_eq(list_step.model.pipelines.load, Failed)
+  assert_eq(list_step.model.pipelines.error, Some("response data is missing"))
+  assert_eq(list_step.effects, [])
+
+  let missing_saved_data : @shared.ApiResponse[@shared.PipelineDefinition] = {
+    ..@shared.ApiResponse::success(sample_pipeline("p")),
+    data: None,
+  }
+  let saved_no_data = update(
+    base,
+    Msg::Pipelines(PipelinesMsg::Saved(Ok(missing_saved_data))),
+  )
+  assert_eq(saved_no_data.model.pipelines.save_load, Failed)
+  assert_eq(
+    saved_no_data.model.pipelines.save_error,
+    Some("response data is missing"),
+  )
+  assert_eq(saved_no_data.effects, [])
+
+  let failed_without_error : @shared.ApiResponse[@shared.PipelineDefinition] = {
+    ok: false,
+    data: None,
+    error: None,
+  }
+  let saved_no_error = update(
+    base,
+    Msg::Pipelines(PipelinesMsg::Saved(Ok(failed_without_error))),
+  )
+  assert_eq(saved_no_error.model.pipelines.save_load, Failed)
+  assert_eq(saved_no_error.model.pipelines.save_error, Some("request failed"))
+
+  let refreshed = update(base, Msg::Pipelines(PipelinesMsg::Refresh))
+  assert_eq(refreshed.model.pipelines.load, Loading)
+  assert_eq(refreshed.model.pipelines.error, None)
+  assert_eq(refreshed.effects, [FetchPipelines])
+}
+
+///|
 test "status labels and query joining cover all variants" {
   let empty_parts : Array[String] = []
   assert_eq(join_query("base", empty_parts), "base")

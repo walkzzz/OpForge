@@ -25,6 +25,114 @@ fn require_build(
 }
 
 ///|
+fn expect_cli_failure(args : Array[String]) -> String {
+  match parse_cli(args, None) {
+    CliFailed(message) => message
+    _ => abort("expected CLI failure")
+  }
+}
+
+///|
+test "cli parse and request builders cover error and format branches" {
+  assert_true(require_operation(["version"]) is PrintVersion)
+  assert_eq(operation_file_path(PrintVersion), None)
+  assert_eq(operation_file_path(OperatorRegister("a.json")), Some("a.json"))
+
+  assert_eq(
+    expect_cli_failure(["operator", "list", "--page", "abc"]),
+    "page must be an integer",
+  )
+  assert_eq(
+    expect_cli_failure(["operator", "list", "--page-size", "abc"]),
+    "page-size must be an integer",
+  )
+  assert_eq(
+    expect_cli_failure([
+      "run", "start", "--pipeline-id", "p1", "--timeout-ms", "abc",
+    ]),
+    "timeout-ms must be an integer",
+  )
+  assert_eq(
+    expect_cli_failure([
+      "run", "start", "--pipeline-id", "p1", "--run-timeout-ms", "abc",
+    ]),
+    "run-timeout-ms must be an integer",
+  )
+  assert_eq(
+    expect_cli_failure(["run", "list", "--page", "abc"]),
+    "page must be an integer",
+  )
+  assert_eq(
+    expect_cli_failure(["run", "list", "--page-size", "abc"]),
+    "page-size must be an integer",
+  )
+  assert_eq(
+    expect_cli_failure(["run", "logs", "r1", "--offset", "abc"]),
+    "offset must be an integer",
+  )
+
+  let empty_run_list : RunListOptions = {
+    status: None,
+    pipeline_id: None,
+    page: None,
+    page_size: None,
+  }
+  assert_eq(build_run_list_query(empty_run_list), [])
+  let start_without_body : RunStartOptions = {
+    file: Some("a.json"),
+    pipeline_id: None,
+    run_id: None,
+    timeout_ms: None,
+    run_timeout_ms: None,
+    max_retries: None,
+  }
+  assert_eq(
+    build_run_start_body(start_without_body, None),
+    Err("missing pipeline file content"),
+  )
+
+  assert_eq(
+    require_build(OperatorGet("text.length"), None).path,
+    "/api/v1/operators/text.length",
+  )
+  assert_eq(require_build(RunGet("r1"), None).path, "/api/v1/runs/r1")
+  for
+    operation in [
+      OperatorRegister("a.json"),
+      PipelineValidate("a.json"),
+      PipelineSave("a.json"),
+    ] {
+    match build_http_request(operation, None) {
+      Err(message) => assert_true(message.contains("missing file content"))
+      Ok(_) => abort("expected missing file content error")
+    }
+  }
+  assert_eq(
+    build_http_request(PrintVersion, None),
+    Err("version does not call the API"),
+  )
+
+  assert_eq(
+    operator_status_text(@shared.OperatorStatus::Deprecated),
+    "deprecated",
+  )
+  assert_eq(run_status_text(@shared.RunStatus::Cancelled), "cancelled")
+  let descriptor_failure : @shared.ApiResponse[@shared.OperatorDescriptor] = @shared.ApiResponse::failure(
+    @shared.OpforgeError::not_found("missing"),
+  )
+  let empty_descriptor_response = @json.ToJson::to_json(descriptor_failure).stringify()
+  assert_eq(
+    format_operator_body(empty_descriptor_response),
+    empty_descriptor_response,
+  )
+  let list_failure : @shared.ApiResponse[@shared.OperatorListResult] = @shared.ApiResponse::failure(
+    @shared.OpforgeError::not_found("missing"),
+  )
+  let empty_list_response = @json.ToJson::to_json(list_failure).stringify()
+  assert_eq(format_operator_list_body(empty_list_response), empty_list_response)
+}
+
+///|
 test "server url resolution honors flag env and default" {
   assert_eq(
     resolve_server_url_from(Some("http://cli:9000/"), Some("http://env:8000")),

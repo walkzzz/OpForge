@@ -1140,3 +1140,86 @@ test "parse_rpc_line rejects missing jsonrpc version or method" {
     RpcMessage(_) => abort("expected invalid request for missing method")
   }
 }
+
+///|
+fn mcp_expect_validation(outcome : ToolOutcome) -> Unit raise {
+  assert_true(outcome.is_error)
+  match outcome.payload {
+    { "error": { "code": String(code), .. }, .. } =>
+      assert_eq(code, "VALIDATION_ERROR")
+    _ =>
+      abort("expected validation error payload: \{outcome.payload.stringify()}")
+  }
+}
+
+///|
+async test "mcp tool argument validation covers all seven tools" {
+  assert_eq(
+    validation_report_message(@shared.ValidationReport::new([], [])),
+    "pipeline validation failed",
+  )
+  match
+    parse_run_options_arguments(Map([("run_timeout_ms", Json::string("x"))])) {
+    Err(_) => ()
+    Ok(_) => abort("expected bad run_timeout_ms type error")
+  }
+  match
+    parse_run_options_arguments(Map([("run_timeout_ms", Json::number(0.0))])) {
+    Err(_) => ()
+    Ok(_) => abort("expected non-positive run_timeout_ms error")
+  }
+  match parse_run_options_arguments(Map([("max_retries", Json::string("x"))])) {
+    Err(_) => ()
+    Ok(_) => abort("expected bad max_retries type error")
+  }
+  with_mcp_store(async fn(store, _dir) {
+    @async.with_task_group(group => {
+      let bad_cases : Array[(String, Json)] = [
+        ("list_operators", { "unknown": 1 }),
+        ("list_operators", { "category": 1 }),
+        ("list_operators", { "modality": 1 }),
+        ("list_operators", { "tag": 1 }),
+        ("list_operators", { "keyword": 1 }),
+        ("list_operators", { "status": 1 }),
+        ("list_operators", { "status": "bogus" }),
+        ("list_operators", { "page": "x" }),
+        ("list_operators", { "page_size": "x" }),
+        ("get_operator", { "id": "text.length", "version": 1 }),
+        ("validate_pipeline", { "unknown": 1 }),
+        ("validate_pipeline", { "pipeline": 1 }),
+        ("validate_pipeline", { "pipeline_id": 1 }),
+        ("validate_pipeline", { "pipeline": {}, "pipeline_id": "p1" }),
+        ("run_pipeline", { "unknown": 1 }),
+        ("run_pipeline", { "pipeline": 1 }),
+        ("run_pipeline", { "run_id": 1 }),
+        ("get_run", { "unknown": 1 }),
+        ("get_run", { "run_id": 1 }),
+        ("get_run_logs", { "unknown": 1 }),
+        ("get_run_logs", { "run_id": 1 }),
+        ("get_run_logs", { "run_id": "missing", "step_id": 1 }),
+        ("get_run_logs", { "run_id": "missing", "offset": "x" }),
+        ("cancel_run", { "unknown": 1 }),
+        ("cancel_run", { "run_id": 1 }),
+        ("unknown_tool", {}),
+      ]
+      for (name, args) in bad_cases {
+        mcp_expect_validation(call_tool(group, store, name, args))
+      }
+      // Valid pipeline without run_id exercises generated run_id path.
+      let auto_run = call_tool(group, store, "run_pipeline", {
+        "pipeline": @json.ToJson::to_json(mcp_count_pipeline()),
+      })
+      assert_true(!auto_run.is_error)
+      // Missing run record exercises read_run_logs error mapping.
+      let missing_logs = call_tool(group, store, "get_run_logs", {
+        "run_id": "missing",
+      })
+      assert_true(missing_logs.is_error)
+      match missing_logs.payload {
+        { "error": { "code": String(code), .. }, .. } =>
+          assert_eq(code, "NOT_FOUND")
+        _ => abort("expected NOT_FOUND for missing run logs")
+      }
+    })
+  })
+}

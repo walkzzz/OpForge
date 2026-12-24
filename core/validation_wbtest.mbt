@@ -617,3 +617,36 @@ test "validation flags empty operator id and empty input name" {
   assert_true(!in_report.valid)
   assert_true(has_code(in_report.errors, "DATA_REF_EMPTY"))
 }
+
+///|
+test "validation graph helpers handle missing ancestor and param entries" {
+  assert_eq(collect_ancestors("s", Map([])), [])
+  assert_eq(collect_ancestors("s", Map([("s", ["a"])])), ["a"])
+
+  let ctx = ValidationContext::new()
+  let step_spec = {
+    ..@shared.StepSpec::new("s", @shared.OperatorRef::new("text.length")),
+    inputs: [@shared.DataRef::new("upstream")],
+  }
+  let producers : Map[String, Array[(String, @shared.DataRef)]] = Map([
+    ("upstream", [("a", @shared.DataRef::new("upstream"))]),
+  ])
+  validate_step_inputs(step_spec, producers, Map([]), ctx)
+  assert_eq(ctx.errors.length(), 1)
+  assert_eq(ctx.errors[0].code, "DATA_INPUT_NOT_UPSTREAM")
+
+  let resolved = ValidationContext::new()
+  resolved.resolved.set(
+    "s",
+    text_length_descriptor("1.0.0", @shared.OperatorStatus::Active),
+  )
+  let pipeline = @shared.PipelineDefinition::linear("p", "P", [step_spec])
+  let planned = build_plan_from_context(pipeline, ["s"], ["s"], resolved)
+  match planned {
+    Some(plan) => {
+      assert_eq(plan.ordered_steps.length(), 1)
+      assert_eq(plan.step_params.get("s"), Some(Map([])))
+    }
+    None => abort("expected a plan for resolved step")
+  }
+}
