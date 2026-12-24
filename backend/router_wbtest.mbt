@@ -12,6 +12,31 @@ test "health route returns ok response" {
 }
 
 ///|
+test "worker routes resolve lifecycle operations" {
+  assert_true(resolve_route("POST", "/api/v1/workers") is RegisterWorker)
+  assert_true(resolve_route("GET", "/api/v1/workers") is ListWorkers)
+  assert_true(
+    resolve_route("GET", "/api/v1/workers/local-1") is GetWorker("local-1"),
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/workers/local-1/heartbeat")
+    is HeartbeatWorker("local-1"),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/workers/local-1")
+    is DeleteWorker("local-1"),
+  )
+  assert_true(
+    resolve_route("PUT", "/api/v1/workers")
+    is MethodNotAllowed("/api/v1/workers"),
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/workers/local-1/heartbeat")
+    is MethodNotAllowed("/api/v1/workers/local-1/heartbeat"),
+  )
+}
+
+///|
 test "unknown routes return structured 404 payload" {
   assert_true(
     resolve_route("GET", "/api/v1/unknown") is NotFound("/api/v1/unknown"),

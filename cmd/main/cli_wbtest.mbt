@@ -86,6 +86,7 @@ test "cli parse and request builders cover error and format branches" {
     run_timeout_ms: None,
     max_retries: None,
     max_parallel_steps: None,
+    worker_id: None,
   }
   assert_eq(
     build_run_start_body(start_without_body, None),
@@ -271,7 +272,7 @@ test "run commands parse start options logs and list filters" {
   let started = require_operation([
     "run", "start", "--file", "pipeline.json", "--run-id", "run-1", "--timeout-ms",
     "150", "--run-timeout-ms", "900", "--max-retries", "2", "--max-parallel-steps",
-    "3",
+    "3", "--worker-id", "w1",
   ])
   assert_eq(
     started,
@@ -283,6 +284,7 @@ test "run commands parse start options logs and list filters" {
       run_timeout_ms: Some(900),
       max_retries: Some(2),
       max_parallel_steps: Some(3),
+      worker_id: Some("w1"),
     }),
   )
   assert_eq(
@@ -295,6 +297,7 @@ test "run commands parse start options logs and list filters" {
       run_timeout_ms: None,
       max_retries: None,
       max_parallel_steps: None,
+      worker_id: None,
     }),
   )
   match
@@ -429,6 +432,7 @@ test "request builder handles run start bodies and errors" {
       run_timeout_ms: Some(900),
       max_retries: Some(1),
       max_parallel_steps: Some(2),
+      worker_id: Some("w1"),
     }),
     None,
   )
@@ -441,6 +445,7 @@ test "request builder handles run start bodies and errors" {
   assert_eq(decoded.run_timeout_ms, Some(900))
   assert_eq(decoded.max_retries, Some(1))
   assert_eq(decoded.max_parallel_steps, Some(2))
+  assert_eq(decoded.worker_id, Some("w1"))
   assert_eq(decoded.pipeline, None)
   let from_file = require_build(
     RunStart({
@@ -451,6 +456,7 @@ test "request builder handles run start bodies and errors" {
       run_timeout_ms: None,
       max_retries: None,
       max_parallel_steps: None,
+      worker_id: None,
     }),
     Some(pipeline_json),
   )
@@ -471,6 +477,7 @@ test "request builder handles run start bodies and errors" {
         run_timeout_ms: None,
         max_retries: None,
         max_parallel_steps: None,
+        worker_id: None,
       }),
       Some("not json"),
     ) {
@@ -815,4 +822,78 @@ test "cli format helpers fall back to raw body and status text maps variants" {
   }
   assert_eq(operation_file_path(PipelineList), None)
   assert_true(format_success_human(PrintVersion, "").length() > 0)
+}
+
+///|
+test "worker commands parse register list get heartbeat remove" {
+  assert_eq(
+    require_operation(["worker", "register", "--file", "w.json"]),
+    WorkerRegister("w.json"),
+  )
+  assert_eq(require_operation(["worker", "list"]), WorkerList)
+  assert_eq(require_operation(["worker", "get", "w1"]), WorkerGet("w1"))
+  assert_eq(
+    require_operation(["worker", "heartbeat", "w1"]),
+    WorkerHeartbeat("w1"),
+  )
+  assert_eq(require_operation(["worker", "remove", "w1"]), WorkerRemove("w1"))
+  assert_eq(operation_file_path(WorkerRegister("w.json")), Some("w.json"))
+  assert_eq(operation_file_path(WorkerList), None)
+  assert_eq(expect_cli_failure(["worker", "get"]), "missing argument 'id'")
+  assert_eq(
+    expect_cli_failure(["worker", "register"]),
+    "missing required option --file",
+  )
+  assert_true(expect_cli_failure(["worker", "bogus"]).length() > 0)
+}
+
+///|
+test "worker request builders map methods paths and bodies" {
+  let register = require_build(
+    WorkerRegister("w.json"),
+    Some("{\"id\":\"w1\"}"),
+  )
+  assert_eq(register.http_method, "POST")
+  assert_eq(register.path, "/api/v1/workers")
+  assert_eq(register.body, "{\"id\":\"w1\"}")
+  let list = require_build(WorkerList, None)
+  assert_eq(list.http_method, "GET")
+  assert_eq(list.path, "/api/v1/workers")
+  let get = require_build(WorkerGet("w1"), None)
+  assert_eq(get.http_method, "GET")
+  assert_eq(get.path, "/api/v1/workers/w1")
+  let heartbeat = require_build(WorkerHeartbeat("w1"), None)
+  assert_eq(heartbeat.http_method, "POST")
+  assert_eq(heartbeat.path, "/api/v1/workers/w1/heartbeat")
+  let remove = require_build(WorkerRemove("w1"), None)
+  assert_eq(remove.http_method, "DELETE")
+  assert_eq(remove.path, "/api/v1/workers/w1")
+  match build_http_request(WorkerRegister("w.json"), None) {
+    Err(message) => assert_true(message.contains("worker register"))
+    Ok(_) => abort("expected missing worker register file error")
+  }
+}
+
+///|
+test "worker response formatters render descriptors lists and removal" {
+  let descriptor = @shared.WorkerDescriptor::new("w1", "Local Worker")
+  let single = @json.ToJson::to_json(@shared.ApiResponse::success(descriptor)).stringify()
+  let rendered = format_worker_body(single)
+  assert_true(rendered.contains("worker w1"))
+  assert_true(rendered.contains("status=active"))
+  assert_eq(format_worker_body("not-json"), "not-json")
+  let list_body = @json.ToJson::to_json(
+    @shared.ApiResponse::success([descriptor]),
+  ).stringify()
+  let list_rendered = format_worker_list_body(list_body)
+  assert_true(list_rendered.contains("total: 1"))
+  assert_true(list_rendered.contains("worker w1"))
+  assert_eq(format_worker_list_body("not-json"), "not-json")
+  let removed = "{\"ok\":true,\"data\":{\"id\":\"w1\"}}"
+  assert_eq(format_worker_removed_body(removed), "removed worker w1")
+  assert_eq(format_worker_removed_body("not-json"), "not-json")
+  assert_eq(worker_kind_text(@shared.WorkerKind::LocalProcess), "local-process")
+  assert_eq(worker_status_text(@shared.WorkerStatus::Offline), "offline")
+  let via_human = format_success_human(WorkerGet("w1"), single)
+  assert_true(via_human.contains("worker w1"))
 }

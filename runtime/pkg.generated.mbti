@@ -9,6 +9,8 @@ import {
 }
 
 // Values
+pub async fn admit_worker(String, String, Int64) -> Result[Unit, @shared.OpforgeError]
+
 pub async fn append_step_log(String, String, String, String) -> Unit
 
 pub fn builtin_operator_exists(String) -> Bool
@@ -25,6 +27,10 @@ pub fn external_inputs_dir_path(String) -> String
 
 pub async fn generate_run_id(String) -> String
 
+pub async fn get_worker(String, String, Int64) -> Result[@shared.WorkerDescriptor, @shared.OpforgeError]
+
+pub async fn heartbeat_worker(String, String, Int64) -> Result[@shared.WorkerDescriptor, @shared.OpforgeError]
+
 pub fn is_forbidden_shell_program(String) -> Bool
 
 pub fn is_reserved_pipeline_id(String) -> Bool
@@ -37,11 +43,15 @@ pub async fn list_pipelines(String) -> Result[Array[@shared.PipelineDefinition],
 
 pub async fn list_run_records(String) -> Result[Array[@shared.RunRecord], @shared.OpforgeError]
 
+pub async fn list_workers(String, Int64) -> Result[Array[@shared.WorkerDescriptor], @shared.OpforgeError]
+
 pub async fn load_operator_store(String?) -> Result[FileOperatorStore, @shared.OpforgeError]
 
 pub async fn load_pipeline_by_id(String, String) -> Result[@shared.PipelineDefinition, @shared.OpforgeError]
 
 pub async fn load_run_record(String, String) -> Result[@shared.RunRecord, @shared.OpforgeError]
+
+pub async fn load_workers(String) -> Result[Array[@shared.WorkerDescriptor], @shared.OpforgeError]
 
 pub fn normalize_fs_path(String) -> String
 
@@ -56,6 +66,10 @@ pub fn process_program_base_name(String) -> String
 pub async fn read_run_logs(String, String, Int32) -> Result[@shared.LogChunk, @shared.OpforgeError]
 
 pub async fn read_step_logs(String, String, String, Int32) -> Result[@shared.LogChunk, @shared.OpforgeError]
+
+pub async fn register_worker(String, @shared.WorkerDescriptor, Int64) -> Result[@shared.WorkerDescriptor, @shared.OpforgeError]
+
+pub async fn remove_worker(String, String) -> Result[Unit, @shared.OpforgeError]
 
 pub async fn request_run_cancel(String, String) -> Result[Unit, @shared.OpforgeError]
 
@@ -83,6 +97,8 @@ pub async fn save_pipeline(String, @shared.PipelineDefinition) -> Result[Unit, @
 
 pub async fn save_run_record(String, @shared.RunRecord) -> Result[Unit, @shared.OpforgeError]
 
+pub async fn save_workers(String, Array[@shared.WorkerDescriptor]) -> Result[Unit, @shared.OpforgeError]
+
 pub async fn seed_example_operators(FileOperatorStore) -> Result[Int32, @shared.OpforgeError]
 
 pub fn step_dir_path(String, String, String) -> String
@@ -100,6 +116,8 @@ pub fn validate_process_cwd(String, String) -> Bool
 pub fn validate_process_invocation(ResolvedProcessCommand, String, String) -> Result[Unit, ProcessIssue]
 
 pub fn validate_program_allowlist(String, Array[String]) -> Result[Unit, ProcessIssue]
+
+pub fn worker_file_path(String) -> String
 
 // Errors
 
@@ -133,6 +151,7 @@ pub(all) struct RunOptions {
   run_timeout_ms : Int32?
   max_retries : Int32
   max_parallel_steps : Int32
+  worker_id : String?
 }
 pub fn RunOptions::new() -> Self
 

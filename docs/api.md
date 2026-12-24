@@ -1,6 +1,6 @@
-# opforge REST API（v0.1.9）
+# opforge REST API（v0.2.2）
 
-本文档汇总 opforge 后端全部 HTTP 接口、状态码与错误码。协议模型见 [protocol.md](protocol.md)，算子字段细节见 [api-operators.md](api-operators.md)，流水线 DSL 见 [pipeline-dsl.md](pipeline-dsl.md)，执行与进程契约见 [execution.md](execution.md)，安全边界见 [security.md](security.md)。
+本文档汇总 opforge 后端全部 HTTP 接口、状态码与错误码。协议模型见 [protocol.md](protocol.md)，算子字段细节见 [api-operators.md](api-operators.md)，流水线 DSL 见 [pipeline-dsl.md](pipeline-dsl.md)，执行与进程契约见 [execution.md](execution.md)，Worker 生命周期见 [workers.md](workers.md)，安全边界见 [security.md](security.md)。
 
 - 基础地址默认：`http://127.0.0.1:8080`（`OPFORGE_ADDR` 可覆盖）
 - API 前缀：`/api/v1`
@@ -121,6 +121,8 @@ curl -X DELETE http://127.0.0.1:8080/api/v1/pipelines/pipeline-count-text
 
 运行提交可选字段（0.2.1 增补）：`max_parallel_steps`（正整数，默认 1=串行）——同一并行分组内最多并发执行的独立步骤数；`<=0` 返回 `422 VALIDATION_ERROR`。计划输出新增 `parallel_groups`（拓扑分层，见 [execution.md §1.2](execution.md)）。
 
+运行提交可选字段（0.2.2 增补）：`worker_id`（字符串）——将运行归属到已注册 Worker。提交前做准入校验：未知 worker 返回 `404 NOT_FOUND`，心跳超时（Offline）worker 返回 `409 CONFLICT`；准入通过后 `RunRecord.worker_id` 记录该 id。不传 `worker_id` 时行为与 0.2.1 完全一致（本地引擎执行，`worker_id=None`）。Worker 注册/心跳/摘除见 [workers.md](workers.md)。
+
 运行列表查询参数：
 
 - `status`：`Pending|Running|Succeeded|Failed|Cancelled`（大小写不敏感）
@@ -163,13 +165,51 @@ curl -X POST http://127.0.0.1:8080/api/v1/runs/demo-run/cancel
 
 字段与执行规则见 [execution.md](execution.md)。
 
-## 6. 方法与路由边界
+## 6. Worker API（0.2.2）
+
+| 方法 | 路径 | 说明 | 成功 |
+| --- | --- | --- | --- |
+| POST | `/api/v1/workers` | 注册 Worker | 201 `WorkerDescriptor` |
+| GET | `/api/v1/workers` | 列出全部 Worker（status 读时派生） | 200 `Array[WorkerDescriptor]` |
+| GET | `/api/v1/workers/{id}` | 查看指定 Worker（派生 status） | 200 `WorkerDescriptor` |
+| POST | `/api/v1/workers/{id}/heartbeat` | 心跳刷新（last_heartbeat=now，Active） | 200 `WorkerDescriptor` |
+| DELETE | `/api/v1/workers/{id}` | 摘除 Worker | 200 `{"id":"..."}` |
+
+注册请求体为 `WorkerDescriptor` JSON；服务器覆盖 `registered_at`/`last_heartbeat_at`/`status=Active`（客户端传值忽略）。`id`/`name` 必填，`heartbeat_timeout_ms`/`max_parallel_steps` 必须为正整数（缺省用默认 30000/1）。
+
+错误语义：
+
+- 注册重复 id：`409 CONFLICT`
+- 描述符非法（缺 id/name、非正超时/并行度、不安全 id）：`400 VALIDATION_ERROR`
+- get/heartbeat/remove 未知 id：`404 NOT_FOUND`
+- 运行准入未知 worker：`404 NOT_FOUND`；Offline worker：`409 CONFLICT`
+
+健康状态读时派生：`now - last_heartbeat_at > heartbeat_timeout_ms` → `Offline`（恰等于阈值仍 `Active`）；无后台线程。持久化路径 `{data_dir}/workers.json`（临时文件 + 原子 rename，损坏备份 `.corrupt`）。
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/v1/workers \
+  -H "Content-Type: application/json" \
+  -d @examples/workers/local.json
+
+curl http://127.0.0.1:8080/api/v1/workers
+curl -X POST http://127.0.0.1:8080/api/v1/workers/local-1/heartbeat
+curl -X DELETE http://127.0.0.1:8080/api/v1/workers/local-1
+
+# 带 worker 准入的运行提交
+curl -X POST http://127.0.0.1:8080/api/v1/runs \
+  -H "Content-Type: application/json" \
+  -d '{"pipeline_id":"pipeline-count-text","worker_id":"local-1"}'
+```
+
+字段与生命周期规则见 [workers.md](workers.md)。
+
+## 7. 方法与路由边界
 
 - 已知路径使用了不支持的方法（例如 `GET /api/v1/pipelines/validate`、`DELETE /api/v1/runs`）返回 `405 METHOD_NOT_ALLOWED`（`ApiResponse` 包装）。
 - 未知路径返回 `404`（保留 `ApiErrorEnvelope` 兼容形状）。
 - 非法 JSON 请求体返回 `400 INVALID_JSON`；合法 JSON 但字段缺失/类型不符返回 `400 VALIDATION_ERROR`。
 
-## 7. 环境变量
+## 8. 环境变量
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
@@ -183,7 +223,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/runs/demo-run/cancel
 | `OPFORGE_LOG_LEVEL` | `info` | stderr 结构化日志最低级别（`debug`/`info`/`warn`/`warning`/`error`，大小写不敏感） |
 | `OPFORGE_SERVER` | `http://127.0.0.1:8080` | CLI 默认服务端地址 |
 
-## 8. CLI 对应关系
+## 9. CLI 对应关系
 
 CLI 通过 `--server <url>`（或 `OPFORGE_SERVER`）访问上述 API，`--json` 原样输出 API 响应 JSON：
 
@@ -198,7 +238,12 @@ CLI 通过 `--server <url>`（或 `OPFORGE_SERVER`）访问上述 API，`--json`
 | `opforge pipeline validate --file <path>` | `POST /api/v1/pipelines/validate`（报告无效退出码 1） |
 | `opforge pipeline save --file <path>` | 先 `POST /api/v1/pipelines`，409 时自动 `PUT /api/v1/pipelines/{id}` |
 | `opforge pipeline list|get|delete` | `GET /api/v1/pipelines[/{id}]` / `DELETE /api/v1/pipelines/{id}` |
-| `opforge run start` | `POST /api/v1/runs` |
+| `opforge run start` | `POST /api/v1/runs`（支持 `--worker-id <id>` 透传 `worker_id`） |
 | `opforge run list|get|logs|cancel` | 对应运行接口（`run logs` 支持 `--offset`、`--step`） |
+| `opforge worker register --file <path>` | `POST /api/v1/workers` |
+| `opforge worker list` | `GET /api/v1/workers` |
+| `opforge worker get <id>` | `GET /api/v1/workers/{id}` |
+| `opforge worker heartbeat <id>` | `POST /api/v1/workers/{id}/heartbeat` |
+| `opforge worker remove <id>` | `DELETE /api/v1/workers/{id}` |
 
 退出码：`0` 成功；`1` 通用错误/本地文件失败/HTTP 4xx/`pipeline validate` 报告无效；`2` 参数错误；`3` HTTP 5xx 或连接失败。

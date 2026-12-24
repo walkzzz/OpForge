@@ -83,6 +83,11 @@ pub enum CliOperation {
   RunGet(String)
   RunLogs(RunLogsOptions)
   RunCancel(String)
+  WorkerRegister(String)
+  WorkerList
+  WorkerGet(String)
+  WorkerHeartbeat(String)
+  WorkerRemove(String)
 }
 
 #derive(Eq, @debug.Debug)
@@ -131,6 +136,7 @@ pub(all) struct RunStartOptions {
   run_timeout_ms : Int32?
   max_retries : Int32?
   max_parallel_steps : Int32?
+  worker_id : String?
 }
 
 // Type aliases

@@ -207,6 +207,11 @@ async fn handle_api_route(
     | GetRunLogs(_)
     | GetRunStepLogs(_, _)
     | CancelRun(_) => handle_run_route(route, raw_path, conn, store)
+    RegisterWorker
+    | ListWorkers
+    | GetWorker(_)
+    | HeartbeatWorker(_)
+    | DeleteWorker(_) => handle_worker_route(route, conn, store)
     _ => internal_error_response()
   }
 }
@@ -813,6 +818,7 @@ fn parse_run_options(
     run_timeout_ms: request.run_timeout_ms,
     max_retries,
     max_parallel_steps,
+    worker_id: request.worker_id,
   })
 }
 
@@ -859,6 +865,14 @@ async fn handle_create_run(
   let options = match parse_run_options(request) {
     Err(error) => return error_response(error)
     Ok(options) => options
+  }
+  match options.worker_id {
+    Some(worker_id) =>
+      match @runtime.admit_worker(store.data_dir(), worker_id, @async.now()) {
+        Err(error) => return error_response(error)
+        Ok(_) => ()
+      }
+    None => ()
   }
   let run_id = match request.run_id {
     Some(raw) =>

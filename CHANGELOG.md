@@ -6,7 +6,30 @@
 
 ### Planned
 
-- 0.2.2：Worker 注册与健康检查；0.2.3：外部算子适配协议与 C2 数据目录锁/迁移框架
+- 0.2.3：外部算子适配协议与 C2 数据目录锁/迁移框架
+
+## [0.2.2] - 0.2.x Sprint 11：Worker 注册与健康检查
+
+### Added
+
+- `shared/worker.mbt`：`WorkerKind`（仅 `LocalProcess`，远程类型预留）、`WorkerStatus`（`Active`/`Offline`）、`WorkerDescriptor`（id/name/kind/capabilities/max_parallel_steps/heartbeat_timeout_ms/status/registered_at/last_heartbeat_at，`schema_version="1.0"`）、`WorkerSnapshot`；均 additive，`WorkerDescriptor::new` 默认 max_parallel_steps=1、heartbeat_timeout_ms=30000、status=Active
+- `core/worker.mbt`：`validate_worker_descriptor`（id/name 必填、id 路径安全、超时/并行度正整数）、`worker_effective_status`（读时派生：`now-last_heartbeat > timeout` → Offline，恰等于阈值仍 Active）
+- `runtime/worker_store.mbt`：函数式 Worker 存储（沿用 run_store 模式）——`workers.json` 原子写（tmp+rename）、损坏备份 `.corrupt`、`parse_json_limited` + schema 严格校验；`register_worker`（重复 id 409、服务器 stamp 时间戳/status）、`list_workers`/`get_worker`（派生 status）、`heartbeat_worker`（刷新 Active）、`remove_worker`、`admit_worker`（未知 404 / Offline 409）
+- 运行准入路由（additive）：`shared.RunRequest.worker_id`、`shared.RunRecord.worker_id`、`runtime.RunOptions.worker_id`（均 `String?` 默认 None）；`execute_submitted_pipeline_run` 在 start_run 后 stamp `worker_id`，覆盖串行/并行与 MCP 异步两路径；准入与执行分离——worker_id 只做准入+归属记录，执行仍本地引擎（外部派发预留 0.2.3）
+- backend：`router.mbt` 增 5 个 Worker 路由变体与 `resolve_worker_route`；`worker_api.mbt` 注册/列表/查询/心跳/摘除 handler；`handle_create_run` 提交前 `admit_worker` 准入
+- CLI：`worker register|list|get|heartbeat|remove` 子命令；`run start --worker-id <id>` 透传；本地解析错退出码 2、服务端错 1（沿用既有约定）
+- MCP：新工具 `worker_list`（arguments {}）、`worker_heartbeat`（arguments {worker_id} required）；`run_pipeline` 白名单与 inputSchema 增可选 `worker_id`，submit 前准入；注册/摘除经 API/CLI（最小工具面）
+- 测试：shared/core/runtime worker 模型/校验/存储/路由 stamp 回归；backend worker_api 生命周期+准入三态；CLI worker 解析/请求构造/格式化；MCP worker_list/heartbeat/run 路由准入集成
+- 文档：`docs/workers.md`（新）、`docs/api.md §6`、`docs/mcp.md §4.8/4.9`、README/roadmap-0.2 引用、`examples/workers/local.json`、规格包 `specs/011-sprint-0.2.2-worker-lifecycle/`、`sprints-0.2/sprint-0.2.2.md`、质量报告 `docs/quality/sprint-0.2.2.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.2.2`
+- `scripts/e2e.sh`：增 Worker 注册/心跳/准入运行/超时摘除场景
+
+### Compatibility
+
+- 所有新字段可选；不传 `worker_id` 的请求/记录与 0.2.1 完全一致。`workers.json` 为新文件；旧 `RunRecord` 缺 `worker_id` 反序列化为 None。健康状态读时派生，无后台线程。
 
 ## [0.2.1] - 0.2.x Sprint 10：并行调度 MVP
 

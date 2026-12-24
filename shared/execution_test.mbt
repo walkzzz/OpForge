@@ -38,6 +38,20 @@ test "ProcessCommand and RunRequest JSON roundtrip" {
 }
 
 ///|
+test "RunRequest worker_id is optional and roundtrips" {
+  let request = { ..@shared.RunRequest::new(), worker_id: Some("local-1"), }
+  let parsed : @shared.RunRequest = @json.from_json(
+    @json.parse(request.to_json().stringify()),
+  )
+  assert_eq(parsed.worker_id, Some("local-1"))
+  let minimal : @shared.RunRequest = @json.from_json(
+    @json.parse("{\"pipeline_id\":\"p\"}"),
+  )
+  assert_eq(minimal.worker_id, None)
+  assert_eq(@shared.RunRequest::new().worker_id, None)
+}
+
+///|
 test "LogChunk JSON roundtrip" {
   let chunk = @shared.LogChunk::new("run-1", 0, 5, "hello", false)
   let parsed : @shared.LogChunk = @json.from_json(

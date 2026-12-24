@@ -9,6 +9,7 @@ pub(all) struct RunStartOptions {
   run_timeout_ms : Int32?
   max_retries : Int32?
   max_parallel_steps : Int32?
+  worker_id : String?
 }
 
 ///|
@@ -51,6 +52,11 @@ pub enum CliOperation {
   RunGet(String)
   RunLogs(RunLogsOptions)
   RunCancel(String)
+  WorkerRegister(String)
+  WorkerList
+  WorkerGet(String)
+  WorkerHeartbeat(String)
+  WorkerRemove(String)
 }
 
 ///|
@@ -252,6 +258,9 @@ fn run_command() -> @argparse.Command {
       cli_option(
         "max_parallel_steps", "max-parallel-steps", "Maximum concurrent independent steps (default 1)",
       ),
+      cli_option(
+        "worker_id", "worker-id", "Registered worker id to route the run to",
+      ),
     ]),
     @argparse.Command("list", about="List runs", options=[
       cli_option("status", "status", "Filter by run status"),
@@ -273,6 +282,25 @@ fn run_command() -> @argparse.Command {
     ),
     @argparse.Command("cancel", about="Request cancellation of a run", positionals=[
       cli_positional("id", "Run id"),
+    ]),
+  ])
+}
+
+///|
+fn worker_command() -> @argparse.Command {
+  @argparse.Command("worker", about="Register and manage execution workers", subcommands=[
+    @argparse.Command("register", about="Register a worker", options=[
+      cli_option("file", "file", "Worker descriptor file"),
+    ]),
+    @argparse.Command("list", about="List workers"),
+    @argparse.Command("get", about="Get a worker", positionals=[
+      cli_positional("id", "Worker id"),
+    ]),
+    @argparse.Command("heartbeat", about="Send a worker heartbeat", positionals=[
+      cli_positional("id", "Worker id"),
+    ]),
+    @argparse.Command("remove", about="Remove a worker", positionals=[
+      cli_positional("id", "Worker id"),
     ]),
   ])
 }
@@ -304,6 +332,7 @@ pub fn cli_command() -> @argparse.Command {
       operator_command(),
       pipeline_command(),
       run_command(),
+      worker_command(),
     ],
   )
 }
@@ -509,6 +538,7 @@ fn parse_run_start(leaf : @argparse.Matches) -> Result[CliOperation, String] {
       run_timeout_ms,
       max_retries,
       max_parallel_steps,
+      worker_id: trim_non_empty(value_of(leaf, "worker_id")),
     }),
   )
 }
@@ -641,6 +671,37 @@ fn parse_run_operation(
 }
 
 ///|
+fn parse_worker_operation(
+  subcommand : String,
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  match subcommand {
+    "register" =>
+      match require_option(leaf, "file", "--file") {
+        Err(message) => Err(message)
+        Ok(file) => Ok(WorkerRegister(file))
+      }
+    "list" => Ok(WorkerList)
+    "get" =>
+      match parse_single_id(leaf) {
+        Err(message) => Err(message)
+        Ok(id) => Ok(WorkerGet(id))
+      }
+    "heartbeat" =>
+      match parse_single_id(leaf) {
+        Err(message) => Err(message)
+        Ok(id) => Ok(WorkerHeartbeat(id))
+      }
+    "remove" =>
+      match parse_single_id(leaf) {
+        Err(message) => Err(message)
+        Ok(id) => Ok(WorkerRemove(id))
+      }
+    _ => Err("unknown worker command: \{subcommand}")
+  }
+}
+
+///|
 fn parse_operation(
   names : Array[String],
   leaf : @argparse.Matches,
@@ -650,6 +711,7 @@ fn parse_operation(
     ["operator", subcommand] => parse_operator_operation(subcommand, leaf)
     ["pipeline", subcommand] => parse_pipeline_operation(subcommand, leaf)
     ["run", subcommand] => parse_run_operation(subcommand, leaf)
+    ["worker", subcommand] => parse_worker_operation(subcommand, leaf)
     _ => Err("unknown command: \{names.join(" ")}")
   }
 }
@@ -693,6 +755,7 @@ fn operation_file_path(operation : CliOperation) -> String? {
     PipelineValidate(file) => Some(file)
     PipelineSave(file) => Some(file)
     RunStart(options) => options.file
+    WorkerRegister(file) => Some(file)
     _ => None
   }
 }
@@ -764,6 +827,7 @@ fn build_run_start_body(
     run_timeout_ms: options.run_timeout_ms,
     max_retries: options.max_retries,
     max_parallel_steps: options.max_parallel_steps,
+    worker_id: options.worker_id,
   }
   match options.file {
     Some(_) => {
@@ -913,6 +977,27 @@ fn build_run_http_request(
 }
 
 ///|
+fn build_worker_http_request(
+  operation : CliOperation,
+  file_body : String?,
+) -> Result[CliHttpRequest, String] {
+  match operation {
+    WorkerRegister(_) =>
+      match require_file_content("worker register", file_body) {
+        Err(message) => Err(message)
+        Ok(body) => Ok(CliHttpRequest::new("POST", "/api/v1/workers", body))
+      }
+    WorkerList => Ok(CliHttpRequest::new("GET", "/api/v1/workers", ""))
+    WorkerGet(id) => Ok(CliHttpRequest::new("GET", "/api/v1/workers/\{id}", ""))
+    WorkerHeartbeat(id) =>
+      Ok(CliHttpRequest::new("POST", "/api/v1/workers/\{id}/heartbeat", ""))
+    WorkerRemove(id) =>
+      Ok(CliHttpRequest::new("DELETE", "/api/v1/workers/\{id}", ""))
+    _ => Err("not a worker operation")
+  }
+}
+
+///|
 /// Build an HTTP request for a CLI operation, using the loaded file body.
 pub fn build_http_request(
   operation : CliOperation,
@@ -934,6 +1019,11 @@ pub fn build_http_request(
     | PipelineDelete(_) => build_pipeline_http_request(operation, file_body)
     RunStart(_) | RunList(_) | RunGet(_) | RunLogs(_) | RunCancel(_) =>
       build_run_http_request(operation, file_body)
+    WorkerRegister(_)
+    | WorkerList
+    | WorkerGet(_)
+    | WorkerHeartbeat(_)
+    | WorkerRemove(_) => build_worker_http_request(operation, file_body)
   }
 }
 
@@ -1272,6 +1362,89 @@ fn format_log_chunk_body(body : String) -> String {
 }
 
 ///|
+fn worker_kind_text(kind : @shared.WorkerKind) -> String {
+  match kind {
+    @shared.WorkerKind::LocalProcess => "local-process"
+  }
+}
+
+///|
+fn worker_status_text(status : @shared.WorkerStatus) -> String {
+  match status {
+    @shared.WorkerStatus::Active => "active"
+    @shared.WorkerStatus::Offline => "offline"
+  }
+}
+
+///|
+fn worker_line(descriptor : @shared.WorkerDescriptor) -> String {
+  "worker \{descriptor.id} name=\{descriptor.name} kind=\{worker_kind_text(descriptor.kind)} status=\{worker_status_text(descriptor.status)} max_parallel_steps=\{descriptor.max_parallel_steps} timeout_ms=\{descriptor.heartbeat_timeout_ms}"
+}
+
+///|
+fn format_worker_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.WorkerDescriptor]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(descriptor) => worker_line(descriptor)
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
+fn format_worker_list_body(body : String) -> String {
+  let response : @shared.ApiResponse[Array[@shared.WorkerDescriptor]]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(workers) => {
+          let builder = StringBuilder()
+          builder.write_string("total: \{workers.length()}")
+          for descriptor in workers {
+            builder.write_string("\n")
+            builder.write_string(worker_line(descriptor))
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
+fn format_worker_removed_body(body : String) -> String {
+  let response : @shared.ApiResponse[@json.Json]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(@json.Json::Object(map)) =>
+          match map.get("id") {
+            Some(@json.Json::String(id)) => "removed worker \{id}"
+            _ => body
+          }
+        _ => body
+      }
+    None => body
+  }
+}
+
+///|
 /// Render a successful API response for humans, decoding shared models.
 pub fn format_success_human(operation : CliOperation, body : String) -> String {
   match operation {
@@ -1290,6 +1463,10 @@ pub fn format_success_human(operation : CliOperation, body : String) -> String {
     RunStart(_) | RunGet(_) | RunCancel(_) => format_run_body(body)
     RunList(_) => format_run_list_body(body)
     RunLogs(_) => format_log_chunk_body(body)
+    WorkerRegister(_) | WorkerGet(_) | WorkerHeartbeat(_) =>
+      format_worker_body(body)
+    WorkerList => format_worker_list_body(body)
+    WorkerRemove(_) => format_worker_removed_body(body)
   }
 }
 

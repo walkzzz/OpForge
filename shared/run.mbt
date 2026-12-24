@@ -120,6 +120,7 @@ pub(all) struct RunRecord {
   finished_at : Int64?
   steps : Array[StepRun]
   error : ErrorSummary?
+  worker_id : String?
 }
 
 ///|
@@ -150,6 +151,7 @@ pub fn RunRecord::new(
     finished_at: None,
     steps: [],
     error: None,
+    worker_id: None,
   }
 }
 

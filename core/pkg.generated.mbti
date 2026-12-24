@@ -53,6 +53,10 @@ pub fn[T : OperatorStore] validate_pipeline(T, @shared.PipelineDefinition) -> @s
 
 pub fn[T : OperatorStore] validate_pipeline_with_options(T, @shared.PipelineDefinition, ValidationOptions) -> @shared.ValidationReport
 
+pub fn validate_worker_descriptor(@shared.WorkerDescriptor) -> Result[Unit, @shared.OpforgeError]
+
+pub fn worker_effective_status(@shared.WorkerDescriptor, Int64) -> @shared.WorkerStatus
+
 // Errors
 
 // Types and methods

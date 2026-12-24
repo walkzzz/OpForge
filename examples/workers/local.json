@@ -1,0 +1,12 @@
+{
+  "schema_version": "1.0",
+  "id": "local-1",
+  "name": "Local Worker 1",
+  "kind": "LocalProcess",
+  "capabilities": { "cpu": true, "gpu": false },
+  "max_parallel_steps": 2,
+  "heartbeat_timeout_ms": 30000,
+  "status": "Active",
+  "registered_at": "0",
+  "last_heartbeat_at": "0"
+}

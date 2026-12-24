@@ -314,6 +314,12 @@ fn run_pipeline_tool() -> Json {
       1,
     ),
   )
+  properties.set(
+    "worker_id",
+    string_property(
+      "Optional registered worker id to route the run to; must be active",
+    ),
+  )
   tool_definition(
     "run_pipeline",
     "Submit a pipeline run asynchronously and return its run_id immediately; poll get_run for status.",
@@ -360,6 +366,27 @@ fn cancel_run_tool() -> Json {
 }
 
 ///|
+fn worker_list_tool() -> Json {
+  tool_definition(
+    "worker_list",
+    "List registered execution workers with read-time derived liveness status.",
+    schema_object(Map([]), []),
+  )
+}
+
+///|
+fn worker_heartbeat_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    ("worker_id", string_property("Worker id to refresh")),
+  ])
+  tool_definition(
+    "worker_heartbeat",
+    "Send a heartbeat for a registered worker, reviving it to active.",
+    schema_object(properties, ["worker_id"]),
+  )
+}
+
+///|
 /// All MCP tools advertised by `tools/list`.
 pub fn tool_definitions() -> Array[Json] {
   [
@@ -370,6 +397,8 @@ pub fn tool_definitions() -> Array[Json] {
     get_run_tool(),
     get_run_logs_tool(),
     cancel_run_tool(),
+    worker_list_tool(),
+    worker_heartbeat_tool(),
   ]
 }
 
@@ -383,7 +412,9 @@ pub fn is_known_tool(name : String) -> Bool {
     | "run_pipeline"
     | "get_run"
     | "get_run_logs"
-    | "cancel_run" => true
+    | "cancel_run"
+    | "worker_list"
+    | "worker_heartbeat" => true
     _ => false
   }
 }

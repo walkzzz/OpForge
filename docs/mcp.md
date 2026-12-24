@@ -1,4 +1,4 @@
-# MCP 服务端接入文档（v0.1.8 起，v0.1.9 加固）
+# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具）
 
 opforge 提供标准 MCP（Model Context Protocol）服务端，通过 **JSON-RPC 2.0 over stdio** 暴露算子查询、流水线校验、异步运行、状态/日志查询与取消工具，供大模型/Agent 与标准 MCP 客户端调用。
 
@@ -45,7 +45,7 @@ Windows 路径请使用 `mcp.exe` 绝对路径；无 `--data-dir` 参数时使�
 | `initialize` | 返回协商后的 `protocolVersion`（支持 `2025-06-18`/`2025-03-26`/`2024-11-05`，未知回落 `2025-06-18`）、`capabilities.tools`、`serverInfo {name:"opforge", version}`、`instructions` |
 | `notifications/initialized` | 通知，无响应 |
 | `ping` | 返回 `{}` |
-| `tools/list` | 返回 7 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
+| `tools/list` | 返回 9 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
 | `tools/call` | 调用工具，返回 `{content:[{type:"text", text}], isError}` |
 
 错误映射：
@@ -99,7 +99,7 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 
 ### 4.4 `run_pipeline`
 
-参数：`pipeline`/`pipeline_id` 二选一；可选 `run_id`（缺省自动生成）、`timeout_ms`（步骤超时，>0）、`run_timeout_ms`（整运行超时，>0）、`max_retries`（≥0，默认0）、`max_parallel_steps`（≥1，默认1=串行；同一并行分组内最多并发执行的独立步骤数，0.2.1 增补）。
+参数：`pipeline`/`pipeline_id` 二选一；可选 `run_id`（缺省自动生成）、`timeout_ms`（步骤超时，>0）、`run_timeout_ms`（整运行超时，>0）、`max_retries`（≥0，默认0）、`max_parallel_steps`（≥1，默认1=串行；同一并行分组内最多并发执行的独立步骤数，0.2.1 增补）、`worker_id`（字符串，可选；将运行归属到已注册 Worker，0.2.2 增补）。
 
 行为：校验参数与流水线、构建执行计划、提交并持久化 Pending 运行记录，随后后台异步执行；立即返回：
 
@@ -107,7 +107,7 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 {"run_id":"run-...","pipeline_id":"pipeline-...","status":"pending"}
 ```
 
-随后使用 `get_run` 轮询；重复 `run_id` 返回 `isError` `CONFLICT`；流水线校验失败返回 `VALIDATION_ERROR`。
+随后使用 `get_run` 轮询；重复 `run_id` 返回 `isError` `CONFLICT`；流水线校验失败返回 `VALIDATION_ERROR`。带 `worker_id` 时在提交前做准入：未知 worker 返回 `NOT_FOUND`，Offline（心跳超时）worker 返回 `CONFLICT`；准入通过后运行记录 stamp `worker_id`，执行仍由本地引擎完成。
 
 ### 4.5 `get_run`
 
@@ -124,6 +124,14 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 ### 4.7 `cancel_run`
 
 参数：`run_id`（必填）。校验存在后写入取消标记并返回当前 `RunRecord`；后台执行器停止进程并落盘 `Cancelled`，步骤状态与日志体现取消。不存在返回 `NOT_FOUND`。
+
+### 4.8 `worker_list`（0.2.2）
+
+参数：无（`{}`，拒绝未知字段）。返回 `Array[WorkerDescriptor]`，`status` 为读时派生（`Active`/`Offline`）。与 `GET /api/v1/workers` 同语义。Worker 注册/摘除经 API/CLI，不经 MCP。
+
+### 4.9 `worker_heartbeat`（0.2.2）
+
+参数：`worker_id`（必填）。刷新心跳（`last_heartbeat_at=now`、`status=Active`）并返回描述符；未知 worker 返回 `NOT_FOUND`，缺 `worker_id` 返回 `VALIDATION_ERROR`。与 `POST /api/v1/workers/{id}/heartbeat` 同语义。
 
 ## 5. 完整对话示例
 
@@ -144,8 +152,8 @@ printf '%s\n' \
 
 ## 6. 与 HTTP 后端共享数据目录
 
-- 共享 `operators.json`、`pipelines/<id>.json`、`runs/<run_id>/...` 与 `inputs/`。
-- HTTP/CLI 注册的算子、保存的流水线与运行记录，MCP 重启加载后可见且结果一致（`list_operators`/`validate_pipeline`/`get_run`/`get_run_logs`）。
+- 共享 `operators.json`、`workers.json`、`pipelines/<id>.json`、`runs/<run_id>/...` 与 `inputs/`。
+- HTTP/CLI 注册的算子、Worker、保存的流水线与运行记录，MCP 重启加载后可见且结果一致（`list_operators`/`worker_list`/`validate_pipeline`/`get_run`/`get_run_logs`）。Worker 注册表每次调用读盘，心跳/摘除跨进程即时可见。
 - 注意：算子列表为启动时内存快照，跨进程写入后需重启 MCP 才能看到新算子；请避免多进程同时写同一数据目录（沿用既有风险约定）。
 
 ## 7. 限制与故障排查

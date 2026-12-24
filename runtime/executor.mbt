@@ -8,6 +8,7 @@ pub(all) struct RunOptions {
   run_timeout_ms : Int32?
   max_retries : Int32
   max_parallel_steps : Int32
+  worker_id : String?
 }
 
 ///|
@@ -17,6 +18,7 @@ pub fn RunOptions::new() -> RunOptions {
     run_timeout_ms: None,
     max_retries: 0,
     max_parallel_steps: 1,
+    worker_id: None,
   }
 }
 
@@ -1123,6 +1125,7 @@ pub async fn[T : @core.OperatorStore] execute_submitted_pipeline_run(
     Ok(updated) => updated
     Err(error) => return Err(error)
   }
+  record = { ..record, worker_id: options.worker_id, }
   record = match persist_record(data_dir, record) {
     Ok(updated) => updated
     Err(error) => return Err(error)

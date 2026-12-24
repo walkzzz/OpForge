@@ -71,6 +71,11 @@ pub enum Route {
   GetRunLogs(String)
   GetRunStepLogs(String, String)
   CancelRun(String)
+  RegisterWorker
+  ListWorkers
+  GetWorker(String)
+  HeartbeatWorker(String)
+  DeleteWorker(String)
   NotFound(String)
   MethodNotAllowed(String)
 }

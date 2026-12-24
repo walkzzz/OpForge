@@ -194,6 +194,68 @@ CODE=$?
 set -e
 [ "$CODE" -eq 2 ] || { echo "expected exit 2 for non-positive max-parallel-steps, got $CODE" >&2; exit 1; }
 
+echo "==> worker lifecycle and run admission (0.2.2)"
+"$CLI" --server "$BASE" worker register --file examples/workers/local.json --json >"$DATA/worker.json"
+grep -q '"id":"local-1"' "$DATA/worker.json"
+grep -q '"status":"Active"' "$DATA/worker.json"
+"$CLI" --server "$BASE" worker list --json >"$DATA/worker-list.json"
+grep -q '"id":"local-1"' "$DATA/worker-list.json"
+"$CLI" --server "$BASE" worker get local-1 | grep -q "status=active"
+"$CLI" --server "$BASE" worker heartbeat local-1 --json >"$DATA/worker-hb.json"
+grep -q '"status":"Active"' "$DATA/worker-hb.json"
+# Duplicate registration is a conflict (exit 1).
+set +e
+"$CLI" --server "$BASE" worker register --file examples/workers/local.json >"$DATA/worker-dup.out" 2>&1
+CODE=$?
+set -e
+[ "$CODE" -eq 1 ] || { echo "expected exit 1 for duplicate worker, got $CODE" >&2; exit 1; }
+grep -q 'CONFLICT' "$DATA/worker-dup.out"
+# Run routed to the active worker stamps worker_id and succeeds.
+"$CLI" --server "$BASE" run start --pipeline-id pipeline-count-text --run-id run-e2e-worker --worker-id local-1 --json >"$DATA/worker-run.json"
+grep -q '"worker_id":"local-1"' "$DATA/worker-run.json"
+"$CLI" --server "$BASE" run get run-e2e-worker | grep -q "status=succeeded"
+# Routing to an unknown worker is rejected (404 -> exit 1).
+set +e
+"$CLI" --server "$BASE" run start --pipeline-id pipeline-count-text --worker-id missing-worker >"$DATA/worker-unknown.out" 2>&1
+CODE=$?
+set -e
+[ "$CODE" -eq 1 ] || { echo "expected exit 1 for unknown worker, got $CODE" >&2; exit 1; }
+grep -q 'NOT_FOUND' "$DATA/worker-unknown.out"
+# A worker whose heartbeat timeout elapsed is Offline; admission rejects with conflict.
+cat >"$DATA/stale-worker.json" <<'EOF'
+{
+  "schema_version": "1.0",
+  "id": "e2e-stale",
+  "name": "E2E Stale Worker",
+  "kind": "LocalProcess",
+  "capabilities": {"cpu": true, "gpu": false},
+  "max_parallel_steps": 1,
+  "heartbeat_timeout_ms": 1,
+  "status": "Active",
+  "registered_at": "0",
+  "last_heartbeat_at": "0"
+}
+EOF
+"$CLI" --server "$BASE" worker register --file "$DATA/stale-worker.json" --json >/dev/null
+sleep 0.2
+"$CLI" --server "$BASE" worker get e2e-stale | grep -q "status=offline"
+set +e
+"$CLI" --server "$BASE" run start --pipeline-id pipeline-count-text --worker-id e2e-stale >"$DATA/worker-offline.out" 2>&1
+CODE=$?
+set -e
+[ "$CODE" -eq 1 ] || { echo "expected exit 1 for offline worker, got $CODE" >&2; exit 1; }
+grep -q 'CONFLICT' "$DATA/worker-offline.out"
+# Remove workers; subsequent get is not found (exit 1).
+"$CLI" --server "$BASE" worker remove local-1 --json >"$DATA/worker-rm.json"
+grep -q '"id":"local-1"' "$DATA/worker-rm.json"
+"$CLI" --server "$BASE" worker remove e2e-stale --json >/dev/null
+set +e
+"$CLI" --server "$BASE" worker get local-1 >"$DATA/worker-gone.out" 2>&1
+CODE=$?
+set -e
+[ "$CODE" -eq 1 ] || { echo "expected exit 1 for removed worker, got $CODE" >&2; exit 1; }
+grep -q 'NOT_FOUND' "$DATA/worker-gone.out"
+
 echo "==> cancelling a running pipeline"
 "$CLI" --server "$BASE" run start --pipeline-id pipeline-e2e-slow --run-id run-e2e-cancel --json >"$DATA/cancel-run.json" 2>"$DATA/cancel-run.err" &
 RUN_PID=$!

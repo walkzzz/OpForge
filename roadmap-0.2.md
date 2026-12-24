@@ -38,7 +38,7 @@
 | Sprint | 版本 | 主题 | 核心交付 | 退出标志 |
 | --- | --- | --- | --- | --- |
 | [Sprint 10](sprints-0.2/sprint-0.2.1.md) | `0.2.1` | 并行调度 MVP | `ExecutionPlan.parallel_groups`、引擎按层并行（`max_parallel_steps`）、三形态参数接入 | 菱形 DAG 并行运行可复现；默认串行行为零回归；全门禁绿 |
-| Sprint 11 | `0.2.2` | Worker 注册与健康检查 | Worker 描述/注册/心跳/超时摘除，运行路由到 Worker | Worker 生命周期 API + 心跳超时回归测试全绿 |
+| [Sprint 11](sprints-0.2/sprint-0.2.2.md) | `0.2.2` | Worker 注册与健康检查 | Worker 描述/注册/心跳/读时派生健康/超时摘除，运行准入路由（`worker_id`，准入与执行分离） | Worker 生命周期 API/CLI/MCP + 心跳超时/准入回归测试全绿；不传 worker_id 零回归 |
 | Sprint 12 | `0.2.3` | 外部算子适配协议 | 适配协议文档、Python 包装器参考实现、C2 数据目录锁与迁移框架 | Python 算子经注册→校验→并行运行端到端通过 |
 
 每个 Sprint 沿用 0.1.x 的 SDD 流程（Specify → Clarify → Plan → Tasks → RGR → Verify → Release）与质量门禁（`docs/sdd.md`、roadmap.md §3.4/§3.5）。

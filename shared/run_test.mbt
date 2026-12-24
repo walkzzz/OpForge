@@ -79,6 +79,22 @@ test "RunRecord, StepRun and LogEvent JSON roundtrip" {
 }
 
 ///|
+test "RunRecord worker_id is optional and roundtrips" {
+  let run = @shared.RunRecord::new("run-1", "pipeline-1", 100L)
+  assert_eq(run.worker_id, None)
+  let assigned : @shared.RunRecord = { ..run, worker_id: Some("local-1"), }
+  let parsed : @shared.RunRecord = @json.from_json(
+    @json.parse(assigned.to_json().stringify()),
+  )
+  assert_eq(parsed.worker_id, Some("local-1"))
+  // Legacy records without the field decode to None.
+  let legacy : @shared.RunRecord = @json.from_json(
+    @json.parse(run.to_json().stringify()),
+  )
+  assert_eq(legacy.worker_id, None)
+}
+
+///|
 test "RunRecord rejects missing fields" {
   let missing : @shared.RunRecord? = Some(
     @json.from_json(@json.parse("{\"id\":\"run-1\"}")),

@@ -292,7 +292,7 @@ test "mcp protocol parsing and version negotiation" {
 ///|
 test "mcp tool definitions and param schema derivation" {
   let defs = tool_definitions()
-  assert_eq(defs.length(), 7)
+  assert_eq(defs.length(), 9)
   let names : Array[String] = []
   for def in defs {
     match def {
@@ -311,7 +311,7 @@ test "mcp tool definitions and param schema derivation" {
   }
   assert_eq(names, [
     "list_operators", "get_operator", "validate_pipeline", "run_pipeline", "get_run",
-    "get_run_logs", "cancel_run",
+    "get_run_logs", "cancel_run", "worker_list", "worker_heartbeat",
   ])
   for name in names {
     assert_true(is_known_tool(name))
@@ -487,7 +487,7 @@ async test "mcp server handshake listing and error mapping" {
         handle_rpc_line(group, store, mcp_rpc_line(3, "tools/list", None)),
       )
       match mcp_response_result(list_response) {
-        { "tools": Array(tools), .. } => assert_eq(tools.length(), 7)
+        { "tools": Array(tools), .. } => assert_eq(tools.length(), 9)
         _ => abort("missing tools list")
       }
       let unknown_method = mcp_parse_response(
@@ -971,6 +971,150 @@ async test "mcp validate run poll logs and cancel flow" {
       )
       let (cancel_missing_code, _) = mcp_tool_failure(cancel_missing_response)
       assert_eq(cancel_missing_code, "NOT_FOUND")
+    })
+  })
+}
+
+///|
+async test "mcp worker list heartbeat and run routing admission" {
+  with_mcp_store(async fn(store, dir) {
+    @async.with_task_group(group => {
+      // Empty registry lists no workers.
+      let empty_payload = mcp_tool_success(
+        mcp_parse_response(
+          handle_rpc_line(group, store, mcp_tool_line(50, "worker_list", {})),
+        ),
+      )
+      match empty_payload {
+        Array(items) => assert_eq(items.length(), 0)
+        _ => abort("expected empty worker array")
+      }
+      // worker_list rejects unexpected arguments.
+      let (list_bad_code, _) = mcp_tool_failure(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(51, "worker_list", { "unknown": 1 }),
+          ),
+        ),
+      )
+      assert_eq(list_bad_code, "VALIDATION_ERROR")
+
+      // Register a worker directly through the runtime store.
+      let descriptor = @shared.WorkerDescriptor::new("w-mcp", "MCP Worker")
+      match @runtime.register_worker(dir, descriptor, @async.now()) {
+        Ok(_) => ()
+        Err(error) => abort("register worker failed: \{error.message}")
+      }
+      let list_payload = mcp_tool_success(
+        mcp_parse_response(
+          handle_rpc_line(group, store, mcp_tool_line(52, "worker_list", {})),
+        ),
+      )
+      match list_payload {
+        Array(items) => {
+          assert_eq(items.length(), 1)
+          assert_true(items[0] is { "id": "w-mcp", "status": "Active", .. })
+        }
+        _ => abort("expected one worker")
+      }
+
+      // Heartbeat refreshes a known worker.
+      let heartbeat_payload = mcp_tool_success(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(53, "worker_heartbeat", { "worker_id": "w-mcp" }),
+          ),
+        ),
+      )
+      assert_true(
+        heartbeat_payload is { "id": "w-mcp", "status": "Active", .. },
+      )
+      // Unknown worker heartbeat reports not found.
+      let (hb_missing_code, _) = mcp_tool_failure(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(54, "worker_heartbeat", { "worker_id": "missing" }),
+          ),
+        ),
+      )
+      assert_eq(hb_missing_code, "NOT_FOUND")
+      // Missing worker_id argument is a validation error.
+      let (hb_bad_code, _) = mcp_tool_failure(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(55, "worker_heartbeat", {}),
+          ),
+        ),
+      )
+      assert_eq(hb_bad_code, "VALIDATION_ERROR")
+
+      // A run routed to the active worker stamps worker_id on the record.
+      let routed_payload = mcp_tool_success(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(56, "run_pipeline", {
+              "pipeline": mcp_count_pipeline().to_json(),
+              "run_id": "run-mcp-worker",
+              "worker_id": "w-mcp",
+            }),
+          ),
+        ),
+      )
+      assert_true(routed_payload is { "run_id": "run-mcp-worker", .. })
+      let routed_record = mcp_wait_terminal(group, store, "run-mcp-worker")
+      assert_eq(routed_record.status, @shared.RunStatus::Succeeded)
+      assert_eq(routed_record.worker_id, Some("w-mcp"))
+
+      // Routing to an unknown worker is rejected before submission.
+      let (unknown_code, _) = mcp_tool_failure(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(57, "run_pipeline", {
+              "pipeline": mcp_count_pipeline().to_json(),
+              "run_id": "run-mcp-unknown-worker",
+              "worker_id": "missing",
+            }),
+          ),
+        ),
+      )
+      assert_eq(unknown_code, "NOT_FOUND")
+
+      // An offline worker (stale heartbeat) is rejected with a conflict.
+      let stale : @shared.WorkerDescriptor = {
+        ..@shared.WorkerDescriptor::new("w-stale", "Stale Worker"),
+        last_heartbeat_at: 0L,
+        registered_at: 0L,
+      }
+      match @runtime.save_workers(dir, [stale]) {
+        Ok(_) => ()
+        Err(error) => abort("save stale worker failed: \{error.message}")
+      }
+      let (offline_code, _) = mcp_tool_failure(
+        mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_tool_line(58, "run_pipeline", {
+              "pipeline": mcp_count_pipeline().to_json(),
+              "run_id": "run-mcp-offline-worker",
+              "worker_id": "w-stale",
+            }),
+          ),
+        ),
+      )
+      assert_eq(offline_code, "CONFLICT")
     })
   })
 }

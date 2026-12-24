@@ -11,7 +11,7 @@ pub const DEFAULT_JSON_MAX_CHARS : Int32 = 1048576
 
 pub const DEFAULT_JSON_MAX_DEPTH : Int32 = 64
 
-pub const OPFORGE_VERSION : String = "0.2.1"
+pub const OPFORGE_VERSION : String = "0.2.2"
 
 pub const SCHEMA_VERSION : String = "1.0"
 
@@ -473,6 +473,7 @@ pub(all) struct RunRecord {
   finished_at : Int64?
   steps : Array[StepRun]
   error : ErrorSummary?
+  worker_id : String?
 }
 pub fn RunRecord::equal(Self, Self) -> Bool
 pub fn RunRecord::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -490,6 +491,7 @@ pub(all) struct RunRequest {
   run_timeout_ms : Int32?
   max_retries : Int32?
   max_parallel_steps : Int32?
+  worker_id : String?
 }
 pub fn RunRequest::equal(Self, Self) -> Bool
 pub fn RunRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -606,6 +608,59 @@ pub fn ValidationSeverity::from_json(@json.Json, @json.DecodeContext) -> Self ra
 pub fn ValidationSeverity::not_equal(Self, Self) -> Bool
 pub fn ValidationSeverity::to_json(Self) -> @json.Json
 pub fn ValidationSeverity::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct WorkerDescriptor {
+  schema_version : String
+  id : String
+  name : String
+  kind : WorkerKind
+  capabilities : Capabilities
+  max_parallel_steps : Int32
+  heartbeat_timeout_ms : Int32
+  status : WorkerStatus
+  registered_at : Int64
+  last_heartbeat_at : Int64
+}
+pub fn WorkerDescriptor::equal(Self, Self) -> Bool
+pub fn WorkerDescriptor::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn WorkerDescriptor::new(String, String) -> Self
+pub fn WorkerDescriptor::not_equal(Self, Self) -> Bool
+pub fn WorkerDescriptor::to_json(Self) -> @json.Json
+pub fn WorkerDescriptor::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum WorkerKind {
+  LocalProcess
+}
+pub fn WorkerKind::equal(Self, Self) -> Bool
+pub fn WorkerKind::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn WorkerKind::not_equal(Self, Self) -> Bool
+pub fn WorkerKind::to_json(Self) -> @json.Json
+pub fn WorkerKind::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct WorkerSnapshot {
+  schema_version : String
+  workers : Array[WorkerDescriptor]
+}
+pub fn WorkerSnapshot::equal(Self, Self) -> Bool
+pub fn WorkerSnapshot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn WorkerSnapshot::new(Array[WorkerDescriptor]) -> Self
+pub fn WorkerSnapshot::not_equal(Self, Self) -> Bool
+pub fn WorkerSnapshot::to_json(Self) -> @json.Json
+pub fn WorkerSnapshot::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum WorkerStatus {
+  Active
+  Offline
+}
+pub fn WorkerStatus::equal(Self, Self) -> Bool
+pub fn WorkerStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn WorkerStatus::not_equal(Self, Self) -> Bool
+pub fn WorkerStatus::to_json(Self) -> @json.Json
+pub fn WorkerStatus::to_repr(Self) -> @debug.Repr
 
 // Type aliases
 

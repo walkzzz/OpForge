@@ -364,7 +364,11 @@ fn parse_run_options_arguments(
         value
       }
   }
-  Ok({ timeout_ms, run_timeout_ms, max_retries, max_parallel_steps, })
+  let worker_id = match opt_trimmed_string_field(obj, "worker_id") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  Ok({ timeout_ms, run_timeout_ms, max_retries, max_parallel_steps, worker_id, })
 }
 
 ///|
@@ -376,7 +380,7 @@ async fn tool_run_pipeline(
   match
     ensure_allowed_arguments(obj, [
       "pipeline", "pipeline_id", "run_id", "timeout_ms", "run_timeout_ms", "max_retries",
-      "max_parallel_steps",
+      "max_parallel_steps", "worker_id",
     ]) {
     Err(message) => return tool_validation(message)
     Ok(_) => ()
@@ -399,6 +403,14 @@ async fn tool_run_pipeline(
       return tool_error("VALIDATION_ERROR", validation_report_message(report))
   }
   let data_dir = store.data_dir()
+  match options.worker_id {
+    Some(worker_id) =>
+      match @runtime.admit_worker(data_dir, worker_id, @async.now()) {
+        Err(error) => return tool_of_error(error)
+        Ok(_) => ()
+      }
+    None => ()
+  }
   let run_id = match requested_run_id {
     Some(value) => value
     None => @runtime.generate_run_id(data_dir)
@@ -509,6 +521,40 @@ async fn tool_cancel_run(
 }
 
 ///|
+async fn tool_worker_list(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, []) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  match @runtime.list_workers(store.data_dir(), @async.now()) {
+    Ok(workers) => tool_ok(@json.ToJson::to_json(workers))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+async fn tool_worker_heartbeat(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["worker_id"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let worker_id = match required_trimmed_string_field(obj, "worker_id") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  match @runtime.heartbeat_worker(store.data_dir(), worker_id, @async.now()) {
+    Ok(worker) => tool_ok(@json.ToJson::to_json(worker))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
 /// Execute one MCP tool with parsed JSON arguments. Argument and domain
 /// failures are returned as structured `isError` outcomes rather than
 /// crashing the server.
@@ -530,6 +576,8 @@ pub async fn call_tool(
     "get_run" => tool_get_run(store, obj)
     "get_run_logs" => tool_get_run_logs(store, obj)
     "cancel_run" => tool_cancel_run(store, obj)
+    "worker_list" => tool_worker_list(store, obj)
+    "worker_heartbeat" => tool_worker_heartbeat(store, obj)
     _ => tool_validation("unknown tool: \{name}")
   }
 }

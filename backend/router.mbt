@@ -55,6 +55,11 @@ pub enum Route {
   GetRunLogs(String)
   GetRunStepLogs(String, String)
   CancelRun(String)
+  RegisterWorker
+  ListWorkers
+  GetWorker(String)
+  HeartbeatWorker(String)
+  DeleteWorker(String)
   NotFound(String)
   MethodNotAllowed(String)
 }
@@ -201,6 +206,34 @@ fn resolve_run_route(http_method : String, segments : Array[String]) -> Route? {
 }
 
 ///|
+fn resolve_worker_route(
+  http_method : String,
+  segments : Array[String],
+) -> Route? {
+  match segments {
+    ["api", "v1", "workers"] =>
+      match http_method {
+        "GET" => Some(ListWorkers)
+        "POST" => Some(RegisterWorker)
+        _ => None
+      }
+    ["api", "v1", "workers", id] =>
+      match http_method {
+        "GET" => Some(GetWorker(id))
+        "DELETE" => Some(DeleteWorker(id))
+        _ => None
+      }
+    ["api", "v1", "workers", id, "heartbeat"] =>
+      if http_method == "POST" {
+        Some(HeartbeatWorker(id))
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
 fn is_known_path(path : String, segments : Array[String]) -> Bool {
   match path {
     "/api/v1/health" | "/" | "/frontend.js" => true
@@ -217,7 +250,10 @@ fn is_known_path(path : String, segments : Array[String]) -> Bool {
         | ["api", "v1", "runs", _]
         | ["api", "v1", "runs", _, "logs"]
         | ["api", "v1", "runs", _, "steps", _, "logs"]
-        | ["api", "v1", "runs", _, "cancel"] => true
+        | ["api", "v1", "runs", _, "cancel"]
+        | ["api", "v1", "workers"]
+        | ["api", "v1", "workers", _]
+        | ["api", "v1", "workers", _, "heartbeat"] => true
         _ => false
       }
   }
@@ -246,6 +282,10 @@ pub fn resolve_route(http_method : String, raw_path : String) -> Route {
     None => ()
   }
   match resolve_run_route(http_method, segments) {
+    Some(route) => return route
+    None => ()
+  }
+  match resolve_worker_route(http_method, segments) {
     Some(route) => return route
     None => ()
   }
