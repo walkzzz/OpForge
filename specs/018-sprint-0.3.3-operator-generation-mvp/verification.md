@@ -63,7 +63,16 @@
 
 ## RELEASE 结果
 
-RELEASE_SECTION_PLACEHOLDER
+- commit `ad667fbe715c228037c903c450da7edd2ec2c855`（39 文件，parent `e543610`，+3411/-49），tree `92126e25497d9056ec8ac24dc6c2ea4bf4bbef67`；tag `v0.3.3` 指向该提交（`.csiv/s18-commit-out.txt`）。
+- 外发（Git Data API，`.csiv/s18-push-out.txt`）：remote main `e543610` == local parent；39 blobs 上传；tree / commit SHA 逐字节一致（`match: True`）；`main -> ad667fb`；`tag v0.3.3 created -> ad667fb`；本地 `origin/main` 同步至 `ad667fb`。首轮外发在 blob 上传遇 `RemoteDisconnected`（网络抖动，无副作用），重试成功。
+- `moon publish`（`.csiv/s18-publish-out.txt`）：`Check passed` → 打包校验 → 解包 `moon check` 通过，`Server status: 200 OK`（版本 0.3.3）。
+- 复盘（`.csiv/复盘报告.md` / `retro-s18-out.txt`）与自迭代（`.csiv/selfiter-s18-out.txt`）见 §复盘摘要；`state.json` 定稿 S18 DONE / G5_pass / converged。
+
+## 复盘摘要
+
+- `事后复盘.py`（`retro-s18-out.txt`，exit 1 属存在未关问题之正常返回）：49 条 — 0 blocker / **4 major** / 32 minor / 13 nit。4 major = 3 项 S13 历史项（native 408 超时 ×2、GitHub OAuth workflow scope；S14 已判定解决，本期 native 355/355 全绿、Git Data API 外发成功、`moon publish` 200 OK 实证仍在）+ 1 项本期 #47（AC7 与 DSL 全局唯一输出名冲突，已受控修订并登记边界，resolved）。G5 偏差闭环。
+- `自我迭代.py`（`selfiter-s18-out.txt`，exit 0）：8 提案（PROP-001..008：经验库 5 条 + doctor guard 2 条 + PowerShell brace group 1 条），**未 `--apply`**，留待用户决定。
+- `state.json` 定稿：`current_state=DONE` / `gate=G5_pass` / `retrospective=converged` / `historical_major_resolved=true`；`release.commit=ad667fb…`、`moon_publish=0.3.3 Server status 200 OK`。
 
 ## 结论
 

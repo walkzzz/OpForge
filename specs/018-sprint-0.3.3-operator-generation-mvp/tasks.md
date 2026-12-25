@@ -9,5 +9,5 @@
 - [x] T7 文档与版本：0.3.3 三处、CHANGELOG、roadmap-0.3、`docs/operator-generation.md`、api.md、api-operators.md、persistence.md、README、sprint/quality/verification 文档、e2e 场景
 - [x] V1 info/fmt/check + 四目标 test + coverage 对比 + complexity + cΔ 三口径
 - [x] V2 定向变异（`shared/opgen.mbt`）+ e2e
-- [ ] R1 commit + tag v0.3.3 + 外发 + moon publish
-- [ ] R2 复盘 + 自迭代 + state 定稿 + 可视化交付
+- [x] R1 commit + tag v0.3.3 + 外发 + moon publish
+- [x] R2 复盘 + 自迭代 + state 定稿 + 可视化交付
