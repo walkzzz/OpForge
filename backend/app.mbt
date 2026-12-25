@@ -474,8 +474,10 @@ fn decode_operator_descriptor_from_text(
 }
 
 ///|
-async fn respond_persisted(
-  store : @runtime.FileOperatorStore,
+/// Respond to an operator mutation that was already persisted atomically by
+/// `@runtime.mutate_operator_store` (cross-process RMW). Logs and formats the
+/// response; performs no persistence itself.
+fn respond_operator_result(
   status : Int32,
   reason : String,
   result : Result[@shared.OperatorDescriptor, @shared.OpforgeError],
@@ -491,29 +493,16 @@ async fn respond_persisted(
       )
       error_response(error)
     }
-    Ok(descriptor) =>
-      match @runtime.save_operator_store(store) {
-        Err(error) => {
-          backend_log(
-            @shared.LogLevel::Warn,
-            "operator persist failed",
-            None,
-            None,
-            Some(error.code.as_code()),
-          )
-          error_response(error)
-        }
-        Ok(_) => {
-          backend_log(
-            @shared.LogLevel::Info,
-            "operator persisted '\{descriptor.id}@\{descriptor.version}'",
-            None,
-            None,
-            None,
-          )
-          success_response(status, reason, descriptor)
-        }
-      }
+    Ok(descriptor) => {
+      backend_log(
+        @shared.LogLevel::Info,
+        "operator persisted '\{descriptor.id}@\{descriptor.version}'",
+        None,
+        None,
+        None,
+      )
+      success_response(status, reason, descriptor)
+    }
   }
 }
 
@@ -526,10 +515,10 @@ async fn handle_register_operator(
     Err(error) => return error_response(error)
     Ok(value) => value
   }
-  store.lock()
-  defer store.unlock()
-  let result = @core.register_operator(store, descriptor)
-  respond_persisted(store, 201, "Created", result)
+  let result = @runtime.mutate_operator_store(store, s => {
+    @core.register_operator(s, descriptor)
+  })
+  respond_operator_result(201, "Created", result)
 }
 
 ///|
@@ -543,10 +532,10 @@ async fn handle_update_operator(
     Err(error) => return error_response(error)
     Ok(value) => value
   }
-  store.lock()
-  defer store.unlock()
-  let result = @core.update_operator(store, id, version, updated)
-  respond_persisted(store, 200, "OK", result)
+  let result = @runtime.mutate_operator_store(store, s => {
+    @core.update_operator(s, id, version, updated)
+  })
+  respond_operator_result(200, "OK", result)
 }
 
 ///|
@@ -555,10 +544,10 @@ async fn handle_activate_operator(
   id : String,
   version : String,
 ) -> HttpResponseSpec {
-  store.lock()
-  defer store.unlock()
-  let result = @core.activate_operator(store, id, version)
-  respond_persisted(store, 200, "OK", result)
+  let result = @runtime.mutate_operator_store(store, s => {
+    @core.activate_operator(s, id, version)
+  })
+  respond_operator_result(200, "OK", result)
 }
 
 ///|
@@ -567,10 +556,10 @@ async fn handle_deprecate_operator(
   id : String,
   version : String,
 ) -> HttpResponseSpec {
-  store.lock()
-  defer store.unlock()
-  let result = @core.deprecate_operator(store, id, version)
-  respond_persisted(store, 200, "OK", result)
+  let result = @runtime.mutate_operator_store(store, s => {
+    @core.deprecate_operator(s, id, version)
+  })
+  respond_operator_result(200, "OK", result)
 }
 
 ///|
@@ -579,10 +568,10 @@ async fn handle_delete_operator(
   id : String,
   version : String,
 ) -> HttpResponseSpec {
-  store.lock()
-  defer store.unlock()
-  let result = @core.delete_operator(store, id, version)
-  respond_persisted(store, 200, "OK", result)
+  let result = @runtime.mutate_operator_store(store, s => {
+    @core.delete_operator(s, id, version)
+  })
+  respond_operator_result(200, "OK", result)
 }
 
 ///|

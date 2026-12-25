@@ -63,6 +63,8 @@ pub async fn load_run_record(String, String, migrations? : Array[SchemaMigration
 
 pub async fn load_workers(String, migrations? : Array[SchemaMigration]) -> Result[Array[@shared.WorkerDescriptor], @shared.OpforgeError]
 
+pub async fn[T] mutate_operator_store(FileOperatorStore, (FileOperatorStore) -> Result[T, @shared.OpforgeError], migrations? : Array[SchemaMigration]) -> Result[T, @shared.OpforgeError]
+
 pub fn normalize_fs_path(String) -> String
 
 pub fn operator_file_path(String) -> String

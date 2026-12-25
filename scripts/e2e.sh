@@ -337,6 +337,65 @@ grep -q '"id":"e2e-conc-b"' "$DATA/conc-workers.json"
 "$CLI" --server "$BASE" pipeline list --json >"$DATA/conc-pipelines.json"
 grep -q "pipeline-e2e-conc-a" "$DATA/conc-pipelines.json"
 grep -q "pipeline-e2e-conc-b" "$DATA/conc-pipelines.json"
+# Operator registry RMW (0.3.1): parallel registrations through two backends
+# must both persist (no lost updates); a draft deleted through backend2 must
+# stay deleted even though backend1 still holds a stale in-memory snapshot.
+for name in conc-a conc-b; do
+  cat >"$DATA/$name-operator.json" <<EOF
+{
+  "schema_version": "1.0",
+  "id": "e2e.op.$name",
+  "name": "E2E Concurrent Operator $name",
+  "version": "1.0.0",
+  "category": "text",
+  "modalities": ["text"],
+  "description": "concurrent rmw operator",
+  "tags": ["e2e"],
+  "runtime_kind": "Builtin",
+  "params": [
+    {"name": "text", "param_type": "String", "required": true, "description": "Input text"}
+  ],
+  "capabilities": {"cpu": true, "gpu": false},
+  "status": "Active",
+  "created_at": "1700000000000",
+  "updated_at": "1700000001000"
+}
+EOF
+done
+sed -e 's/"id": "e2e.op.conc-a"/"id": "e2e.op.draft"/' \
+    -e 's/"name": "E2E Concurrent Operator conc-a"/"name": "E2E Concurrent Draft"/' \
+    -e 's/"status": "Active"/"status": "Draft"/' \
+  "$DATA/conc-a-operator.json" >"$DATA/conc-draft-operator.json"
+"$CLI" --server "$BASE" operator register --file "$DATA/conc-draft-operator.json" --json >/dev/null
+"$CLI" --server "$BASE" operator register --file "$DATA/conc-a-operator.json" --json >"$DATA/conc-op-a.out" 2>&1 &
+CONC_OPA_PID=$!
+"$CLI" --server "$BASE2" operator register --file "$DATA/conc-b-operator.json" --json >"$DATA/conc-op-b.out" 2>&1 &
+CONC_OPB_PID=$!
+wait "$CONC_OPA_PID" || { echo "concurrent operator register A failed" >&2; cat "$DATA/conc-op-a.out" >&2; exit 1; }
+wait "$CONC_OPB_PID" || { echo "concurrent operator register B failed" >&2; cat "$DATA/conc-op-b.out" >&2; exit 1; }
+PYTHON_RMW=""
+for cand in python python3; do
+  if command -v "$cand" >/dev/null 2>&1; then PYTHON_RMW="$cand"; break; fi
+done
+[ -n "$PYTHON_RMW" ] || { echo "python/python3 not found (required for operator RMW delete)" >&2; exit 1; }
+"$PYTHON_RMW" - "$BASE2" <<'PYEOF' >"$DATA/conc-op-delete.out" 2>&1
+import sys, urllib.request
+base = sys.argv[1]
+req = urllib.request.Request(
+    base + "/api/v1/operators/e2e.op.draft/versions/1.0.0", method="DELETE")
+with urllib.request.urlopen(req, timeout=30) as resp:
+    print(resp.status)
+PYEOF
+grep -q "^200" "$DATA/conc-op-delete.out" || { echo "operator delete via backend2 failed" >&2; cat "$DATA/conc-op-delete.out" >&2; exit 1; }
+# backend2 performed the last mutation, so its refreshed snapshot is the
+# disk truth (cross-process read staleness of backend1 is a documented bound).
+"$CLI" --server "$BASE2" operator list --page-size 100 --json >"$DATA/conc-operators.json"
+grep -q '"id":"e2e.op.conc-a"' "$DATA/conc-operators.json"
+grep -q '"id":"e2e.op.conc-b"' "$DATA/conc-operators.json"
+if grep -q '"id":"e2e.op.draft"' "$DATA/conc-operators.json"; then
+  echo "deleted operator resurrected by concurrent writes" >&2
+  exit 1
+fi
 # Concurrent writes must not produce corruption backups.
 if ls "$DATA"/*.corrupt >/dev/null 2>&1; then
   echo "unexpected .corrupt backup after concurrent writes" >&2

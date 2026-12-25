@@ -11,7 +11,7 @@
 
 name = "walkzzz/opforge"
 
-version = "0.2.6"
+version = "0.3.1"
 
 readme = "README.mbt.md"
 

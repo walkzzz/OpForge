@@ -6,7 +6,30 @@
 
 ### Planned
 
-- 0.2.x 后续：算子注册表跨进程复制（tombstone/版本向量，见 `docs/persistence.md` §2.3 已知边界）
+- 0.3.x 后续：A2 IO 故障夹具 + C1 去静默降级（Sprint 17）、算子自动生成 MVP（Sprint 18）、组合子挖掘（Sprint 19）、远程 Worker 骨架（Sprint 20），见 `roadmap-0.3.md`
+- 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.3.1] - 0.3.x Sprint 16：算子注册表跨进程一致性（RMW 变更入口，L1 收口）
+
+### Added
+
+- `runtime/operator_rmw.mbt`（新）：`pub async fn[T] mutate_operator_store(store, mutation, migrations?=[])`——进程内 store 锁 + 数据目录锁内**重读磁盘快照 → 应用变更 → 原子写回**。跨进程并发变更无丢失更新、删除不复活、同 id@version 竞争恰一成功；锁内重读失败（损坏盘）直接报错，不备份、不清空、不静默丢数据；mutation 失败不写盘
+- `runtime/operator_rmw_wbtest.mbt`（新）：9 项双 store 并发回归——丢失更新/删除不复活/恰一成功/失败不写/损坏盘不备份/缺文件创建/缺文件清空陈旧内存/迁移透传/**旧式整体快照写丢失更新的证伪对照**
+- `scripts/e2e.sh` 并发场景扩展：双 backend 并行注册算子 + 跨进程 HTTP DELETE draft，断言终态含全部新增且被删项不复活（经最后写者读取磁盘真值）
+- `roadmap-0.3.md`（新）：0.3.x 路线图（主题「算子生态扩张与多进程一致性」，Sprint 16–20，里程碑 M11–M15）
+- 规格包 `specs/016-sprint-0.3.1-operator-registry-rmw/`、`sprints-0.3/sprint-0.3.1.md`、质量报告 `docs/quality/sprint-0.3.1.md`
+
+### Changed
+
+- `backend/app.mbt`：五个算子变更 handler（register/update/activate/deprecate/delete）改经 `mutate_operator_store`；`respond_persisted` 重构为 `respond_operator_result`（仅日志+响应，保存已在 RMW 内完成）。HTTP 请求/响应/状态码/错误语义零回归
+- `docs/persistence.md` §2.3：算子注册表 RMW 一致性升为**保证**（L1 对受支持变更流收口）；剩余边界重述为「整体快照保存的分叉覆盖（单写者批量接口）」与「跨进程读新鲜度」
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`、`cmd/main/main_wbtest.mbt` 前缀黄金串：版本提升至 `0.3.1`
+
+### Compatibility
+
+- 公开 API 仅 additive：新增 `mutate_operator_store`；`.mbti` 其余变化仅版本常量。HTTP 契约逐字节不变（既有 operator_api_wbtest 全绿）
+- 无持久化格式变更；`SCHEMA_VERSION` 仍为 `1.0`。`save_operator_store` 保留为单写者批量接口（启动播种等），文档声明边界
+- MCP 对算子只读、CLI 经 HTTP，自动受益于 RMW；seed_example_operators 幂等播种不变
 
 ## [0.2.6] - 0.2.x Sprint 15：cΔ 未跟踪文件盲区修复 + 0.2.x 收官
 
