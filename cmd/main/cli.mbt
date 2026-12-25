@@ -1193,15 +1193,6 @@ fn decode_validation_report(body : String) -> @shared.ValidationReport? {
 }
 
 ///|
-/// Whether a validation report response contains `valid=false`.
-pub fn pipeline_report_is_invalid(body : String) -> Bool {
-  match decode_validation_report(body) {
-    Some(report) => !report.valid
-    None => false
-  }
-}
-
-///|
 fn format_validation_body(body : String) -> String {
   match decode_validation_report(body) {
     None => body
@@ -1494,36 +1485,6 @@ pub fn api_error_message(body : String) -> String {
         Some(value) => "\{value.error.code}: \{value.error.message}"
         None => body
       }
-    }
-  }
-}
-
-///|
-/// Format an HTTP response (success or API error) into CLI output.
-pub fn format_http_response(
-  operation : CliOperation,
-  status : Int32,
-  body : String,
-  json_mode : Bool,
-) -> CliOutput {
-  if status >= 200 && status < 300 {
-    let invalid = match operation {
-      PipelineValidate(_) => pipeline_report_is_invalid(body)
-      _ => false
-    }
-    let exit_code = if invalid { 1 } else { 0 }
-    if json_mode {
-      { stdout: body, stderr: "", exit_code, }
-    } else {
-      { stdout: format_success_human(operation, body), stderr: "", exit_code, }
-    }
-  } else {
-    let exit_code = exit_code_for_status(status)
-    if json_mode {
-      { stdout: body, stderr: "", exit_code, }
-    } else {
-      let message = api_error_message(body)
-      { stdout: "", stderr: "opforge: HTTP \{status}: \{message}", exit_code, }
     }
   }
 }

@@ -6,8 +6,35 @@
 
 ### Planned
 
-- 0.3.x 后续：A2 IO 故障夹具 + C1 去静默降级（Sprint 17）、算子自动生成 MVP（Sprint 18）、组合子挖掘（Sprint 19）、远程 Worker 骨架（Sprint 20），见 `roadmap-0.3.md`
+- 0.3.x 后续：算子自动生成 MVP（Sprint 18）、组合子挖掘（Sprint 19）、远程 Worker 骨架（Sprint 20），见 `roadmap-0.3.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.3.2] - 0.3.x Sprint 17：A2 IO 故障夹具 + C1 去静默 JSON 降级
+
+### Added
+
+- `runtime/io_failure_wbtest.mbt`（新）：A2 强制 IO/进程失败夹具 8 项（无 mock，真实占位制造失败）——data_dir 为普通文件 → 锁 mkdir 失败 `INTERNAL_ERROR`；`with_data_lock` 获取失败直接 Err 且不执行 action；`operators.json` 为目录 → `load_operator_store`/`mutate_operator_store` 读失败（不备份不覆盖）；可解码但校验失败的快照（重复 id@version）→ `VALIDATION_ERROR` 且文件字节不变；`operators.json.tmp` 为目录 → save 临时写失败；`operators.json` 为目录 → save rename 失败且清理临时文件；不存在的程序 → spawn 失败 `EXECUTION_FAILED("failed to start process")`；`runs/<run_id>/logs` 为普通文件 → `EXECUTION_FAILED("failed to create data directory")`
+- `docs/quality/silent-fallback-ledger.md`（新）：静默 JSON 降级点台账——产品代码 31 处 `@json.parse`/`@json.from_json` 站点逐项判决（16 显式错误 / 1 本期收口 / 13 显示层显式接受 / 1 日志层显式接受），语义性静默降级 = 0
+- `cmd/main/http_response_policy.mbt`（新，同包）：HTTP 响应 → CLI 输出策略独立成文件（`pipeline_report_is_invalid`、`format_http_response`、私有 `format_success_payload`），便于定向变异
+- 规格包 `specs/017-sprint-0.3.2-io-fault-fixtures-c1-json/`、`sprints-0.3/sprint-0.3.2.md`、质量报告 `docs/quality/sprint-0.3.2.md`
+
+### Changed（契约变更，显式）
+
+- **`pipeline_report_is_invalid : (String) -> Bool` → `(String) -> Result[Bool, String]`**（`cmd/main`）：响应体不可解码为 `ApiResponse<ValidationReport>` 时返回 `Err(message)` 而非旧的 `false`（旧行为把「服务端返回了非预期响应」静默当成「流水线有效」）
+- **`format_http_response` 的 `PipelineValidate` 2xx 分支**：不可解码 body → `format_error_output("INVALID_RESPONSE", message, json_mode, 1)`——human 模式 `stdout=""`、`stderr="opforge: …"`、exit 1；`--json` 模式 `stdout={"ok":false,"error":{"code":"INVALID_RESPONSE","message":…}}`、exit 1。可解码 body 的 exit code 不变（valid → 0，`valid=false` → 1）；非 2xx 路径不变
+- `cmd/main/cli.mbt`：`pipeline_report_is_invalid` / `format_http_response` 迁至 `cmd/main/http_response_policy.mbt`（同包同签名之外无其它 `.mbti` 变化；`decode_validation_report` 留在 cli.mbt）
+- `cmd/main/cli_wbtest.mbt`：旧契约断言 `!pipeline_report_is_invalid(bad)` 更新为 `Err` 断言；新增 `validate response that does not decode is an explicit INVALID_RESPONSE`（含 200/3xx 边界与 stderr 契约）
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.3.2`；`roadmap-0.3.md` Sprint 17 链接
+
+### Compatibility
+
+- 公开接口变更仅 `cmd/main` 包 `pipeline_report_is_invalid` 签名（`.mbti` diff 逐条列出），该包为可执行入口，无跨包引用；库包（`shared` / `core` / `runtime` / `backend` / `mcp`）公开接口零变更
+- 无持久化格式变更；`SCHEMA_VERSION` 仍为 `1.0`；HTTP API / MCP 契约零变更
+- CLI 人类可读排版的 `None => body` 回退（13 处显示层）**保持不变**，属既有契约并在台账中显式接受
+
+### Known boundaries
+
+- `runtime/data_lock.mbt:47-51`（lock open 失败）与 `runtime/executor.mbt:240`（执行器 allowlist 拒绝）在 Windows/同包并发测试环境下无法用占位或环境变量安全强制，记为显式接受（见 `specs/017/verification.md`）
 
 ## [0.3.1] - 0.3.x Sprint 16：算子注册表跨进程一致性（RMW 变更入口，L1 收口）
 

@@ -41,7 +41,7 @@ pub fn parse_args(Array[String]) -> CliCommand
 
 pub fn parse_cli(Array[String], String?) -> CliParseOutcome
 
-pub fn pipeline_report_is_invalid(String) -> Bool
+pub fn pipeline_report_is_invalid(String) -> Result[Bool, String]
 
 pub fn resolve_server_url_from(String?, String?) -> String
 

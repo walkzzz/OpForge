@@ -609,12 +609,18 @@ test "human formatters decode shared models" {
   )
   assert_true(report_text.contains("pipeline invalid"))
   assert_true(report_text.contains("error: OPERATOR_NOT_FOUND [step1]"))
-  assert_true(pipeline_report_is_invalid(report_body))
+  match pipeline_report_is_invalid(report_body) {
+    Ok(invalid) => assert_true(invalid)
+    Err(message) => abort("expected decodable invalid report: \{message}")
+  }
   let valid_envelope : @shared.ApiResponse[@shared.ValidationReport] = @shared.ApiResponse::success(
     @shared.ValidationReport::new([], []),
   )
   let valid_body = @json.ToJson::to_json(valid_envelope).stringify()
-  assert_true(!pipeline_report_is_invalid(valid_body))
+  match pipeline_report_is_invalid(valid_body) {
+    Ok(invalid) => assert_true(!invalid)
+    Err(message) => abort("expected decodable valid report: \{message}")
+  }
   assert_eq(
     format_success_human(PipelineValidate("p.json"), valid_body),
     "pipeline valid",
@@ -712,6 +718,7 @@ test "http response formatting covers success and error paths" {
     true,
   )
   assert_eq(server_error.stdout, failure_body)
+  assert_eq(server_error.stderr, "")
   assert_eq(server_error.exit_code, 3)
   let envelope_error = @shared.ApiErrorEnvelope::from_parts(
     "NOT_FOUND", "route not found: /api/v1/unknown",
@@ -723,6 +730,108 @@ test "http response formatting covers success and error paths" {
   )
   assert_eq(api_error_message("plain"), "plain")
   assert_eq(api_error_message(failure_body), "VALIDATION_ERROR: bad input")
+}
+
+///|
+test "validate response that does not decode is an explicit INVALID_RESPONSE" {
+  let bad = "not-json-body"
+  let human = format_http_response(PipelineValidate("p.json"), 200, bad, false)
+  assert_eq(human.exit_code, 1)
+  assert_eq(human.stdout, "")
+  assert_true(human.stderr.has_prefix("opforge: "))
+  assert_true(human.stderr.contains("does not decode"))
+  let json_out = format_http_response(
+    PipelineValidate("p.json"),
+    200,
+    bad,
+    true,
+  )
+  assert_eq(json_out.exit_code, 1)
+  assert_eq(json_out.stderr, "")
+  match @json.parse(json_out.stdout) {
+    {
+      "ok": False,
+      "error": { "code": String(code), "message": String(msg), .. },
+      ..
+    } => {
+      assert_eq(code, "INVALID_RESPONSE")
+      assert_true(msg.contains("does not decode"))
+    }
+    _ => abort("expected INVALID_RESPONSE envelope, got: \{json_out.stdout}")
+  }
+  // Control: decodable bodies keep their exit codes (valid=0, invalid=1).
+  let valid_envelope : @shared.ApiResponse[@shared.ValidationReport] = @shared.ApiResponse::success(
+    @shared.ValidationReport::new([], []),
+  )
+  let valid_body = @json.ToJson::to_json(valid_envelope).stringify()
+  let valid_out = format_http_response(
+    PipelineValidate("p.json"),
+    200,
+    valid_body,
+    false,
+  )
+  assert_eq(valid_out.exit_code, 0)
+  assert_eq(valid_out.stdout, "pipeline valid")
+  let invalid_envelope : @shared.ApiResponse[@shared.ValidationReport] = @shared.ApiResponse::success(
+    @shared.ValidationReport::new(
+      [
+        @shared.ValidationIssue::new(
+          "E",
+          None,
+          None,
+          "bad",
+          @shared.ValidationSeverity::Error,
+        ),
+      ],
+      [],
+    ),
+  )
+  let invalid_out = format_http_response(
+    PipelineValidate("p.json"),
+    200,
+    @json.ToJson::to_json(invalid_envelope).stringify(),
+    false,
+  )
+  assert_eq(invalid_out.exit_code, 1)
+  assert_true(invalid_out.stdout.contains("pipeline invalid"))
+  // Error statuses are untouched by the strict validation verdict.
+  let not_found = format_http_response(
+    PipelineValidate("p.json"),
+    404,
+    bad,
+    false,
+  )
+  assert_eq(not_found.exit_code, 1)
+  assert_true(not_found.stderr.contains("HTTP 404"))
+  // Boundary and stderr contracts of the shared success/error branches.
+  assert_eq(valid_out.stderr, "")
+  let json_ok = format_http_response(
+    OperatorGet("x"),
+    200,
+    "{\"ok\":true}",
+    true,
+  )
+  assert_eq(json_ok.exit_code, 0)
+  assert_eq(json_ok.stderr, "")
+  assert_eq(json_ok.stdout, "{\"ok\":true}")
+  let human_ok = format_http_response(
+    OperatorGet("x"),
+    200,
+    "{\"ok\":true}",
+    false,
+  )
+  assert_eq(human_ok.exit_code, 0)
+  assert_eq(human_ok.stderr, "")
+  // 3xx is not a success bucket: exit 1, stdout stays empty in human mode.
+  let redirect = format_http_response(
+    OperatorGet("x"),
+    300,
+    "{\"ok\":true}",
+    false,
+  )
+  assert_eq(redirect.exit_code, 1)
+  assert_eq(redirect.stdout, "")
+  assert_true(redirect.stderr.contains("HTTP 300"))
 }
 
 ///|
@@ -810,7 +919,10 @@ test "cli format helpers fall back to raw body and status text maps variants" {
   assert_eq(format_run_body(bad), bad)
   assert_eq(format_run_list_body(bad), bad)
   assert_eq(format_log_chunk_body(bad), bad)
-  assert_true(!pipeline_report_is_invalid(bad))
+  match pipeline_report_is_invalid(bad) {
+    Err(_) => ()
+    Ok(_) => abort("expected explicit Err for undecodable validation body")
+  }
   assert_eq(operator_status_text(@shared.OperatorStatus::Active), "active")
   assert_eq(operator_status_text(@shared.OperatorStatus::Draft), "draft")
   assert_eq(run_status_text(@shared.RunStatus::Pending), "pending")
