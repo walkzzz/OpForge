@@ -46,6 +46,9 @@
 | 生成算子不能直接串联（v0.3.3，台账 #47） | 流水线 DSL 要求输出数据名全局唯一（`DATA_OUTPUT_DUPLICATE`）而生成脚本固定写 `output.txt`，两个 `operator generate` 产物无法在同一流水线中首尾相接 | 生成算子可接在可自定义输出名的下游步骤之前（如内置 `text.length`，e2e 已覆盖）；独立生成流水线端到端可运行；待后续版本引入输出名重命名/可配置输出名（见 [operator-generation.md](operator-generation.md) §8） |
 | 生成脚本路径要求绝对数据目录（v0.3.3） | 相对 `OPFORGE_DATA_DIR` 下子进程 cwd 不同可能找不到 `<data_dir>/generated/<script>` | 使用绝对数据目录（与既有外部算子对绝对脚本路径要求一致）；生成逻辑在预览响应中返回 `script_path` 可核对 |
 | 生成落盘与注册非原子（v0.3.3） | 注册失败（如 409）时脚本已落盘，留下孤儿脚本 | 幂等落盘；孤儿脚本不影响注册表一致性，可手动清理 `<data_dir>/generated/` |
+| 组合子挖掘仅统计已保存流水线（v0.3.4） | 数据源仅 `<data_dir>/pipelines/*.json`，不包含 `run start --file` 临时定义、运行历史、参数取值或日志 | 只读实时计算、无缓存；统计口径见 [composition-mining.md](composition-mining.md) §2/§8 |
+| 组合子挖掘忽略版本与参数（v0.3.4） | 组合作算子 id 序列，同 id 不同版本视为同一算子；参数差异不区分 | 组合推荐用于结构发现；精确版本/参数差异请结合流水线定义查看 |
+| 病态高分支 DAG 路径枚举（v0.3.4） | `max_pattern_length` 上限 4，但简单路径数量随分支指数增长，单条极端流水线可能枚举较多路径 | 真实流水线规模小；未设单流水线路径预算；不可信大图场景需先设配额（见 [composition-mining.md](composition-mining.md) §8） |
 
 ## 5. 质量与测试
 

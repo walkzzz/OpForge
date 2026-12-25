@@ -53,6 +53,7 @@ pub enum Route {
   RegisterOperator
   GenerateOperator
   BatchRegisterOperator
+  MineCompositions
   ListOperators
   GetOperator(String)
   GetOperatorVersion(String, String)

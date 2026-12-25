@@ -1096,3 +1096,96 @@ test "cli operator generate and register-batch parse build and format" {
   )
   assert_eq(format_success_human(batch_op, "not-json"), "not-json")
 }
+
+///|
+test "cli analytics compositions parses builds and formats" {
+  let default_op = require_operation(["analytics", "compositions"])
+  assert_eq(
+    default_op,
+    AnalyticsCompositions({
+      min_support: None,
+      max_pattern_length: None,
+      max_results: None,
+    }),
+  )
+  assert_eq(operation_file_path(default_op), None)
+  let explicit_op = require_operation([
+    "analytics", "compositions", "--min-support", "2", "--max-pattern-length", "4",
+    "--max-results", "5",
+  ])
+  assert_eq(
+    explicit_op,
+    AnalyticsCompositions({
+      min_support: Some(2),
+      max_pattern_length: Some(4),
+      max_results: Some(5),
+    }),
+  )
+  assert_eq(
+    expect_cli_failure(["analytics", "compositions", "--min-support", "abc"]),
+    "min-support must be an integer",
+  )
+  assert_eq(
+    expect_cli_failure([
+      "analytics", "compositions", "--max-pattern-length", "x",
+    ]),
+    "max-pattern-length must be an integer",
+  )
+  assert_eq(
+    expect_cli_failure(["analytics", "compositions", "--max-results", "1.5"]),
+    "max-results must be an integer",
+  )
+  assert_true(expect_cli_failure(["analytics", "unknown"]).length() > 0)
+  let default_req = require_build(default_op, None)
+  assert_eq(default_req.http_method, "GET")
+  assert_eq(default_req.path, "/api/v1/analytics/compositions")
+  assert_eq(default_req.body, "")
+  let explicit_req = require_build(explicit_op, None)
+  assert_eq(explicit_req.http_method, "GET")
+  assert_eq(
+    explicit_req.path,
+    "/api/v1/analytics/compositions?min_support=2&max_pattern_length=4&max_results=5",
+  )
+  let partial_op = require_operation([
+    "analytics", "compositions", "--max-results", "7",
+  ])
+  let partial_req = require_build(partial_op, None)
+  assert_eq(partial_req.path, "/api/v1/analytics/compositions?max_results=7")
+  // Human formatter renders summary line plus deterministic recommendation lines.
+  let p1 = @shared.PipelineDefinition::linear("p1", "P1", [
+    @shared.StepSpec::new("s0", @shared.OperatorRef::new("a")),
+    @shared.StepSpec::new("s1", @shared.OperatorRef::new("b")),
+    @shared.StepSpec::new("s2", @shared.OperatorRef::new("c")),
+  ])
+  let p2 = @shared.PipelineDefinition::linear("p2", "P2", [
+    @shared.StepSpec::new("s0", @shared.OperatorRef::new("a")),
+    @shared.StepSpec::new("s1", @shared.OperatorRef::new("b")),
+  ])
+  let report = match
+    @shared.mine_compositions([p1, p2], @shared.CompositionQuery::default()) {
+    Ok(report) => report
+    Err(error) => abort("mine failed: \{error.message}")
+  }
+  let envelope : @shared.ApiResponse[@shared.CompositionReport] = @shared.ApiResponse::success(
+    report,
+  )
+  let body = @json.ToJson::to_json(envelope).stringify()
+  assert_eq(
+    format_success_human(default_op, body),
+    "pipelines: 2 analyzed, total patterns: 3, shown: 3, truncated: false\n1. a -> b [support=2 occurrences=2 pipelines=p1,p2]\n2. a -> b -> c [support=1 occurrences=1 pipelines=p1]\n3. b -> c [support=1 occurrences=1 pipelines=p1]",
+  )
+  let trunc_report = match
+    @shared.mine_compositions([p1, p2], @shared.CompositionQuery::new(1, 3, 1)) {
+    Ok(report) => report
+    Err(error) => abort("mine failed: \{error.message}")
+  }
+  let trunc_envelope : @shared.ApiResponse[@shared.CompositionReport] = @shared.ApiResponse::success(
+    trunc_report,
+  )
+  let trunc_body = @json.ToJson::to_json(trunc_envelope).stringify()
+  assert_eq(
+    format_success_human(default_op, trunc_body),
+    "pipelines: 2 analyzed, total patterns: 3, shown: 1, truncated: true\n1. a -> b [support=2 occurrences=2 pipelines=p1,p2]",
+  )
+  assert_eq(format_success_human(default_op, "not-json"), "not-json")
+}

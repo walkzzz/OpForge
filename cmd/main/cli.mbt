@@ -40,6 +40,15 @@ pub(all) struct OperatorGenerateOptions {
 }
 
 ///|
+/// Options for `opforge analytics compositions`.
+#derive(Eq, Debug)
+pub(all) struct CompositionOptions {
+  min_support : Int32?
+  max_pattern_length : Int32?
+  max_results : Int32?
+}
+
+///|
 /// High-level CLI operation selected by argument parsing.
 #derive(Eq, Debug)
 pub enum CliOperation {
@@ -67,6 +76,7 @@ pub enum CliOperation {
   WorkerGet(String)
   WorkerHeartbeat(String)
   WorkerRemove(String)
+  AnalyticsCompositions(CompositionOptions)
 }
 
 ///|
@@ -347,6 +357,31 @@ fn worker_command() -> @argparse.Command {
 }
 
 ///|
+fn analytics_command() -> @argparse.Command {
+  @argparse.Command(
+    "analytics",
+    about="Read-only analytics over saved definitions",
+    subcommands=[
+      @argparse.Command(
+        "compositions",
+        about="Mine frequent operator compositions from saved pipelines",
+        options=[
+          cli_option(
+            "min_support", "min-support", "Minimum distinct pipelines containing a composition",
+          ),
+          cli_option(
+            "max_pattern_length", "max-pattern-length", "Maximum operator sequence length (2..4)",
+          ),
+          cli_option(
+            "max_results", "max-results", "Maximum recommendations returned (1..200)",
+          ),
+        ],
+      ),
+    ],
+  )
+}
+
+///|
 /// Build the root `opforge` argparse command.
 pub fn cli_command() -> @argparse.Command {
   @argparse.Command(
@@ -374,6 +409,7 @@ pub fn cli_command() -> @argparse.Command {
       pipeline_command(),
       run_command(),
       worker_command(),
+      analytics_command(),
     ],
   )
 }
@@ -754,6 +790,36 @@ fn parse_worker_operation(
 }
 
 ///|
+fn parse_analytics_operation(
+  subcommand : String,
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  match subcommand {
+    "compositions" => {
+      let min_support = match
+        parse_optional_int(leaf, "min_support", "min-support") {
+        Err(message) => return Err(message)
+        Ok(value) => value
+      }
+      let max_pattern_length = match
+        parse_optional_int(leaf, "max_pattern_length", "max-pattern-length") {
+        Err(message) => return Err(message)
+        Ok(value) => value
+      }
+      let max_results = match
+        parse_optional_int(leaf, "max_results", "max-results") {
+        Err(message) => return Err(message)
+        Ok(value) => value
+      }
+      Ok(
+        AnalyticsCompositions({ min_support, max_pattern_length, max_results, }),
+      )
+    }
+    _ => Err("unknown analytics command: \{subcommand}")
+  }
+}
+
+///|
 fn parse_operation(
   names : Array[String],
   leaf : @argparse.Matches,
@@ -764,6 +830,7 @@ fn parse_operation(
     ["pipeline", subcommand] => parse_pipeline_operation(subcommand, leaf)
     ["run", subcommand] => parse_run_operation(subcommand, leaf)
     ["worker", subcommand] => parse_worker_operation(subcommand, leaf)
+    ["analytics", subcommand] => parse_analytics_operation(subcommand, leaf)
     _ => Err("unknown command: \{names.join(" ")}")
   }
 }
@@ -1091,6 +1158,37 @@ fn build_worker_http_request(
 }
 
 ///|
+fn build_analytics_http_request(
+  operation : CliOperation,
+) -> Result[CliHttpRequest, String] {
+  match operation {
+    AnalyticsCompositions(options) => {
+      let query : Array[(String, String)] = []
+      match options.min_support {
+        Some(value) => query.push(("min_support", "\{value}"))
+        None => ()
+      }
+      match options.max_pattern_length {
+        Some(value) => query.push(("max_pattern_length", "\{value}"))
+        None => ()
+      }
+      match options.max_results {
+        Some(value) => query.push(("max_results", "\{value}"))
+        None => ()
+      }
+      Ok(
+        CliHttpRequest::new(
+          "GET",
+          query_path("/api/v1/analytics/compositions", query),
+          "",
+        ),
+      )
+    }
+    _ => Err("not an analytics operation")
+  }
+}
+
+///|
 /// Build an HTTP request for a CLI operation, using the loaded file body.
 pub fn build_http_request(
   operation : CliOperation,
@@ -1119,6 +1217,7 @@ pub fn build_http_request(
     | WorkerGet(_)
     | WorkerHeartbeat(_)
     | WorkerRemove(_) => build_worker_http_request(operation, file_body)
+    AnalyticsCompositions(_) => build_analytics_http_request(operation)
   }
 }
 
@@ -1596,10 +1695,41 @@ fn format_operator_success_human(
 }
 
 ///|
+fn format_composition_report_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.CompositionReport]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(report) => {
+          let builder = StringBuilder()
+          builder.write_string(
+            "pipelines: \{report.pipelines_analyzed} analyzed, total patterns: \{report.total_patterns}, shown: \{report.recommendations.length()}, truncated: \{report.truncated}",
+          )
+          let mut index = 1
+          for recommendation in report.recommendations {
+            builder.write_string(
+              "\n\{index}. \{recommendation.operators.join(" -> ")} [support=\{recommendation.support} occurrences=\{recommendation.occurrences} pipelines=\{recommendation.pipeline_ids.join(",")}]",
+            )
+            index += 1
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
 /// Render a successful API response for humans, decoding shared models.
 pub fn format_success_human(operation : CliOperation, body : String) -> String {
   match operation {
     PrintVersion => version_text()
+    AnalyticsCompositions(_) => format_composition_report_body(body)
     PipelineValidate(_) => format_validation_body(body)
     PipelineSave(_) => format_pipeline_named_body("saved pipeline", body)
     PipelineGet(_) => format_pipeline_named_body("pipeline", body)

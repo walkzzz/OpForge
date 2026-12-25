@@ -249,7 +249,27 @@ async fn handle_api_route(
     | GetWorker(_)
     | HeartbeatWorker(_)
     | DeleteWorker(_) => handle_worker_route(route, conn, store)
+    MineCompositions => handle_composition_mining(store, raw_path)
     _ => internal_error_response()
+  }
+}
+
+///|
+async fn handle_composition_mining(
+  store : @runtime.FileOperatorStore,
+  raw_path : String,
+) -> HttpResponseSpec {
+  let query = match parse_composition_query(raw_path) {
+    Err(error) => return error_response(error)
+    Ok(query) => query
+  }
+  let pipelines = match @runtime.list_pipelines(store.data_dir()) {
+    Err(error) => return error_response(error)
+    Ok(pipelines) => pipelines
+  }
+  match @shared.mine_compositions(pipelines, query) {
+    Err(error) => error_response(error)
+    Ok(report) => success_response(200, "OK", report)
   }
 }
 
@@ -361,6 +381,59 @@ fn parse_pagination_value(
           Err(@shared.OpforgeError::validation("\{key} must be an integer"))
       }
     }
+  }
+}
+
+///|
+fn parse_composition_query_int(
+  params : Map[String, String],
+  key : String,
+  default_value : Int32,
+) -> Result[Int32, @shared.OpforgeError] {
+  match optional_query_value(params, key) {
+    None => Ok(default_value)
+    Some(raw) => {
+      let parsed : Int32? = Some(@string.parse_int(raw)) catch { _ => None }
+      match parsed {
+        Some(value) => Ok(value)
+        None =>
+          Err(@shared.OpforgeError::validation("\{key} must be an integer"))
+      }
+    }
+  }
+}
+
+///|
+fn parse_composition_query(
+  raw_path : String,
+) -> Result[@shared.CompositionQuery, @shared.OpforgeError] {
+  let params = parse_query_map(raw_path)
+  let defaults = @shared.CompositionQuery::default()
+  let min_support = match
+    parse_composition_query_int(params, "min_support", defaults.min_support) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let max_pattern_length = match
+    parse_composition_query_int(
+      params,
+      "max_pattern_length",
+      defaults.max_pattern_length,
+    ) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let max_results = match
+    parse_composition_query_int(params, "max_results", defaults.max_results) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let query = @shared.CompositionQuery::new(
+    min_support, max_pattern_length, max_results,
+  )
+  match @shared.validate_composition_query(query) {
+    Err(error) => Err(error)
+    Ok(_) => Ok(query)
   }
 }
 

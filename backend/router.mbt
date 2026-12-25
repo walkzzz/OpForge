@@ -37,6 +37,7 @@ pub enum Route {
   RegisterOperator
   GenerateOperator
   BatchRegisterOperator
+  MineCompositions
   ListOperators
   GetOperator(String)
   GetOperatorVersion(String, String)
@@ -275,6 +276,22 @@ fn resolve_worker_route(
 }
 
 ///|
+fn resolve_analytics_route(
+  http_method : String,
+  segments : Array[String],
+) -> Route? {
+  match segments {
+    ["api", "v1", "analytics", "compositions"] =>
+      if http_method == "GET" {
+        Some(MineCompositions)
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
 fn is_known_path(path : String, segments : Array[String]) -> Bool {
   match path {
     "/api/v1/health" | "/" | "/frontend.js" => true
@@ -285,6 +302,7 @@ fn is_known_path(path : String, segments : Array[String]) -> Bool {
         | ["api", "v1", "operators", _, "versions", _]
         | ["api", "v1", "operators", _, "versions", _, "activate"]
         | ["api", "v1", "operators", _, "versions", _, "deprecate"]
+        | ["api", "v1", "analytics", "compositions"]
         | ["api", "v1", "pipelines"]
         | ["api", "v1", "pipelines", _]
         | ["api", "v1", "runs"]
@@ -327,6 +345,10 @@ pub fn resolve_route(http_method : String, raw_path : String) -> Route {
     None => ()
   }
   match resolve_worker_route(http_method, segments) {
+    Some(route) => return route
+    None => ()
+  }
+  match resolve_analytics_route(http_method, segments) {
     Some(route) => return route
     None => ()
   }

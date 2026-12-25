@@ -6,8 +6,42 @@
 
 ### Planned
 
-- 0.3.x 后续：组合子挖掘（Sprint 19）、远程 Worker 骨架（Sprint 20）、生成算子串联所需的输出名重命名（S18 边界 #47），见 `roadmap-0.3.md`
+- 0.3.x 后续：远程 Worker 骨架（Sprint 20）、生成算子串联所需的输出名重命名（S18 边界 #47），见 `roadmap-0.3.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.3.4] - 0.3.x Sprint 19：组合子挖掘首切片
+
+### Added
+
+- `shared/composition.mbt`（新）：组合子挖掘纯函数层与只读报告模型
+  - `CompositionQuery{ min_support, max_pattern_length, max_results }`（`new`/`default`）与常量 `COMPOSITION_MIN_SUPPORT_DEFAULT=1`、`COMPOSITION_MIN_SUPPORT_MAX=1000`、`COMPOSITION_MAX_PATTERN_LENGTH_DEFAULT=3`、`COMPOSITION_MAX_PATTERN_LENGTH_MIN=2`、`COMPOSITION_MAX_PATTERN_LENGTH_MAX=4`、`COMPOSITION_MAX_RESULTS_DEFAULT=20`、`COMPOSITION_MAX_RESULTS_MAX=200`
+  - `validate_composition_query(query)`：范围校验 `VALIDATION_ERROR`（消息含字段与区间）
+  - `mine_compositions(pipelines, query)`：枚举已保存流水线 DAG 中长度 `2..max_pattern_length` 的有向简单路径（按 `operator_ref.id` 序列），统计 `support`（不同流水线数）、`occurrences`（路径出现总次数）与升序 `pipeline_ids`；按 `support` 降序 → `occurrences` 降序 → 长度降序 → 算子 id 序列字典序升序 排序；`total_patterns` 为 `min_support` 过滤后总数，`max_results` 截断确定性（`truncated`）；含环/自环/重复 edge/缺端点 edge 安全容忍
+  - 新公开类型：`CompositionQuery`、`CompositionRecommendation{ operators, support, occurrences, pipeline_ids }`、`CompositionReport{ pipelines_analyzed, total_patterns, truncated, min_support, max_pattern_length, max_results, recommendations }`
+- `backend`：`GET /api/v1/analytics/compositions`（只读，读取 `<data_dir>/pipelines/*.json`；查询参数 `min_support`/`max_pattern_length`/`max_results`，空白取默认、非整数或越界 `400 VALIDATION_ERROR`；非 GET `405 METHOD_NOT_ALLOWED`；未知 analytics 路径 404）
+- `cmd/main`：`opforge analytics compositions [--min-support N] [--max-pattern-length N] [--max-results N] [--json]`（新顶层 `analytics` 命令组；人类输出摘要行 + 编号推荐行）
+- `docs/composition-mining.md`（新）：统计口径、确定性排序与截断、查询边界、HTTP/CLI 形态、公开纯函数与已知边界
+- 测试：`shared/composition_test.mbt`、`shared/composition_wbtest.mbt`、`backend/analytics_api_wbtest.mbt`（新）；`backend/router_wbtest.mbt`、`cmd/main/cli_wbtest.mbt` 追加路由与 CLI 用例
+- `scripts/e2e.sh`：新增「composition mining (0.3.4)」场景（保存两条 `python.word_count → text.length` 专用流水线 → `min_support=2` 命中且 `pipeline_ids` 含两条 → 两次输出逐字节一致 → `min_support=999` 返回空推荐 → 人类输出断言 → `POST` 405）
+- 规格包 `specs/019-sprint-0.3.4-composition-mining/`、`sprints-0.3/sprint-0.3.4.md`、质量报告 `docs/quality/sprint-0.3.4.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.3.4`
+- `roadmap-0.3.md`：Sprint 19 链接 `sprints-0.3/sprint-0.3.4.md`
+- `docs/api.md`：新增 §7 分析 API 与 CLI 对应行；`docs/known-issues.md`、`README.mbt.md` 补充组合子挖掘入口与边界
+
+### Compatibility
+
+- 公开接口仅 additive（`.mbti` diff 逐条见 `specs/019/verification.md`）：`shared` 新增 `mine_compositions`、`validate_composition_query`、`CompositionQuery`/`CompositionRecommendation`/`CompositionReport` 与 7 个常量；`backend` 新增 `Route::MineCompositions`；`cmd/main` 新增 `CompositionOptions` 与 `CliOperation::AnalyticsCompositions`
+- 只读分析：不写任何文件、不改任何存储格式与 `SCHEMA_VERSION`（仍 `1.0`）；既有 HTTP/CLI/MCP/流水线 DSL/执行/并行/校验语义零变更
+
+### Known boundaries
+
+- 数据源仅为 `<data_dir>/pipelines/*.json` 已保存流水线（不含 `run start --file` 临时定义、运行历史、参数取值）；损坏文件由 `list_pipelines` 跳过并在 stderr 记录。
+- 组合是算子 id 序列，忽略版本与参数（同 id 不同版本视为同一算子）。
+- 病态高分支 DAG 的简单路径数量随分支增长，`max_pattern_length` 上限 4、`max_results` 上限 200 限制输出，但未设单流水线路径预算。
+- MCP 不暴露该端点（既有只读工具集不变）。
 
 ## [0.3.3] - 0.3.x Sprint 18：算子自动生成 MVP
 

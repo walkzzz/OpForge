@@ -846,6 +846,102 @@ if grep -v '^{' "$DATA/mcp.out" | grep -q '.'; then
   exit 1
 fi
 
+# Composition mining (0.3.4): read-only analytics over saved pipelines.
+echo "==> composition mining (0.3.4)"
+for name in e2e-mine-a e2e-mine-b; do
+  cat >"$DATA/$name.json" <<EOF
+{
+  "schema_version": "1.0",
+  "id": "$name",
+  "name": "E2E Mining $name",
+  "description": "",
+  "steps": [
+    {
+      "id": "wc",
+      "operator_ref": {"id": "python.word_count"},
+      "params": {},
+      "inputs": [{"name": "raw_text"}],
+      "outputs": [{"name": "wc.json"}]
+    },
+    {
+      "id": "count",
+      "operator_ref": {"id": "text.length"},
+      "params": {"text": ["StringValue", "hello"]},
+      "inputs": [{"name": "wc.json"}],
+      "outputs": [{"name": "stats"}]
+    }
+  ],
+  "edges": [{"from_step": "wc", "to_step": "count"}]
+}
+EOF
+done
+for name in e2e-mine-a e2e-mine-b; do
+  if ! "$CLI" --server "$BASE" pipeline save --file "$DATA/$name.json" --json >"$DATA/$name-save.out" 2>&1; then
+    echo "mining pipeline save $name failed" >&2
+    cat "$DATA/$name-save.out" >&2
+    exit 1
+  fi
+done
+if ! "$CLI" --server "$BASE" analytics compositions --min-support 2 --json >"$DATA/mine1.json" 2>&1; then
+  echo "analytics compositions failed" >&2
+  cat "$DATA/mine1.json" >&2
+  exit 1
+fi
+"$CLI" --server "$BASE" analytics compositions --min-support 2 --json >"$DATA/mine2.json"
+cmp "$DATA/mine1.json" "$DATA/mine2.json"
+python - "$DATA/mine1.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+report = payload["data"]
+assert report["min_support"] == 2, report
+match = [
+    r
+    for r in report["recommendations"]
+    if r["operators"] == ["python.word_count", "text.length"]
+]
+assert match, report
+rec = match[0]
+assert rec["support"] >= 2, rec
+assert "e2e-mine-a" in rec["pipeline_ids"], rec
+assert "e2e-mine-b" in rec["pipeline_ids"], rec
+assert report["truncated"] is False, report
+print("mining ok:", rec["operators"], rec["support"], rec["pipeline_ids"])
+PY
+"$CLI" --server "$BASE" analytics compositions --min-support 999 --json >"$DATA/mine-empty.json"
+python - "$DATA/mine-empty.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+report = payload["data"]
+assert report["total_patterns"] == 0, report
+assert report["recommendations"] == [], report
+assert report["truncated"] is False, report
+print("empty mining ok")
+PY
+"$CLI" --server "$BASE" analytics compositions --min-support 2 --max-results 200 >"$DATA/mine-human.txt"
+grep -Fq 'pipelines:' "$DATA/mine-human.txt"
+grep -Fq 'python.word_count -> text.length' "$DATA/mine-human.txt"
+grep -Fq '[support=' "$DATA/mine-human.txt"
+python - "$BASE" <<'PY'
+import sys, urllib.error, urllib.request
+base = sys.argv[1]
+req = urllib.request.Request(
+    base + "/api/v1/analytics/compositions",
+    data=b"{}",
+    method="POST",
+    headers={"Content-Type": "application/json"},
+)
+try:
+    urllib.request.urlopen(req, timeout=30)
+    raise SystemExit("expected 405 for POST analytics compositions")
+except urllib.error.HTTPError as err:
+    assert err.code == 405, err.code
+    body = err.read().decode("utf-8")
+    assert "METHOD_NOT_ALLOWED" in body, body
+print("analytics POST rejected with 405")
+PY
+
 echo "==> deleting saved pipeline"
 "$CLI" --server "$BASE" pipeline delete pipeline-e2e-slow --json >/dev/null
 set +e

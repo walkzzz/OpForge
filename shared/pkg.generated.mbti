@@ -7,11 +7,25 @@ import {
 }
 
 // Values
+pub const COMPOSITION_MAX_PATTERN_LENGTH_DEFAULT : Int32 = 3
+
+pub const COMPOSITION_MAX_PATTERN_LENGTH_MAX : Int32 = 4
+
+pub const COMPOSITION_MAX_PATTERN_LENGTH_MIN : Int32 = 2
+
+pub const COMPOSITION_MAX_RESULTS_DEFAULT : Int32 = 20
+
+pub const COMPOSITION_MAX_RESULTS_MAX : Int32 = 200
+
+pub const COMPOSITION_MIN_SUPPORT_DEFAULT : Int32 = 1
+
+pub const COMPOSITION_MIN_SUPPORT_MAX : Int32 = 1000
+
 pub const DEFAULT_JSON_MAX_CHARS : Int32 = 1048576
 
 pub const DEFAULT_JSON_MAX_DEPTH : Int32 = 64
 
-pub const OPFORGE_VERSION : String = "0.3.3"
+pub const OPFORGE_VERSION : String = "0.3.4"
 
 pub const SCHEMA_VERSION : String = "1.0"
 
@@ -25,6 +39,8 @@ pub fn generate_operator(OpGenRequest, String) -> Result[GeneratedOperator, Opfo
 
 pub fn log_level_enabled(LogLevel, LogLevel) -> Bool
 
+pub fn mine_compositions(Array[PipelineDefinition], CompositionQuery) -> Result[CompositionReport, OpforgeError]
+
 pub fn opgen_request_from_json(@json.Json) -> OpGenRequest?
 
 pub fn opgen_template_names() -> Array[String]
@@ -34,6 +50,8 @@ pub fn parse_json_limited(String, Int32, Int32) -> Result[@json.Json, String]
 pub fn parse_log_level(String) -> LogLevel?
 
 pub fn resolve_log_level_from(String?) -> LogLevel
+
+pub fn validate_composition_query(CompositionQuery) -> Result[Unit, OpforgeError]
 
 pub fn validate_json_limits(String, Int32, Int32) -> Result[Unit, String]
 
@@ -88,6 +106,49 @@ pub fn Capabilities::new(Bool, Bool) -> Self
 pub fn Capabilities::not_equal(Self, Self) -> Bool
 pub fn Capabilities::to_json(Self) -> @json.Json
 pub fn Capabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct CompositionQuery {
+  min_support : Int32
+  max_pattern_length : Int32
+  max_results : Int32
+}
+pub fn CompositionQuery::default() -> Self
+pub fn CompositionQuery::equal(Self, Self) -> Bool
+pub fn CompositionQuery::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn CompositionQuery::new(Int32, Int32, Int32) -> Self
+pub fn CompositionQuery::not_equal(Self, Self) -> Bool
+pub fn CompositionQuery::to_json(Self) -> @json.Json
+pub fn CompositionQuery::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct CompositionRecommendation {
+  operators : Array[String]
+  support : Int32
+  occurrences : Int32
+  pipeline_ids : Array[String]
+}
+pub fn CompositionRecommendation::equal(Self, Self) -> Bool
+pub fn CompositionRecommendation::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn CompositionRecommendation::not_equal(Self, Self) -> Bool
+pub fn CompositionRecommendation::to_json(Self) -> @json.Json
+pub fn CompositionRecommendation::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct CompositionReport {
+  pipelines_analyzed : Int32
+  total_patterns : Int32
+  truncated : Bool
+  min_support : Int32
+  max_pattern_length : Int32
+  max_results : Int32
+  recommendations : Array[CompositionRecommendation]
+}
+pub fn CompositionReport::equal(Self, Self) -> Bool
+pub fn CompositionReport::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn CompositionReport::not_equal(Self, Self) -> Bool
+pub fn CompositionReport::to_json(Self) -> @json.Json
+pub fn CompositionReport::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct DataBinding {

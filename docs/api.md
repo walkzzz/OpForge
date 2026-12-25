@@ -1,4 +1,4 @@
-# opforge REST API（v0.2.2）
+# opforge REST API（v0.3.4）
 
 本文档汇总 opforge 后端全部 HTTP 接口、状态码与错误码。协议模型见 [protocol.md](protocol.md)，算子字段细节见 [api-operators.md](api-operators.md)，流水线 DSL 见 [pipeline-dsl.md](pipeline-dsl.md)，执行与进程契约见 [execution.md](execution.md)，Worker 生命周期见 [workers.md](workers.md)，安全边界见 [security.md](security.md)。
 
@@ -205,13 +205,27 @@ curl -X POST http://127.0.0.1:8080/api/v1/runs \
 
 字段与生命周期规则见 [workers.md](workers.md)。
 
-## 7. 方法与路由边界
+## 7. 分析 API（0.3.4，只读）
+
+| 方法 | 路径 | 说明 | 成功 |
+| --- | --- | --- | --- |
+| GET | `/api/v1/analytics/compositions` | 已保存流水线的高频算子组合统计与推荐（只读，不落盘） | 200 `CompositionReport` |
+
+查询参数：`min_support`（默认 1，范围 1..1000）、`max_pattern_length`（默认 3，范围 2..4）、`max_results`（默认 20，范围 1..200）；空白按缺省处理，非整数或越界返回 `400 VALIDATION_ERROR`。非 GET 返回 `405 METHOD_NOT_ALLOWED`。
+
+```bash
+curl "http://127.0.0.1:8080/api/v1/analytics/compositions?min_support=2"
+```
+
+统计口径（support/occurrences、DAG 简单路径、确定性排序与截断）见 [composition-mining.md](composition-mining.md)。
+
+## 8. 方法与路由边界
 
 - 已知路径使用了不支持的方法（例如 `GET /api/v1/pipelines/validate`、`DELETE /api/v1/runs`）返回 `405 METHOD_NOT_ALLOWED`（`ApiResponse` 包装）。
 - 未知路径返回 `404`（保留 `ApiErrorEnvelope` 兼容形状）。
 - 非法 JSON 请求体返回 `400 INVALID_JSON`；合法 JSON 但字段缺失/类型不符返回 `400 VALIDATION_ERROR`。
 
-## 8. 环境变量
+## 9. 环境变量
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
@@ -225,7 +239,7 @@ curl -X POST http://127.0.0.1:8080/api/v1/runs \
 | `OPFORGE_LOG_LEVEL` | `info` | stderr 结构化日志最低级别（`debug`/`info`/`warn`/`warning`/`error`，大小写不敏感） |
 | `OPFORGE_SERVER` | `http://127.0.0.1:8080` | CLI 默认服务端地址 |
 
-## 9. CLI 对应关系
+## 10. CLI 对应关系
 
 CLI 通过 `--server <url>`（或 `OPFORGE_SERVER`）访问上述 API，`--json` 原样输出 API 响应 JSON：
 
@@ -249,5 +263,6 @@ CLI 通过 `--server <url>`（或 `OPFORGE_SERVER`）访问上述 API，`--json`
 | `opforge worker get <id>` | `GET /api/v1/workers/{id}` |
 | `opforge worker heartbeat <id>` | `POST /api/v1/workers/{id}/heartbeat` |
 | `opforge worker remove <id>` | `DELETE /api/v1/workers/{id}` |
+| `opforge analytics compositions [--min-support N] [--max-pattern-length N] [--max-results N]` | `GET /api/v1/analytics/compositions`（仅携带显式给出的查询参数） |
 
 退出码：`0` 成功；`1` 通用错误/本地文件失败/HTTP 4xx/`pipeline validate` 报告无效；`2` 参数错误；`3` HTTP 5xx 或连接失败。

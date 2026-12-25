@@ -381,3 +381,32 @@ test "operator generate and batch routes resolve and reject other methods" {
     is GetOperator("gen.affix"),
   )
 }
+
+///|
+test "analytics compositions route resolves GET only" {
+  assert_true(
+    resolve_route("GET", "/api/v1/analytics/compositions") is MineCompositions,
+  )
+  assert_true(
+    resolve_route(
+      "GET", "/api/v1/analytics/compositions?min_support=2&max_results=5",
+    )
+    is MineCompositions,
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/analytics/compositions")
+    is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("PUT", "/api/v1/analytics/compositions")
+    is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/analytics/compositions")
+    is MethodNotAllowed(_),
+  )
+  assert_true(resolve_route("GET", "/api/v1/analytics/unknown") is NotFound(_))
+  assert_true(
+    resolve_route("GET", "/api/v1/analytics/compositions/extra") is NotFound(_),
+  )
+}

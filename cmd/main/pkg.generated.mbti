@@ -90,6 +90,7 @@ pub enum CliOperation {
   WorkerGet(String)
   WorkerHeartbeat(String)
   WorkerRemove(String)
+  AnalyticsCompositions(CompositionOptions)
 }
 
 #derive(Eq, @debug.Debug)
@@ -112,6 +113,13 @@ pub(all) struct CliParsed {
   server : String
   json : Bool
   operation : CliOperation
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct CompositionOptions {
+  min_support : Int32?
+  max_pattern_length : Int32?
+  max_results : Int32?
 }
 
 #derive(Eq, @debug.Debug)
