@@ -56,3 +56,32 @@ pub fn OperatorSnapshot::new(
 ) -> OperatorSnapshot {
   { schema_version: SCHEMA_VERSION, operators, }
 }
+
+///|
+/// Request body for `POST /api/v1/operators/batch`: register several operator
+/// descriptors atomically.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct OperatorBatchRequest {
+  operators : Array[OperatorDescriptor]
+}
+
+///|
+pub extend OperatorBatchRequest with Eq::{not_equal, equal}
+
+///|
+pub extend OperatorBatchRequest with Debug::{to_repr}
+
+///|
+pub extend OperatorBatchRequest with ToJson::{to_json}
+
+///|
+pub extend OperatorBatchRequest with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+pub fn OperatorBatchRequest::new(
+  operators : Array[OperatorDescriptor],
+) -> OperatorBatchRequest {
+  { operators, }
+}

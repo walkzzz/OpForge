@@ -371,3 +371,254 @@ async test "seeded store serves example operators over API" {
     assert_eq(echo.status, @shared.OperatorStatus::Active)
   })
 }
+
+///|
+fn parse_generated_payload(
+  text : String,
+) -> @shared.ApiResponse[@shared.GeneratedOperator] raise {
+  @json.from_json(@json.parse(text))
+}
+
+///|
+fn parse_batch_payload(
+  text : String,
+) -> @shared.ApiResponse[Array[@shared.OperatorDescriptor]] raise {
+  @json.from_json(@json.parse(text))
+}
+
+///|
+fn generated_data(
+  response : @shared.ApiResponse[@shared.GeneratedOperator],
+) -> @shared.GeneratedOperator {
+  match response.data {
+    Some(value) => value
+    None => abort("missing generated operator data")
+  }
+}
+
+///|
+fn generated_affix_spec(auto_register : Bool) -> String {
+  let request : @shared.OpGenRequest = {
+    ..@shared.OpGenRequest::new(
+      "text.affix", "gen.affix", "Generated Affix", "1.0.0",
+    ),
+    params: [
+      {
+        ..@shared.OpGenParamDecl::new("prefix"),
+        default_value: Some(@shared.ParamValue::StringValue("[")),
+      },
+      {
+        ..@shared.OpGenParamDecl::new("suffix"),
+        default_value: Some(@shared.ParamValue::StringValue("]")),
+      },
+    ],
+    timestamp_ms: Some(1700000000000L),
+    auto_register: Some(auto_register),
+  }
+  request.to_json().stringify()
+}
+
+///|
+async test "operator generate API previews persists script and auto-registers" {
+  let dir = @fs.tmpdir(prefix="opforge-gen-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  let store = @runtime.FileOperatorStore::empty(dir)
+  with_api_server(store, async fn(base) {
+    // Preview: script persisted, operator NOT registered.
+    let (preview_header, preview_body) = @http.post_text(
+      "\{base}/api/v1/operators/generate",
+      generated_affix_spec(false),
+    )
+    assert_eq(preview_header.code, 200)
+    let preview = parse_generated_payload(preview_body.text())
+    assert_true(preview.ok)
+    let generated = generated_data(preview)
+    assert_eq(generated.template, "text.affix")
+    assert_eq(generated.script_name, "gen_affix.py")
+    assert_eq(generated.descriptor.id, "gen.affix")
+    assert_eq(generated.descriptor.version, "1.0.0")
+    assert_eq(generated.descriptor.status, @shared.OperatorStatus::Active)
+    assert_eq(generated.descriptor.created_at, 1700000000000L)
+    assert_true(
+      generated.script.contains("result = args.prefix + text + args.suffix"),
+    )
+    let expected_script_path = @runtime.generated_script_path(
+      dir, "gen_affix.py",
+    )
+    assert_eq(generated.script_path, expected_script_path)
+    assert_true(@fs.exists(expected_script_path))
+    assert_eq(@fs.read_text(expected_script_path), generated.script)
+    let (missing_header, _) = @http.get("\{base}/api/v1/operators/gen.affix")
+    assert_eq(missing_header.code, 404)
+    // Auto register: 201 and visible via GET.
+    let (reg_header, reg_body) = @http.post_text(
+      "\{base}/api/v1/operators/generate",
+      generated_affix_spec(true),
+    )
+    assert_eq(reg_header.code, 201)
+    let registered = parse_generated_payload(reg_body.text())
+    assert_true(registered.ok)
+    assert_eq(generated_data(registered).descriptor.id, "gen.affix")
+    // Identical script re-saved idempotently on the second request.
+    assert_eq(@fs.read_text(expected_script_path), generated.script)
+    let (got_header, got_body) = @http.get("\{base}/api/v1/operators/gen.affix")
+    assert_eq(got_header.code, 200)
+    let got = descriptor_data(parse_descriptor_payload(got_body.text()))
+    assert_eq(got.id, "gen.affix")
+    assert_eq(got.runtime_kind, @shared.RuntimeKind::Process)
+    match got.process_command {
+      Some(command) => {
+        assert_eq(command.program, "python")
+        assert_eq(command.args, [
+          expected_script_path, "--prefix", "{param.prefix}", "--suffix", "{param.suffix}",
+        ])
+      }
+      None => abort("missing process_command")
+    }
+    // Repeating an auto-register request conflicts with the existing version.
+    let (dup_header, dup_body) = @http.post_text(
+      "\{base}/api/v1/operators/generate",
+      generated_affix_spec(true),
+    )
+    assert_eq(dup_header.code, 409)
+    assert_error_payload(dup_body.text(), @shared.ErrorCode::Conflict)
+  })
+}
+
+///|
+async test "operator generate API rejects invalid specs without writing scripts" {
+  let dir = @fs.tmpdir(prefix="opforge-gen-bad-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  let store = @runtime.FileOperatorStore::empty(dir)
+  with_api_server(store, async fn(base) {
+    // Unknown template -> 400 VALIDATION_ERROR.
+    let bad_template : Json = {
+      "template": "text.nope",
+      "id": "gen.bad",
+      "name": "Bad",
+      "version": "1.0.0",
+    }
+    let (h1, b1) = @http.post_text(
+      "\{base}/api/v1/operators/generate",
+      bad_template.stringify(),
+    )
+    assert_eq(h1.code, 400)
+    assert_error_payload(b1.text(), @shared.ErrorCode::ValidationError)
+    // Malformed JSON -> 400 INVALID_JSON.
+    let (h2, b2) = @http.post_text(
+      "\{base}/api/v1/operators/generate",
+      "{not json",
+    )
+    assert_eq(h2.code, 400)
+    assert_error_payload(b2.text(), @shared.ErrorCode::InvalidJson)
+    // Well-formed JSON that is not a generation request -> 400 VALIDATION_ERROR.
+    let (h3, b3) = @http.post_text(
+      "\{base}/api/v1/operators/generate",
+      "{\"template\": 1}",
+    )
+    assert_eq(h3.code, 400)
+    assert_error_payload(b3.text(), @shared.ErrorCode::ValidationError)
+    // Invalid operator id -> 400 and nothing written.
+    let bad_id : Json = {
+      "template": "text.case",
+      "id": "bad id",
+      "name": "Bad",
+      "version": "1.0.0",
+      "auto_register": true,
+    }
+    let (h4, b4) = @http.post_text(
+      "\{base}/api/v1/operators/generate",
+      bad_id.stringify(),
+    )
+    assert_eq(h4.code, 400)
+    assert_error_payload(b4.text(), @shared.ErrorCode::ValidationError)
+    assert_true(!@fs.exists(@runtime.generated_scripts_dir(dir)))
+    // Reserved endpoints reject GET with 405.
+    let (h5, b5) = @http.get("\{base}/api/v1/operators/generate")
+    assert_eq(h5.code, 405)
+    assert_error_payload(b5.text(), @shared.ErrorCode::MethodNotAllowed)
+  })
+}
+
+///|
+async test "operator batch API registers atomically" {
+  let dir = @fs.tmpdir(prefix="opforge-batch-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  let store = @runtime.FileOperatorStore::empty(dir)
+  with_api_server(store, async fn(base) {
+    let a = api_descriptor(
+      "gen.a",
+      "1.0.0",
+      "text",
+      @shared.OperatorStatus::Active,
+    )
+    let b = api_descriptor(
+      "gen.b",
+      "1.0.0",
+      "text",
+      @shared.OperatorStatus::Active,
+    )
+    // Empty batch -> 400.
+    let (h0, b0) = @http.post_text(
+      "\{base}/api/v1/operators/batch",
+      "{\"operators\": []}",
+    )
+    assert_eq(h0.code, 400)
+    assert_error_payload(b0.text(), @shared.ErrorCode::ValidationError)
+    // Invalid descriptor in batch -> 400 and zero writes.
+    let invalid = { ..b, name: "", }
+    let invalid_body : Json = { "operators": [a.to_json(), invalid.to_json()] }
+    let (h1, b1) = @http.post_text(
+      "\{base}/api/v1/operators/batch",
+      invalid_body.stringify(),
+    )
+    assert_eq(h1.code, 400)
+    assert_error_payload(b1.text(), @shared.ErrorCode::ValidationError)
+    let (l1, lb1) = @http.get("\{base}/api/v1/operators")
+    assert_eq(l1.code, 200)
+    match parse_list_payload(lb1.text()).data {
+      Some(result) => assert_eq(result.total, 0)
+      None => abort("missing list data")
+    }
+    // Successful batch -> 201 with the store's final state.
+    let ok_body : Json = { "operators": [a.to_json(), b.to_json()] }
+    let (h2, b2) = @http.post_text(
+      "\{base}/api/v1/operators/batch",
+      ok_body.stringify(),
+    )
+    assert_eq(h2.code, 201)
+    let batch = parse_batch_payload(b2.text())
+    assert_true(batch.ok)
+    match batch.data {
+      Some(list) => {
+        assert_eq(list.length(), 2)
+        assert_eq(list[0].id, "gen.a")
+        assert_eq(list[1].id, "gen.b")
+      }
+      None => abort("missing batch data")
+    }
+    // Conflict with an existing id@version -> 409 and zero writes.
+    let c = api_descriptor(
+      "gen.c",
+      "1.0.0",
+      "text",
+      @shared.OperatorStatus::Active,
+    )
+    let conflict_body : Json = { "operators": [c.to_json(), a.to_json()] }
+    let (h3, b3) = @http.post_text(
+      "\{base}/api/v1/operators/batch",
+      conflict_body.stringify(),
+    )
+    assert_eq(h3.code, 409)
+    assert_error_payload(b3.text(), @shared.ErrorCode::Conflict)
+    let (l2, lb2) = @http.get("\{base}/api/v1/operators")
+    assert_eq(l2.code, 200)
+    match parse_list_payload(lb2.text()).data {
+      Some(result) => assert_eq(result.total, 2)
+      None => abort("missing list data")
+    }
+    let (h4, b4) = @http.get("\{base}/api/v1/operators/batch")
+    assert_eq(h4.code, 405)
+    assert_error_payload(b4.text(), @shared.ErrorCode::MethodNotAllowed)
+  })
+}

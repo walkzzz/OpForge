@@ -41,6 +41,8 @@ pub fn prepare_step_retry(@shared.RunRecord, String) -> Result[@shared.RunRecord
 
 pub fn[T : OperatorStore] register_operator(T, @shared.OperatorDescriptor) -> Result[@shared.OperatorDescriptor, @shared.OpforgeError]
 
+pub fn[T : OperatorStore] register_operators(T, Array[@shared.OperatorDescriptor]) -> Result[Array[@shared.OperatorDescriptor], @shared.OpforgeError]
+
 pub fn start_run(@shared.RunRecord, Int64) -> Result[@shared.RunRecord, @shared.OpforgeError]
 
 pub fn start_step(@shared.RunRecord, String, Int64) -> Result[@shared.RunRecord, @shared.OpforgeError]

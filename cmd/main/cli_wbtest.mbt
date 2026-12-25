@@ -1009,3 +1009,90 @@ test "worker response formatters render descriptors lists and removal" {
   let via_human = format_success_human(WorkerGet("w1"), single)
   assert_true(via_human.contains("worker w1"))
 }
+
+///|
+test "cli operator generate and register-batch parse build and format" {
+  // Parse: generate without and with --register.
+  let gen_op = require_operation(["operator", "generate", "--file", "spec.json"])
+  assert_eq(gen_op, OperatorGenerate({ file: "spec.json", register: false, }))
+  assert_eq(operation_file_path(gen_op), Some("spec.json"))
+  let gen_reg = require_operation([
+    "operator", "generate", "--file", "spec.json", "--register",
+  ])
+  assert_eq(gen_reg, OperatorGenerate({ file: "spec.json", register: true, }))
+  // Build: spec JSON is decoded and auto_register is overridden by --register.
+  let spec = "{\"template\":\"text.affix\",\"id\":\"gen.affix\",\"name\":\"Generated Affix\",\"version\":\"1.0.0\"}"
+  let req_off = require_build(gen_op, Some(spec))
+  assert_eq(req_off.http_method, "POST")
+  assert_eq(req_off.path, "/api/v1/operators/generate")
+  let parsed_off : @shared.OpGenRequest = @json.from_json(
+    @json.parse(req_off.body),
+  )
+  assert_eq(parsed_off.id, "gen.affix")
+  assert_eq(parsed_off.auto_register, Some(false))
+  let spec_inline_flag = "{\"template\":\"text.affix\",\"id\":\"gen.affix\",\"name\":\"Generated Affix\",\"version\":\"1.0.0\",\"auto_register\":false}"
+  let req_on = require_build(gen_reg, Some(spec_inline_flag))
+  let parsed_on : @shared.OpGenRequest = @json.from_json(
+    @json.parse(req_on.body),
+  )
+  assert_eq(parsed_on.auto_register, Some(true))
+  // Build errors: missing file content and undecodable spec.
+  let missing_body = match build_http_request(gen_op, None) {
+    Err(message) => message
+    Ok(_) => abort("expected missing body error")
+  }
+  assert_true(missing_body.contains("missing file content"))
+  let bad_spec = match build_http_request(gen_op, Some("{not json")) {
+    Err(message) => message
+    Ok(_) => abort("expected invalid spec error")
+  }
+  assert_eq(
+    bad_spec, "generate spec must be a valid operator generation request JSON",
+  )
+  // register-batch forwards the file body verbatim.
+  let batch_op = require_operation([
+    "operator", "register-batch", "--file", "batch.json",
+  ])
+  assert_eq(batch_op, OperatorRegisterBatch("batch.json"))
+  assert_eq(operation_file_path(batch_op), Some("batch.json"))
+  let batch_req = require_build(batch_op, Some("{\"operators\":[]}"))
+  assert_eq(batch_req.http_method, "POST")
+  assert_eq(batch_req.path, "/api/v1/operators/batch")
+  assert_eq(batch_req.body, "{\"operators\":[]}")
+  // Human output: preview, registered preview, and batch summary.
+  let generated = match
+    @shared.generate_operator(
+      @shared.OpGenRequest::new(
+        "text.affix", "gen.affix", "Generated Affix", "1.0.0",
+      ),
+      "/data/generated",
+    ) {
+    Ok(value) => value
+    Err(error) => abort("generate failed: \{error.message}")
+  }
+  let gen_envelope : @shared.ApiResponse[@shared.GeneratedOperator] = @shared.ApiResponse::success(
+    generated,
+  )
+  let gen_body = @json.ToJson::to_json(gen_envelope).stringify()
+  let off_text = format_success_human(gen_op, gen_body)
+  assert_eq(
+    off_text, "generated operator gen.affix@1.0.0 template=text.affix script=/data/generated/gen_affix.py",
+  )
+  let on_text = format_success_human(gen_reg, gen_body)
+  assert_eq(on_text, "\{off_text} registered")
+  assert_eq(format_success_human(gen_op, "not-json"), "not-json")
+  let descriptor = {
+    ..@shared.OperatorDescriptor::new("gen.a", "Gen A", "1.0.0"),
+    status: @shared.OperatorStatus::Active,
+  }
+  let batch_envelope : @shared.ApiResponse[Array[@shared.OperatorDescriptor]] = @shared.ApiResponse::success([
+      descriptor,
+    ],
+  )
+  let batch_body = @json.ToJson::to_json(batch_envelope).stringify()
+  let batch_text = format_success_human(batch_op, batch_body)
+  assert_eq(
+    batch_text, "total: 1 registered\noperator gen.a@1.0.0 active Gen A",
+  )
+  assert_eq(format_success_human(batch_op, "not-json"), "not-json")
+}

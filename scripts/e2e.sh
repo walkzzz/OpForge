@@ -435,6 +435,194 @@ grep -q '"words"' "$PYSTEPS/wc/output/wc.json"
 grep -q '"chars"' "$PYSTEPS/cc/output/cc.json"
 grep -q 'wc.json' "$PYSTEPS/merge/output/merged.json"
 
+echo "==> operator generation MVP (0.3.3)"
+# 1) generate + register (affix): script persisted under <data>/generated/ and
+#    the generated Process descriptor registered under the active version.
+cat >"$DATA/spec-affix.json" <<EOF
+{
+  "template": "text.affix",
+  "id": "gen.affix",
+  "name": "Generated Affix",
+  "version": "1.0.0",
+  "description": "Generated affix operator (e2e)",
+  "program": "$PYTHON",
+  "params": [
+    {"name": "prefix", "default_value": ["StringValue", "["]},
+    {"name": "suffix", "default_value": ["StringValue", "]"]}
+  ]
+}
+EOF
+"$CLI" --server "$BASE" operator generate --file "$DATA/spec-affix.json" --register >"$DATA/gen-affix-human.out"
+grep -q "generated operator gen.affix@1.0.0 template=text.affix" "$DATA/gen-affix-human.out"
+grep -q " registered" "$DATA/gen-affix-human.out"
+[ -f "$DATA/generated/gen_affix.py" ] || { echo "missing generated gen_affix.py" >&2; exit 1; }
+"$CLI" --server "$BASE" operator get gen.affix --json >"$DATA/gen-affix-get.json"
+grep -q '"id":"gen.affix"' "$DATA/gen-affix-get.json"
+grep -q '"runtime_kind":"Process"' "$DATA/gen-affix-get.json"
+grep -q '{param.prefix}' "$DATA/gen-affix-get.json"
+
+# 2) previews (case / repeat / replace / affix2): scripts persisted, NOT registered.
+for name in case repeat replace affix2; do
+  case "$name" in
+    case) template="text.case"; title="Generated Case" ;;
+    repeat) template="text.repeat"; title="Generated Repeat" ;;
+    replace) template="text.replace"; title="Generated Replace" ;;
+    affix2) template="text.affix"; title="Generated Affix Two" ;;
+  esac
+  cat >"$DATA/spec-$name.json" <<EOF
+{
+  "template": "$template",
+  "id": "gen.$name",
+  "name": "$title",
+  "version": "1.0.0",
+  "program": "$PYTHON"
+}
+EOF
+  "$CLI" --server "$BASE" operator generate --file "$DATA/spec-$name.json" --json >"$DATA/gen-$name.out"
+  grep -q "\"id\":\"gen.$name\"" "$DATA/gen-$name.out"
+  [ -f "$DATA/generated/gen_$name.py" ] || { echo "missing generated gen_$name.py" >&2; exit 1; }
+done
+set +e
+"$CLI" --server "$BASE" --json operator get gen.case >"$DATA/gen-case-get.json" 2>/dev/null
+CODE=$?
+set -e
+[ "$CODE" -eq 1 ] || { echo "preview must not register gen.case (got exit $CODE)" >&2; exit 1; }
+grep -q "NOT_FOUND" "$DATA/gen-case-get.json"
+
+# 3) assemble two batches from the preview descriptors and register both
+#    concurrently through two backends sharing the same data directory.
+"$PYTHON" - "$DATA" <<'PYEOF'
+import json
+import os
+import sys
+
+data = sys.argv[1]
+
+
+def descriptor(name):
+    with open(os.path.join(data, "gen-" + name + ".out"), encoding="utf-8") as handle:
+        return json.load(handle)["data"]["descriptor"]
+
+
+for suffix, names in (("a", ["case", "repeat"]), ("b", ["replace", "affix2"])):
+    batch = {"operators": [descriptor(name) for name in names]}
+    with open(os.path.join(data, "batch-" + suffix + ".json"), "w", encoding="utf-8") as handle:
+        json.dump(batch, handle)
+PYEOF
+PORT2=$((PORT + 1))
+BASE2="http://127.0.0.1:${PORT2}"
+OPFORGE_ADDR="127.0.0.1:${PORT2}" OPFORGE_DATA_DIR="$DATA" OPFORGE_NO_SEED=1 \
+  "$API" >"$DATA/backend2-gen.log" 2>&1 &
+BACKEND2_PID=$!
+i=0
+while [ "$i" -lt 80 ]; do
+  if "$CLI" --server "$BASE2" operator list --json >"$DATA/health-gen2.out" 2>"$DATA/health-gen2.err"; then
+    break
+  fi
+  i=$((i + 1))
+  sleep 0.25
+done
+if [ "$i" -ge 80 ]; then
+  echo "second backend (generation) did not become ready" >&2
+  cat "$DATA/backend2-gen.log" >&2 || true
+  exit 1
+fi
+"$CLI" --server "$BASE" operator register-batch --file "$DATA/batch-a.json" >"$DATA/batch-a.out" 2>&1 &
+BATCH_A_PID=$!
+"$CLI" --server "$BASE2" operator register-batch --file "$DATA/batch-b.json" --json >"$DATA/batch-b.out" 2>&1 &
+BATCH_B_PID=$!
+wait "$BATCH_A_PID" || { echo "concurrent register-batch A failed" >&2; cat "$DATA/batch-a.out" >&2; exit 1; }
+wait "$BATCH_B_PID" || { echo "concurrent register-batch B failed" >&2; cat "$DATA/batch-b.out" >&2; exit 1; }
+grep -q "^total: 2 registered" "$DATA/batch-a.out"
+grep -q "gen.case@1.0.0 active Generated Case" "$DATA/batch-a.out"
+grep -q "gen.repeat@1.0.0 active Generated Repeat" "$DATA/batch-a.out"
+grep -q '"id":"gen.replace"' "$DATA/batch-b.out"
+grep -q '"id":"gen.affix2"' "$DATA/batch-b.out"
+"$CLI" --server "$BASE2" operator list --page-size 100 --json >"$DATA/gen-operators.json"
+for id in gen.affix gen.case gen.repeat gen.replace gen.affix2; do
+  grep -q "\"id\":\"$id\"" "$DATA/gen-operators.json" || { echo "generated operator $id missing after concurrent batch" >&2; exit 1; }
+done
+if ls "$DATA"/*.corrupt >/dev/null 2>&1; then
+  echo "unexpected .corrupt backup after concurrent register-batch" >&2
+  ls "$DATA"/*.corrupt >&2
+  exit 1
+fi
+kill "$BACKEND2_PID" 2>/dev/null || true
+wait "$BACKEND2_PID" 2>/dev/null || true
+BACKEND2_PID=""
+
+# 4) generated operators in pipelines over external input "hello".
+# Controlled AC7 amendment (issue #47): two generated operators cannot be
+# chained directly because the DSL requires pipeline-global unique output data
+# names while every generated script writes the fixed name `output.txt`.
+# Chain coverage therefore runs generated affix -> builtin text.length (the
+# generated output is consumed by a downstream step and its value propagates),
+# plus a standalone generated case pipeline asserting the transformation.
+mkdir -p "$DATA/inputs"
+printf 'hello' >"$DATA/inputs/input.txt"
+cat >"$DATA/gen-pipeline.json" <<'EOF'
+{
+  "schema_version": "1.0",
+  "id": "pipeline-gen-affix-count",
+  "name": "Generated Affix Count",
+  "description": "Generated affix feeding a downstream builtin step",
+  "steps": [
+    {
+      "id": "affix",
+      "operator_ref": {"id": "gen.affix", "version": "1.0.0"},
+      "params": {},
+      "inputs": [{"name": "input.txt"}],
+      "outputs": [{"name": "output.txt"}]
+    },
+    {
+      "id": "count",
+      "operator_ref": {"id": "text.length"},
+      "params": {"text": ["StringValue", "unused"]},
+      "inputs": [{"name": "output.txt"}],
+      "outputs": [{"name": "stats.txt"}]
+    }
+  ],
+  "edges": [
+    {"from_step": "affix", "to_step": "count"}
+  ]
+}
+EOF
+cat >"$DATA/gen-case-pipeline.json" <<'EOF'
+{
+  "schema_version": "1.0",
+  "id": "pipeline-gen-case",
+  "name": "Generated Case",
+  "description": "Standalone generated case operator",
+  "steps": [
+    {
+      "id": "case",
+      "operator_ref": {"id": "gen.case", "version": "1.0.0"},
+      "params": {},
+      "inputs": [{"name": "input.txt"}],
+      "outputs": [{"name": "output.txt"}]
+    }
+  ],
+  "edges": []
+}
+EOF
+for name in gen-pipeline gen-case-pipeline; do
+  "$CLI" --server "$BASE" pipeline validate --file "$DATA/$name.json" --json >"$DATA/$name-validate.json"
+  grep -q '"valid":true' "$DATA/$name-validate.json"
+  "$CLI" --server "$BASE" pipeline save --file "$DATA/$name.json" --json >/dev/null
+done
+"$CLI" --server "$BASE" run start --pipeline-id pipeline-gen-affix-count --run-id run-e2e-gen-affix --json >"$DATA/gen-run.json"
+grep -q '"status":"Succeeded"' "$DATA/gen-run.json"
+GEN_AFFIX="$DATA/runs/run-e2e-gen-affix/steps/affix/output/output.txt"
+GEN_STATS="$DATA/runs/run-e2e-gen-affix/steps/count/output/stats.txt"
+[ -f "$GEN_AFFIX" ] || { echo "missing generated affix output.txt" >&2; exit 1; }
+[ "$(cat "$GEN_AFFIX")" = "[hello]" ] || { echo "unexpected generated affix output: $(cat "$GEN_AFFIX")" >&2; exit 1; }
+[ -f "$GEN_STATS" ] || { echo "missing downstream stats.txt" >&2; exit 1; }
+[ "$(cat "$GEN_STATS")" = "7" ] || { echo "unexpected downstream stats: $(cat "$GEN_STATS")" >&2; exit 1; }
+"$CLI" --server "$BASE" run start --pipeline-id pipeline-gen-case --run-id run-e2e-gen-case --json >"$DATA/gen-case-run.json"
+grep -q '"status":"Succeeded"' "$DATA/gen-case-run.json"
+GEN_CASE="$DATA/runs/run-e2e-gen-case/steps/case/output/output.txt"
+[ -f "$GEN_CASE" ] || { echo "missing generated case output.txt" >&2; exit 1; }
+[ "$(cat "$GEN_CASE")" = "HELLO" ] || { echo "unexpected generated case output: $(cat "$GEN_CASE")" >&2; exit 1; }
 echo "==> cancelling a running pipeline"
 "$CLI" --server "$BASE" run start --pipeline-id pipeline-e2e-slow --run-id run-e2e-cancel --json >"$DATA/cancel-run.json" 2>"$DATA/cancel-run.err" &
 RUN_PID=$!

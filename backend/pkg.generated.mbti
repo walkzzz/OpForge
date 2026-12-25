@@ -51,6 +51,8 @@ pub enum Route {
   Index
   FrontendJs
   RegisterOperator
+  GenerateOperator
+  BatchRegisterOperator
   ListOperators
   GetOperator(String)
   GetOperatorVersion(String, String)

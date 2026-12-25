@@ -353,3 +353,31 @@ test "operator deprecate and run subroutes reject unsupported methods" {
 test "unmatched pipeline path segments return not found" {
   assert_true(resolve_route("GET", "/api/v1/pipelines/a/b/c") is NotFound(_))
 }
+
+///|
+test "operator generate and batch routes resolve and reject other methods" {
+  assert_true(
+    resolve_route("POST", "/api/v1/operators/generate") is GenerateOperator,
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/operators/batch") is BatchRegisterOperator,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/operators/generate") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/operators/batch") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("PUT", "/api/v1/operators/generate") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/operators/batch") is MethodNotAllowed(_),
+  )
+  // Neighbouring operator routes stay unchanged.
+  assert_true(resolve_route("POST", "/api/v1/operators") is RegisterOperator)
+  assert_true(
+    resolve_route("GET", "/api/v1/operators/gen.affix")
+    is GetOperator("gen.affix"),
+  )
+}

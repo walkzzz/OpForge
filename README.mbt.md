@@ -188,6 +188,7 @@ sh scripts/push.sh
 - 执行模型与子进程契约：[docs/execution.md](docs/execution.md)
 - Worker 生命周期：[docs/workers.md](docs/workers.md)
 - 外部算子适配协议：[docs/external-adapter.md](docs/external-adapter.md)
+- 算子自动生成（0.3.3）：[docs/operator-generation.md](docs/operator-generation.md)
 - MCP 服务端接入文档：[docs/mcp.md](docs/mcp.md)
 - Web 控制台手测清单：[docs/web-manual-test.md](docs/web-manual-test.md)
 - 测试系统规范：[docs/testing-system.md](docs/testing-system.md)

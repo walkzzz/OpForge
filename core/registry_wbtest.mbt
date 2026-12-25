@@ -507,3 +507,106 @@ test "registry lifecycle error and highest active version branches" {
     @shared.ErrorCode::Conflict,
   )
 }
+
+///|
+test "register_operators rejects empty batch" {
+  let store = MemoryOperatorStore::new()
+  let error = expect_err(register_operators(store, []))
+  assert_eq(error.code, @shared.ErrorCode::ValidationError)
+  assert_eq(OperatorStore::list(store).length(), 0)
+}
+
+///|
+test "register_operators is atomic on invalid descriptor" {
+  let store = MemoryOperatorStore::new()
+  let good = make_descriptor("gen.ok", "1.0.0", @shared.OperatorStatus::Active)
+  let bad = {
+    ..make_descriptor("gen.bad", "1.0.0", @shared.OperatorStatus::Active),
+    name: "",
+  }
+  let error = expect_err(register_operators(store, [good, bad]))
+  assert_eq(error.code, @shared.ErrorCode::ValidationError)
+  assert_eq(OperatorStore::list(store).length(), 0)
+  assert_true(OperatorStore::get(store, "gen.ok", "1.0.0") is None)
+}
+
+///|
+test "register_operators is atomic on duplicate inside batch" {
+  let store = MemoryOperatorStore::new()
+  let first = make_descriptor(
+    "gen.dup",
+    "1.0.0",
+    @shared.OperatorStatus::Active,
+  )
+  let second = make_descriptor(
+    "gen.dup",
+    "1.0.0",
+    @shared.OperatorStatus::Draft,
+  )
+  let error = expect_err(register_operators(store, [first, second]))
+  assert_eq(error.code, @shared.ErrorCode::ValidationError)
+  assert_eq(OperatorStore::list(store).length(), 0)
+}
+
+///|
+test "register_operators is atomic on conflict with existing store" {
+  let store = MemoryOperatorStore::new()
+  ignore(
+    expect_ok(
+      register_operator(
+        store,
+        make_descriptor("gen.old", "1.0.0", @shared.OperatorStatus::Active),
+      ),
+    ),
+  )
+  let fresh = make_descriptor(
+    "gen.new",
+    "1.0.0",
+    @shared.OperatorStatus::Active,
+  )
+  let clash = make_descriptor(
+    "gen.old",
+    "1.0.0",
+    @shared.OperatorStatus::Active,
+  )
+  let error = expect_err(register_operators(store, [fresh, clash]))
+  assert_eq(error.code, @shared.ErrorCode::Conflict)
+  assert_eq(OperatorStore::list(store).length(), 1)
+  assert_true(OperatorStore::get(store, "gen.new", "1.0.0") is None)
+}
+
+///|
+test "register_operators reports final store state for active versions" {
+  let store = MemoryOperatorStore::new()
+  let v1 = make_descriptor("gen.multi", "1.0.0", @shared.OperatorStatus::Active)
+  let v2 = make_descriptor("gen.multi", "2.0.0", @shared.OperatorStatus::Active)
+  let registered = expect_ok(register_operators(store, [v1, v2]))
+  assert_eq(registered.length(), 2)
+  assert_eq(registered[0].version, "1.0.0")
+  assert_eq(registered[0].status, @shared.OperatorStatus::Deprecated)
+  assert_eq(registered[1].version, "2.0.0")
+  assert_eq(registered[1].status, @shared.OperatorStatus::Active)
+  assert_eq(
+    must_get_operator(store, "gen.multi", "1.0.0").status,
+    @shared.OperatorStatus::Deprecated,
+  )
+  assert_eq(
+    must_get_operator(store, "gen.multi", "2.0.0").status,
+    @shared.OperatorStatus::Active,
+  )
+}
+
+///|
+test "register_operators makes every descriptor visible on success" {
+  let store = MemoryOperatorStore::new()
+  let a = make_descriptor("gen.a", "1.0.0", @shared.OperatorStatus::Active)
+  let b = make_descriptor("gen.b", "1.0.0", @shared.OperatorStatus::Active)
+  let c = make_descriptor("gen.c", "1.0.0", @shared.OperatorStatus::Draft)
+  let registered = expect_ok(register_operators(store, [a, b, c]))
+  assert_eq(registered.length(), 3)
+  assert_eq(OperatorStore::list(store).length(), 3)
+  assert_eq(must_get_operator(store, "gen.a", "1.0.0"), a)
+  assert_eq(must_get_operator(store, "gen.b", "1.0.0"), b)
+  assert_eq(must_get_operator(store, "gen.c", "1.0.0"), c)
+  assert_eq(registered[2].status, @shared.OperatorStatus::Draft)
+}

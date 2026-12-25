@@ -71,6 +71,8 @@ pub enum CliOperation {
   OperatorGet(String)
   OperatorGetVersion(String, String)
   OperatorRegister(String)
+  OperatorGenerate(OperatorGenerateOptions)
+  OperatorRegisterBatch(String)
   OperatorActivate(String, String)
   OperatorDeprecate(String, String)
   PipelineValidate(String)
@@ -110,6 +112,12 @@ pub(all) struct CliParsed {
   server : String
   json : Bool
   operation : CliOperation
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct OperatorGenerateOptions {
+  file : String
+  register : Bool
 }
 
 #derive(Eq, @debug.Debug)

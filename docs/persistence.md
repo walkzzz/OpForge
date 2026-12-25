@@ -10,9 +10,12 @@
 | `{data_dir}/workers.json` | `save_workers` / `register_worker` / `heartbeat_worker` / `remove_worker` | 全量快照（RMW） |
 | `{data_dir}/runs/<run_id>/run.json` | `save_run_record` | 单 run |
 | `{data_dir}/pipelines/<id>.json` | `save_pipeline` | 单 pipeline |
+| `{data_dir}/generated/<script_name>` | `save_generated_script`（v0.3.3） | 单生成脚本（幂等：同内容 `Ok`、不同内容 `CONFLICT`；**非 schema 制品**，不参与迁移，可重建） |
 | `{data_dir}/.opforge.lock` | `acquire_data_lock`（内部） | 锁文件 |
 
 所有数据文件写入均为「临时文件 + 原子 rename」：读者任何时刻看到的都是完整的新文件或旧文件，不会读到半截 JSON。
+
+`{data_dir}/generated/`（v0.3.3 起）不属于 schema 数据（`SCHEMA_VERSION` 不覆盖）：脚本由 `save_generated_script` 幂等落盘（先校验脚本路径段安全，同名不同内容报 `CONFLICT` 而非覆盖），随后（可选）的注册仍经 `mutate_operator_store` RMW 入口写入 `operators.json`。落盘与注册非原子：注册失败可能留下孤儿脚本，不影响注册表一致性；详见 [operator-generation.md](operator-generation.md)。
 
 ## 2. 跨进程数据目录锁
 

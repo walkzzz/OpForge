@@ -406,6 +406,66 @@ pub fn[T : OperatorStore] register_operator(
 }
 
 ///|
+/// Register several operator descriptors atomically. Every descriptor is
+/// validated and checked for batch-internal and store conflicts before any
+/// write happens, so a failing batch leaves the store untouched. Active
+/// registrations deprecate other active versions of the same operator id
+/// (the last active version in the batch wins). Returns the store's final
+/// state for each requested id+version.
+pub fn[T : OperatorStore] register_operators(
+  store : T,
+  descriptors : Array[@shared.OperatorDescriptor],
+) -> Result[Array[@shared.OperatorDescriptor], @shared.OpforgeError] {
+  if descriptors.is_empty() {
+    return Err(validation_error("operators must not be empty"))
+  }
+  let batch_keys : Array[String] = []
+  for descriptor in descriptors {
+    match validate_descriptor(descriptor) {
+      Err(error) => return Err(error)
+      Ok(_) => ()
+    }
+    let key = "\{descriptor.id}@\{descriptor.version}"
+    if batch_keys.contains(key) {
+      return Err(
+        validation_error(
+          "duplicate operator '\{descriptor.id}' version '\{descriptor.version}' in batch",
+        ),
+      )
+    }
+    batch_keys.push(key)
+    match store.get(descriptor.id, descriptor.version) {
+      Some(_) =>
+        return Err(
+          conflict_error(
+            "operator '\{descriptor.id}' version '\{descriptor.version}' already exists",
+          ),
+        )
+      None => ()
+    }
+  }
+  // Commit phase: the pre-flight checks above guarantee every
+  // `register_operator` call succeeds, so a failure cannot leave a partial
+  // write behind.
+  for descriptor in descriptors {
+    match register_operator(store, descriptor) {
+      Err(error) => return Err(error)
+      Ok(_) => ()
+    }
+  }
+  let registered : Array[@shared.OperatorDescriptor] = []
+  let final_state = store.list()
+  for descriptor in descriptors {
+    for item in final_state {
+      if item.id == descriptor.id && item.version == descriptor.version {
+        registered.push(item)
+      }
+    }
+  }
+  Ok(registered)
+}
+
+///|
 /// Get a specific operator version, or the highest active version when
 /// version is None.
 pub fn[T : OperatorStore] get_operator(

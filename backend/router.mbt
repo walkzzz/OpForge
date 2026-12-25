@@ -35,6 +35,8 @@ pub enum Route {
   Index
   FrontendJs
   RegisterOperator
+  GenerateOperator
+  BatchRegisterOperator
   ListOperators
   GetOperator(String)
   GetOperatorVersion(String, String)
@@ -89,42 +91,81 @@ fn path_segments(path : String) -> Array[String] {
 }
 
 ///|
+fn post_only_route(http_method : String, route : Route) -> Route? {
+  if http_method == "POST" {
+    Some(route)
+  } else {
+    None
+  }
+}
+
+///|
+fn operators_collection_route(http_method : String) -> Route? {
+  match http_method {
+    "GET" => Some(ListOperators)
+    "POST" => Some(RegisterOperator)
+    _ => None
+  }
+}
+
+///|
+fn operator_version_route(
+  http_method : String,
+  id : String,
+  version : String,
+) -> Route? {
+  match http_method {
+    "GET" => Some(GetOperatorVersion(id, version))
+    "PUT" => Some(UpdateOperatorVersion(id, version))
+    "DELETE" => Some(DeleteOperatorVersion(id, version))
+    _ => None
+  }
+}
+
+///|
+fn operator_version_action_route(
+  http_method : String,
+  id : String,
+  version : String,
+  action : String,
+) -> Route? {
+  if http_method != "POST" {
+    return None
+  }
+  match action {
+    "activate" => Some(ActivateOperatorVersion(id, version))
+    "deprecate" => Some(DeprecateOperatorVersion(id, version))
+    _ => None
+  }
+}
+
+///|
 fn resolve_operator_route(
   http_method : String,
   segments : Array[String],
 ) -> Route? {
-  match segments {
-    ["api", "v1", "operators"] =>
-      match http_method {
-        "GET" => Some(ListOperators)
-        "POST" => Some(RegisterOperator)
-        _ => None
-      }
-    ["api", "v1", "operators", id] =>
-      if http_method == "GET" {
+  if segments.length() < 3 {
+    return None
+  }
+  if segments[0] != "api" || segments[1] != "v1" || segments[2] != "operators" {
+    return None
+  }
+  match segments[3:] {
+    [] => operators_collection_route(http_method)
+    ["generate"] => post_only_route(http_method, GenerateOperator)
+    ["batch"] => post_only_route(http_method, BatchRegisterOperator)
+    [id] =>
+      if id == "generate" || id == "batch" {
+        None
+      } else if http_method == "GET" {
         Some(GetOperator(id))
       } else {
         None
       }
-    ["api", "v1", "operators", id, "versions", version] =>
-      match http_method {
-        "GET" => Some(GetOperatorVersion(id, version))
-        "PUT" => Some(UpdateOperatorVersion(id, version))
-        "DELETE" => Some(DeleteOperatorVersion(id, version))
-        _ => None
-      }
-    ["api", "v1", "operators", id, "versions", version, "activate"] =>
-      if http_method == "POST" {
-        Some(ActivateOperatorVersion(id, version))
-      } else {
-        None
-      }
-    ["api", "v1", "operators", id, "versions", version, "deprecate"] =>
-      if http_method == "POST" {
-        Some(DeprecateOperatorVersion(id, version))
-      } else {
-        None
-      }
+    [id, "versions", version] =>
+      operator_version_route(http_method, id, version)
+    [id, "versions", version, action] =>
+      operator_version_action_route(http_method, id, version, action)
     _ => None
   }
 }

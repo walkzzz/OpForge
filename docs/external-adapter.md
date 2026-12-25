@@ -119,3 +119,7 @@ opforge run get <run_id>
 - 外部算子须自行遵守输出契约；引擎只校验输出文件存在性，不校验内容 schema（内容由下游算子/用户负责）。
 - 0.2.3 不引入新的持久化格式；`schema_version` 策略不变。跨进程数据目录锁与 schema 迁移框架（C2）见 0.2.4。
 - 远程/分布式外部算子、GPU 真实调度仍推迟（见 roadmap-0.2.md Out of scope）。
+
+## 8. 生成的外部算子（v0.3.3）
+
+Sprint 18 起，模板生成的外部算子（`opforge operator generate` / `POST /api/v1/operators/generate`）遵循本节同一进程边界协议：生成脚本从 `OPFORGE_INPUT_DIR` 读首个普通文件、写 `OPFORGE_OUTPUT_DIR/output.txt`，参数经 `process_command.args` 的 `{param.<name>}` 占位符传入，程序缺省 `python`。与手写外部算子的差异仅在来源（模板+参数 schema 推导）与脚本固定输出名 `output.txt`；因此两个生成算子不能直接串联（流水线要求输出数据名全局唯一），需要可自定义输出名的下游步骤接力。详见 [operator-generation.md](operator-generation.md)。

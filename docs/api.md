@@ -66,6 +66,8 @@ curl http://127.0.0.1:8080/api/v1/health
 | POST | `/api/v1/operators/{id}/versions/{ver}/activate` | 激活 | 200 `OperatorDescriptor` |
 | POST | `/api/v1/operators/{id}/versions/{ver}/deprecate` | 废弃 | 200 `OperatorDescriptor` |
 | DELETE | `/api/v1/operators/{id}/versions/{ver}` | 删除 | 200 `OperatorDescriptor` |
+| POST | `/api/v1/operators/generate` | 模板生成算子脚本与描述符；`auto_register=true` 经 RMW 注册 | 200（预览）/ 201（已注册）`GeneratedOperator` |
+| POST | `/api/v1/operators/batch` | 原子批量注册（经 RMW） | 201 `Array[OperatorDescriptor]` |
 
 列表查询参数：`status`（`draft|active|deprecated`，大小写不敏感）、`category`、`modality`、`tag`、`keyword`、`page`、`page_size`。
 
@@ -235,6 +237,8 @@ CLI 通过 `--server <url>`（或 `OPFORGE_SERVER`）访问上述 API，`--json`
 | `opforge operator register --file <path>` | `POST /api/v1/operators` |
 | `opforge operator activate <id> <ver>` | `POST /api/v1/operators/{id}/versions/{ver}/activate` |
 | `opforge operator deprecate <id> <ver>` | `POST /api/v1/operators/{id}/versions/{ver}/deprecate` |
+| `opforge operator generate --file <spec.json> [--register]` | `POST /api/v1/operators/generate`（`--register` 置 `auto_register=true`） |
+| `opforge operator register-batch --file <batch.json>` | `POST /api/v1/operators/batch` |
 | `opforge pipeline validate --file <path>` | `POST /api/v1/pipelines/validate`（报告无效退出码 1） |
 | `opforge pipeline save --file <path>` | 先 `POST /api/v1/pipelines`，409 时自动 `PUT /api/v1/pipelines/{id}` |
 | `opforge pipeline list|get|delete` | `GET /api/v1/pipelines[/{id}]` / `DELETE /api/v1/pipelines/{id}` |

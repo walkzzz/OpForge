@@ -37,6 +37,10 @@ pub fn external_inputs_dir_path(String) -> String
 
 pub async fn generate_run_id(String) -> String
 
+pub fn generated_script_path(String, String) -> String
+
+pub fn generated_scripts_dir(String) -> String
+
 pub async fn get_worker(String, String, Int64) -> Result[@shared.WorkerDescriptor, @shared.OpforgeError]
 
 pub async fn heartbeat_worker(String, String, Int64) -> Result[@shared.WorkerDescriptor, @shared.OpforgeError]
@@ -102,6 +106,8 @@ pub fn run_logs_dir_path(String, String) -> String
 pub fn run_record_path(String, String) -> String
 
 pub fn runs_root_path(String) -> String
+
+pub async fn save_generated_script(String, String, String) -> Result[String, @shared.OpforgeError]
 
 pub async fn save_operator_store(FileOperatorStore) -> Result[Unit, @shared.OpforgeError]
 

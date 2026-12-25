@@ -21,8 +21,12 @@
 | `POST` | `/api/v1/operators/{id}/versions/{ver}/activate` | 激活草稿 | `200 OK` |
 | `POST` | `/api/v1/operators/{id}/versions/{ver}/deprecate` | 废弃 active 版本 | `200 OK` |
 | `DELETE` | `/api/v1/operators/{id}/versions/{ver}` | 删除草稿 | `200 OK` |
+| `POST` | `/api/v1/operators/generate` | 模板生成算子（v0.3.3）：预览 `200` / 注册 `201` | `200 OK` / `201 Created` |
+| `POST` | `/api/v1/operators/batch` | 原子批量注册（v0.3.3） | `201 Created` |
 
 既有接口保持不变：`GET /api/v1/health`、`GET /`、`GET /frontend.js`；未知路由返回 `404` 与 `ApiErrorEnvelope`（`{"error":{"code","message"}}`）。
+
+`generate` 与 `batch` 为本路由族的保留路径段（不能作为算子 `id` 出现在 `{id}` 位）；`GET /api/v1/operators/generate` 与 `GET /api/v1/operators/batch` 返回 `405`。两个端点的请求/响应与语义详见 [operator-generation.md](operator-generation.md)。
 
 ---
 

@@ -159,6 +159,7 @@ printf '%s\n' \
 ## 7. 限制与故障排查
 
 - 仅 stdio 传输；未实现 MCP Resources/Prompts/Sampling/Elicitation。
+- 不暴露算子生成/批量注册端点（`POST /api/v1/operators/generate`、`/batch`，v0.3.3）：MCP 保持只读算子查询契约；生成/批量写入请走 REST 或 CLI（见 [operator-generation.md](operator-generation.md)）。
 - 客户端关闭 stdin（EOF）时服务退出，未完成的后台运行会被取消；请保持会话开启直到轮询到终态。
 - 工具输入拒绝未知字段与错误类型；请参考 `tools/list` 返回的 `inputSchema`。
 - 沙箱无标准 MCP 客户端；仓库提供 [scripts/e2e.sh](../scripts/e2e.sh) 的 MCP FIFO 流程与 `mcp/mcp_wbtest.mbt` 协议/工具集成测试。

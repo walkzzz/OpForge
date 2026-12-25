@@ -43,6 +43,9 @@
 | JS target 测试依赖 Node | 沙箱/无 Node 环境无法运行 JS 测试 | CI 配置 Node 20；本地未安装 Node 时可运行 native/wasm 测试与前端构建 |
 | e2e 脚本依赖 POSIX `sh` 与 FIFO | Windows 原生 cmd/PowerShell 不能直接运行 | 使用 Git Bash/WSL 或 CI Ubuntu job；Windows 本地有 `scripts/push.cmd`/`quality.cmd` |
 | 日志时间戳为墙钟毫秒 | 时钟回拨可能导致时间戳不单调 | 仅用于排障关联，不用于排序推断；运行记录有独立状态/时间字段 |
+| 生成算子不能直接串联（v0.3.3，台账 #47） | 流水线 DSL 要求输出数据名全局唯一（`DATA_OUTPUT_DUPLICATE`）而生成脚本固定写 `output.txt`，两个 `operator generate` 产物无法在同一流水线中首尾相接 | 生成算子可接在可自定义输出名的下游步骤之前（如内置 `text.length`，e2e 已覆盖）；独立生成流水线端到端可运行；待后续版本引入输出名重命名/可配置输出名（见 [operator-generation.md](operator-generation.md) §8） |
+| 生成脚本路径要求绝对数据目录（v0.3.3） | 相对 `OPFORGE_DATA_DIR` 下子进程 cwd 不同可能找不到 `<data_dir>/generated/<script>` | 使用绝对数据目录（与既有外部算子对绝对脚本路径要求一致）；生成逻辑在预览响应中返回 `script_path` 可核对 |
+| 生成落盘与注册非原子（v0.3.3） | 注册失败（如 409）时脚本已落盘，留下孤儿脚本 | 幂等落盘；孤儿脚本不影响注册表一致性，可手动清理 `<data_dir>/generated/` |
 
 ## 5. 质量与测试
 

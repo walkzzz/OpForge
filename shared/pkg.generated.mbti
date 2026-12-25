@@ -11,13 +11,23 @@ pub const DEFAULT_JSON_MAX_CHARS : Int32 = 1048576
 
 pub const DEFAULT_JSON_MAX_DEPTH : Int32 = 64
 
-pub const OPFORGE_VERSION : String = "0.3.2"
+pub const OPFORGE_VERSION : String = "0.3.3"
 
 pub const SCHEMA_VERSION : String = "1.0"
 
+pub fn default_script_name(String) -> String
+
+pub fn derive_param_specs(String, Array[OpGenParamDecl]) -> Result[Array[ParamSpec], OpforgeError]
+
 pub fn format_log_line(LogEntry) -> String
 
+pub fn generate_operator(OpGenRequest, String) -> Result[GeneratedOperator, OpforgeError]
+
 pub fn log_level_enabled(LogLevel, LogLevel) -> Bool
+
+pub fn opgen_request_from_json(@json.Json) -> OpGenRequest?
+
+pub fn opgen_template_names() -> Array[String]
 
 pub fn parse_json_limited(String, Int32, Int32) -> Result[@json.Json, String]
 
@@ -158,6 +168,20 @@ pub fn ExecutionPlan::to_json(Self) -> @json.Json
 pub fn ExecutionPlan::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct GeneratedOperator {
+  descriptor : OperatorDescriptor
+  template : String
+  script_name : String
+  script : String
+  script_path : String
+}
+pub fn GeneratedOperator::equal(Self, Self) -> Bool
+pub fn GeneratedOperator::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn GeneratedOperator::not_equal(Self, Self) -> Bool
+pub fn GeneratedOperator::to_json(Self) -> @json.Json
+pub fn GeneratedOperator::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct HealthResponse {
   status : String
   service : String
@@ -227,6 +251,56 @@ pub fn LogLevel::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.
 pub fn LogLevel::not_equal(Self, Self) -> Bool
 pub fn LogLevel::to_json(Self) -> @json.Json
 pub fn LogLevel::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OpGenParamDecl {
+  name : String
+  default_value : ParamValue?
+  min_value : Double?
+  max_value : Double?
+  description : String?
+}
+pub fn OpGenParamDecl::equal(Self, Self) -> Bool
+pub fn OpGenParamDecl::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn OpGenParamDecl::new(String) -> Self
+pub fn OpGenParamDecl::not_equal(Self, Self) -> Bool
+pub fn OpGenParamDecl::to_json(Self) -> @json.Json
+pub fn OpGenParamDecl::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OpGenRequest {
+  template : String
+  id : String
+  name : String
+  version : String
+  category : String?
+  modalities : Array[String]?
+  description : String?
+  tags : Array[String]?
+  status : OperatorStatus?
+  script_name : String?
+  program : String?
+  params : Array[OpGenParamDecl]
+  timestamp_ms : Int64?
+  auto_register : Bool?
+}
+pub fn OpGenRequest::equal(Self, Self) -> Bool
+pub fn OpGenRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn OpGenRequest::new(String, String, String, String) -> Self
+pub fn OpGenRequest::not_equal(Self, Self) -> Bool
+pub fn OpGenRequest::to_json(Self) -> @json.Json
+pub fn OpGenRequest::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OperatorBatchRequest {
+  operators : Array[OperatorDescriptor]
+}
+pub fn OperatorBatchRequest::equal(Self, Self) -> Bool
+pub fn OperatorBatchRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn OperatorBatchRequest::new(Array[OperatorDescriptor]) -> Self
+pub fn OperatorBatchRequest::not_equal(Self, Self) -> Bool
+pub fn OperatorBatchRequest::to_json(Self) -> @json.Json
+pub fn OperatorBatchRequest::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct OperatorDescriptor {

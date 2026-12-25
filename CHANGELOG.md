@@ -6,8 +6,49 @@
 
 ### Planned
 
-- 0.3.x 后续：算子自动生成 MVP（Sprint 18）、组合子挖掘（Sprint 19）、远程 Worker 骨架（Sprint 20），见 `roadmap-0.3.md`
+- 0.3.x 后续：组合子挖掘（Sprint 19）、远程 Worker 骨架（Sprint 20）、生成算子串联所需的输出名重命名（S18 边界 #47），见 `roadmap-0.3.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.3.3] - 0.3.x Sprint 18：算子自动生成 MVP
+
+### Added
+
+- `shared/opgen.mbt`（新）：模板驱动算子生成纯函数层
+  - 模板目录 `opgen_template_names()` = `["text.affix", "text.case", "text.repeat", "text.replace"]`（确定性顺序）；每模板给出槽位 `ParamSpec` 与 Python 行为行
+  - `derive_param_specs(template, decls) -> Result[Array[ParamSpec], OpforgeError]`：按槽位顺序合并声明（`default_value`/`min_value`/`max_value`/`description` 可覆盖，`param_type` 恒取槽位），`required := 默认值缺失`；未知模板/非槽位参数/重复声明/默认值类型或范围非法/`min>max` 均 `VALIDATION_ERROR`
+  - `generate_operator(request, script_dir) -> Result[GeneratedOperator, OpforgeError]`：确定性产出 Python 3 标准库脚本（读 `OPFORGE_INPUT_DIR` 首个普通文件 → 写 `OPFORGE_OUTPUT_DIR/output.txt`）与 `Process` 描述符（`args = [script_path, "--<p>", "{param.<p>}", ...]`）；`id`/`script_name`/`script_dir`/`program` 做路径与占位符注入校验（拒 `..`/NUL/`{`/`}`）
+  - `default_script_name(id)`（非字母数字 → `_` + `.py`）、`opgen_request_from_json(json)`（容忍缺失 `params`）
+  - 新公开类型：`OpGenParamDecl`、`OpGenRequest`（`params` 为 `Array[OpGenParamDecl]`，非 Optional）、`GeneratedOperator{ descriptor, template, script_name, script, script_path }`
+- `shared/registry.mbt`：`OperatorBatchRequest{ operators }`
+- `core/registry.mbt`：`register_operators(store, descriptors)` 两阶段原子批量注册（先全量校验 + 批内/在库 `id@version` 冲突检查，再应用；任一项失败零写入；Active 同 id 多版本时前者被废弃）
+- `runtime/opgen_store.mbt`（新）：`generated_scripts_dir(data_dir)`、`generated_script_path(data_dir, script_name)`、`async save_generated_script(data_dir, script_name, script)`——幂等落盘（同内容 `Ok`、不同内容 `CONFLICT`、IO 失败 `INTERNAL_ERROR`）；数据目录 `\` 归一为 `/`
+- `backend`：`POST /api/v1/operators/generate`（预览 `200 GeneratedOperator`／`auto_register=true` 经 RMW 注册 `201`／校验失败 `400` 且无脚本落盘／重复 `409`）与 `POST /api/v1/operators/batch`（`201` 数组／`400`／`409` 原子零写入）；`GET` 两者 `405`；保留段 `generate`/`batch` 不可作算子 id
+- `cmd/main`：`opforge operator generate --file <spec.json> [--register] [--json]` 与 `opforge operator register-batch --file <batch.json> [--json]`
+- `docs/operator-generation.md`（新）：模板目录、schema 推导、请求字段、落盘、HTTP/CLI 形态与已知边界
+- 测试：`shared/opgen_test.mbt`、`shared/opgen_wbtest.mbt`、`runtime/opgen_store_wbtest.mbt`（新）；`core/registry_wbtest.mbt`（+6 批量注册）、`backend/router_wbtest.mbt`、`backend/operator_api_wbtest.mbt`、`cmd/main/cli_wbtest.mbt` 各追加生成/批量端点与 CLI 用例
+- `scripts/e2e.sh`：新增「operator generation MVP (0.3.3)」场景（generate+register、preview 未注册、双 backend 并发 `register-batch`、生成算子流水线运行与产物内容断言）
+- 规格包 `specs/018-sprint-0.3.3-operator-generation-mvp/`、`sprints-0.3/sprint-0.3.3.md`、质量报告 `docs/quality/sprint-0.3.3.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.3.3`
+- `roadmap-0.3.md`：Sprint 18 链接 `sprints-0.3/sprint-0.3.3.md`
+- **受控 AC7 修订（登记台账 #47）**：原始 AC7 要求两步流水线「`gen.affix` → `gen.case` 产物 `output.txt` 为 `[HELLO]`」，但流水线 DSL 要求输出数据名全局唯一（`DATA_OUTPUT_DUPLICATE`）而生成脚本固定写 `output.txt`，两个生成算子无法直接串联。e2e 改为：生成 `gen.affix` → 内置 `text.length` 两步串联（校验/保存/运行 Succeeded，`output.txt = "[hello]"`、下游 `stats.txt = "7"`）＋ 独立 `gen.case` 流水线（`output.txt = "HELLO"`），串联能力边界写入 CHANGELOG、`docs/operator-generation.md` §8 与 `docs/quality/sprint-0.3.3.md`
+- `specs/018/plan.md` 中 `OpGenRequest.params` 记为 Optional 与实现/测试（非 Optional 数组，`new` 默认 `[]`，JSON 缺失由 `opgen_request_from_json` 兜底）不一致——以实现为准，见 `specs/018/verification.md`
+
+### Compatibility
+
+- 公开接口仅 additive（`.mbti` diff 逐条见 `specs/018/verification.md`）：`shared` 新增 `opgen_template_names`、`derive_param_specs`、`generate_operator`、`default_script_name`、`opgen_request_from_json`、类型 `OpGenParamDecl`/`OpGenRequest`/`GeneratedOperator`/`OperatorBatchRequest`；`core` 新增 `register_operators`；`runtime` 新增 `generated_scripts_dir`/`generated_script_path`/`save_generated_script`；`backend` 新增 `Route::GenerateOperator`/`BatchRegisterOperator`；`cmd/main` 新增 `OperatorGenerateOptions` 与 `CliOperation::OperatorGenerate`/`OperatorRegisterBatch`
+- 既有 HTTP 算子端点、CLI 命令、流水线 DSL 校验规则、执行语义逐字节不变；无持久化 schema 变更（`SCHEMA_VERSION` 仍 `1.0`；`<data_dir>/generated/` 为非 schema 制品目录）
+- MCP 只读契约不变，不暴露生成端点
+
+### Known boundaries
+
+- **生成算子不能直接串联**：见上文 AC7 受控修订与 `docs/operator-generation.md` §8（需后续输出名重命名 / 可配置输出名）。
+- **脚本路径要求绝对 `OPFORGE_DATA_DIR`**：相对数据目录下子进程 cwd 不同可能找不到脚本（与既有外部算子一致）。
+- **落盘与注册非原子**：注册失败可能留下孤儿脚本，不影响注册表。
+- **脚本同名冲突**（`a.b` vs `a_b`）：内容相同幂等共享，不同则 `CONFLICT`，不静默覆盖。
+- **`program` 无生成期白名单**：沿用运行时 `OPFORGE_ALLOWED_PROGRAMS` / `PROCESS_PROGRAM_FORBIDDEN`。
 
 ## [0.3.2] - 0.3.x Sprint 17：A2 IO 故障夹具 + C1 去静默 JSON 降级
 

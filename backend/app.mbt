@@ -167,7 +167,27 @@ async fn handle_pipeline_route(
 }
 
 ///|
-async fn handle_api_route(
+async fn dispatch_operator_body(
+  route : Route,
+  conn : @http.ServerConnection,
+  store : @runtime.FileOperatorStore,
+) -> HttpResponseSpec {
+  let body = match read_request_body(conn) {
+    Err(error) => return error_response(error)
+    Ok(body) => body
+  }
+  match route {
+    RegisterOperator => handle_register_operator(store, body)
+    GenerateOperator => handle_generate_operator(store, body)
+    BatchRegisterOperator => handle_register_operators_batch(store, body)
+    UpdateOperatorVersion(id, version) =>
+      handle_update_operator(store, id, version, body)
+    _ => internal_error_response()
+  }
+}
+
+///|
+async fn handle_operator_route(
   route : Route,
   raw_path : String,
   conn : @http.ServerConnection,
@@ -178,22 +198,39 @@ async fn handle_api_route(
     GetOperator(id) => handle_get_operator(store, id)
     GetOperatorVersion(id, version) =>
       handle_get_operator_version(store, id, version)
-    RegisterOperator =>
-      match read_request_body(conn) {
-        Err(error) => error_response(error)
-        Ok(body) => handle_register_operator(store, body)
-      }
-    UpdateOperatorVersion(id, version) =>
-      match read_request_body(conn) {
-        Err(error) => error_response(error)
-        Ok(body) => handle_update_operator(store, id, version, body)
-      }
+    RegisterOperator => dispatch_operator_body(route, conn, store)
+    GenerateOperator => dispatch_operator_body(route, conn, store)
+    BatchRegisterOperator => dispatch_operator_body(route, conn, store)
+    UpdateOperatorVersion(_, _) => dispatch_operator_body(route, conn, store)
     ActivateOperatorVersion(id, version) =>
       handle_activate_operator(store, id, version)
     DeprecateOperatorVersion(id, version) =>
       handle_deprecate_operator(store, id, version)
     DeleteOperatorVersion(id, version) =>
       handle_delete_operator(store, id, version)
+    _ => internal_error_response()
+  }
+}
+
+///|
+async fn handle_api_route(
+  route : Route,
+  raw_path : String,
+  conn : @http.ServerConnection,
+  store : @runtime.FileOperatorStore,
+) -> HttpResponseSpec {
+  match route {
+    ListOperators
+    | GetOperator(_)
+    | GetOperatorVersion(_, _)
+    | RegisterOperator
+    | GenerateOperator
+    | BatchRegisterOperator
+    | UpdateOperatorVersion(_, _)
+    | ActivateOperatorVersion(_, _)
+    | DeprecateOperatorVersion(_, _)
+    | DeleteOperatorVersion(_, _) =>
+      handle_operator_route(route, raw_path, conn, store)
     ValidatePipeline
     | PlanPipeline
     | CreatePipeline
@@ -519,6 +556,158 @@ async fn handle_register_operator(
     @core.register_operator(s, descriptor)
   })
   respond_operator_result(201, "Created", result)
+}
+
+///|
+fn decode_opgen_request_from_text(
+  text : String,
+) -> Result[@shared.OpGenRequest, @shared.OpforgeError] {
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let parsed = @shared.opgen_request_from_json(json)
+  match parsed {
+    Some(request) => Ok(request)
+    None =>
+      Err(
+        @shared.OpforgeError::validation(
+          "request body is not a valid operator generation request",
+        ),
+      )
+  }
+}
+
+///|
+fn decode_operator_batch_from_text(
+  text : String,
+) -> Result[@shared.OperatorBatchRequest, @shared.OpforgeError] {
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let parsed : @shared.OperatorBatchRequest? = Some(@json.from_json(json)) catch {
+    _ => None
+  }
+  match parsed {
+    Some(request) => Ok(request)
+    None =>
+      Err(
+        @shared.OpforgeError::validation(
+          "request body is not a valid operator batch request",
+        ),
+      )
+  }
+}
+
+///|
+/// Generate an operator from a template spec. The script is always persisted
+/// idempotently under `<data_dir>/generated/`; with `auto_register=true` the
+/// generated descriptor is also registered through the RMW entry.
+async fn handle_generate_operator(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let request = match decode_opgen_request_from_text(body) {
+    Err(error) => return error_response(error)
+    Ok(value) => value
+  }
+  let timestamp = match request.timestamp_ms {
+    Some(value) => value
+    None => @async.now()
+  }
+  let script_dir = @runtime.generated_scripts_dir(store.data_dir())
+  let generated = match
+    @shared.generate_operator(
+      { ..request, timestamp_ms: Some(timestamp), },
+      script_dir,
+    ) {
+    Err(error) => return error_response(error)
+    Ok(value) => value
+  }
+  match @core.validate_descriptor(generated.descriptor) {
+    Err(error) => return error_response(error)
+    Ok(_) => ()
+  }
+  match
+    @runtime.save_generated_script(
+      store.data_dir(),
+      generated.script_name,
+      generated.script,
+    ) {
+    Err(error) => return error_response(error)
+    Ok(_) => ()
+  }
+  let auto_register = match request.auto_register {
+    Some(flag) => flag
+    None => false
+  }
+  if !auto_register {
+    return success_response(200, "OK", generated)
+  }
+  let descriptor = generated.descriptor
+  match
+    @runtime.mutate_operator_store(store, s => {
+      @core.register_operator(s, descriptor)
+    }) {
+    Err(error) => {
+      backend_log(
+        @shared.LogLevel::Warn,
+        "generated operator registration failed",
+        None,
+        None,
+        Some(error.code.as_code()),
+      )
+      error_response(error)
+    }
+    Ok(_) => {
+      backend_log(
+        @shared.LogLevel::Info,
+        "generated operator '\{descriptor.id}@\{descriptor.version}' script='\{generated.script_name}'",
+        None,
+        None,
+        None,
+      )
+      success_response(201, "Created", generated)
+    }
+  }
+}
+
+///|
+/// Register a batch of operator descriptors atomically through the RMW entry.
+async fn handle_register_operators_batch(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let request = match decode_operator_batch_from_text(body) {
+    Err(error) => return error_response(error)
+    Ok(value) => value
+  }
+  let result = @runtime.mutate_operator_store(store, s => {
+    @core.register_operators(s, request.operators)
+  })
+  match result {
+    Err(error) => {
+      backend_log(
+        @shared.LogLevel::Warn,
+        "operator batch registration failed",
+        None,
+        None,
+        Some(error.code.as_code()),
+      )
+      error_response(error)
+    }
+    Ok(registered) => {
+      backend_log(
+        @shared.LogLevel::Info,
+        "registered \{registered.length()} operators in batch",
+        None,
+        None,
+        None,
+      )
+      success_response(201, "Created", registered)
+    }
+  }
 }
 
 ///|

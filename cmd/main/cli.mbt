@@ -32,6 +32,14 @@ pub(all) struct RunLogsOptions {
 }
 
 ///|
+/// Options for `opforge operator generate`.
+#derive(Eq, Debug)
+pub(all) struct OperatorGenerateOptions {
+  file : String
+  register : Bool
+}
+
+///|
 /// High-level CLI operation selected by argument parsing.
 #derive(Eq, Debug)
 pub enum CliOperation {
@@ -40,6 +48,8 @@ pub enum CliOperation {
   OperatorGet(String)
   OperatorGetVersion(String, String)
   OperatorRegister(String)
+  OperatorGenerate(OperatorGenerateOptions)
+  OperatorRegisterBatch(String)
   OperatorActivate(String, String)
   OperatorDeprecate(String, String)
   PipelineValidate(String)
@@ -197,6 +207,37 @@ fn operator_command() -> @argparse.Command {
           "file",
           long="file",
           about="Operator descriptor JSON file",
+          required=true,
+        ),
+      ],
+    ),
+    @argparse.Command(
+      "generate",
+      about="Generate an operator from a template spec file",
+      options=[
+        @argparse.OptionArg(
+          "file",
+          long="file",
+          about="Generation spec JSON file",
+          required=true,
+        ),
+      ],
+      flags=[
+        @argparse.FlagArg(
+          "register",
+          long="register",
+          about="Register the generated operator immediately",
+        ),
+      ],
+    ),
+    @argparse.Command(
+      "register-batch",
+      about="Register a batch of operator descriptors atomically",
+      options=[
+        @argparse.OptionArg(
+          "file",
+          long="file",
+          about="Batch JSON file ({\"operators\": [...]})",
           required=true,
         ),
       ],
@@ -602,6 +643,17 @@ fn parse_operator_operation(
         Err(message) => Err(message)
         Ok(file) => Ok(OperatorRegister(file))
       }
+    "generate" =>
+      match require_option(leaf, "file", "--file") {
+        Err(message) => Err(message)
+        Ok(file) =>
+          Ok(OperatorGenerate({ file, register: flag_of(leaf, "register"), }))
+      }
+    "register-batch" =>
+      match require_option(leaf, "file", "--file") {
+        Err(message) => Err(message)
+        Ok(file) => Ok(OperatorRegisterBatch(file))
+      }
     "activate" =>
       match parse_positional_pair(leaf) {
         Err(message) => Err(message)
@@ -752,6 +804,8 @@ pub fn parse_cli(args : Array[String], env_server : String?) -> CliParseOutcome 
 fn operation_file_path(operation : CliOperation) -> String? {
   match operation {
     OperatorRegister(file) => Some(file)
+    OperatorGenerate(options) => Some(options.file)
+    OperatorRegisterBatch(file) => Some(file)
     PipelineValidate(file) => Some(file)
     PipelineSave(file) => Some(file)
     RunStart(options) => options.file
@@ -885,6 +939,45 @@ fn build_operator_http_request(
         Err(message) => Err(message)
         Ok(body) => Ok(CliHttpRequest::new("POST", "/api/v1/operators", body))
       }
+    OperatorGenerate(options) =>
+      match require_file_content("operator generate", file_body) {
+        Err(message) => Err(message)
+        Ok(body) => {
+          let json_opt : Json? = Some(@json.parse(body)) catch { _ => None }
+          match json_opt {
+            None =>
+              Err(
+                "generate spec must be a valid operator generation request JSON",
+              )
+            Some(json) =>
+              match @shared.opgen_request_from_json(json) {
+                None =>
+                  Err(
+                    "generate spec must be a valid operator generation request JSON",
+                  )
+                Some(request) => {
+                  let payload : @shared.OpGenRequest = {
+                    ..request,
+                    auto_register: Some(options.register),
+                  }
+                  Ok(
+                    CliHttpRequest::new(
+                      "POST",
+                      "/api/v1/operators/generate",
+                      payload.to_json().stringify(),
+                    ),
+                  )
+                }
+              }
+          }
+        }
+      }
+    OperatorRegisterBatch(_) =>
+      match require_file_content("operator register-batch", file_body) {
+        Err(message) => Err(message)
+        Ok(body) =>
+          Ok(CliHttpRequest::new("POST", "/api/v1/operators/batch", body))
+      }
     OperatorActivate(id, version) =>
       Ok(
         CliHttpRequest::new(
@@ -1009,6 +1102,8 @@ pub fn build_http_request(
     | OperatorGet(_)
     | OperatorGetVersion(_, _)
     | OperatorRegister(_)
+    | OperatorGenerate(_)
+    | OperatorRegisterBatch(_)
     | OperatorActivate(_, _)
     | OperatorDeprecate(_, _) =>
       build_operator_http_request(operation, file_body)
@@ -1134,6 +1229,52 @@ fn format_operator_body(body : String) -> String {
     Some(value) =>
       match value.data {
         Some(descriptor) => operator_line(descriptor)
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
+fn format_generated_operator_body(registered : Bool, body : String) -> String {
+  let response : @shared.ApiResponse[@shared.GeneratedOperator]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(generated) => {
+          let descriptor = generated.descriptor
+          let suffix = if registered { " registered" } else { "" }
+          "generated operator \{descriptor.id}@\{descriptor.version} template=\{generated.template} script=\{generated.script_path}\{suffix}"
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
+fn format_registered_batch_body(body : String) -> String {
+  let response : @shared.ApiResponse[Array[@shared.OperatorDescriptor]]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(descriptors) => {
+          let builder = StringBuilder()
+          builder.write_string("total: \{descriptors.length()} registered")
+          for descriptor in descriptors {
+            builder.write_string("\noperator ")
+            builder.write_string(operator_line(descriptor))
+          }
+          builder.to_string()
+        }
         None => body
       }
     None => body
@@ -1436,16 +1577,29 @@ fn format_worker_removed_body(body : String) -> String {
 }
 
 ///|
-/// Render a successful API response for humans, decoding shared models.
-pub fn format_success_human(operation : CliOperation, body : String) -> String {
+fn format_operator_success_human(
+  operation : CliOperation,
+  body : String,
+) -> String {
   match operation {
-    PrintVersion => version_text()
     OperatorList(_) => format_operator_list_body(body)
     OperatorGet(_)
     | OperatorGetVersion(_, _)
     | OperatorRegister(_)
     | OperatorActivate(_, _)
     | OperatorDeprecate(_, _) => format_operator_body(body)
+    OperatorGenerate(options) =>
+      format_generated_operator_body(options.register, body)
+    OperatorRegisterBatch(_) => format_registered_batch_body(body)
+    _ => body
+  }
+}
+
+///|
+/// Render a successful API response for humans, decoding shared models.
+pub fn format_success_human(operation : CliOperation, body : String) -> String {
+  match operation {
+    PrintVersion => version_text()
     PipelineValidate(_) => format_validation_body(body)
     PipelineSave(_) => format_pipeline_named_body("saved pipeline", body)
     PipelineGet(_) => format_pipeline_named_body("pipeline", body)
@@ -1458,6 +1612,7 @@ pub fn format_success_human(operation : CliOperation, body : String) -> String {
       format_worker_body(body)
     WorkerList => format_worker_list_body(body)
     WorkerRemove(_) => format_worker_removed_body(body)
+    _ => format_operator_success_human(operation, body)
   }
 }
 
