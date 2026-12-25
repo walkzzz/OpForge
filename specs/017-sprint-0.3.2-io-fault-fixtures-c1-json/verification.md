@@ -14,7 +14,7 @@
 | AC3 A2 夹具 | ✅ | `runtime/io_failure_wbtest.mbt` 8/8 绿（`runtime` 包 116/116，`s17-a2-out2.txt`）。未覆盖行 **468 → 450（-18）**（`s17-cov-diff.py` 对比 `s17-uncovered.txt` / `s17-cov-after.txt`）：`runtime/data_lock.mbt` 3→1（:34 mkdir 失败、:100 with_data_lock 获取失败 Err 传播 转覆盖）；`runtime/operator_rmw.mbt` 4→2（:44 read 失败、:55 校验失败 转覆盖）；`runtime/operator_store.mbt` 22→15（:271/:276 read 失败、:311 ensure_data_dir 失败、:320 write_temp 失败、:329 replace 失败、:360/:364/:368 保存失败路径 转覆盖）；`runtime/executor.mbt` 61→57（:196 spawn 失败、:245 logs 目录创建失败、:291 WaitFailed 转覆盖，另 :132 连带）；`runtime/run_store.mbt` 31→29（执行器夹具连带）；`cmd/main/cli.mbt` 67→66（两函数迁出后行重排）。`runtime/parallel_executor.mbt` 在两次电池间 21↔18 波动（异步调度计时相关行，非本期目标），不计入收益 |
 | AC4 门禁不降 | ✅ | `.csiv/s17-final-out2.txt`（变异后终值电池；首轮 `.csiv/s17-final-out.txt` 同结论）：`moon check --deny-warn --target all` exit 0；native **327/327**（+9）、wasm **98/98**、wasm-gc **98/98**、js **100/100**；业务覆盖 **4095/4939=82.91%** PASS（floor 80；基线 82.47% = 4089/4958，**+0.44pp**）；全仓 **5077/5921**（基线 5048/5917，覆盖行 +29）；复杂度 **54 文件/700 函数 max=15**（runtime/executor.mbt:204）违规 **0**；cΔ self-test PASS、WORKTREE **100.00%（17/17，changed_files=2）** PASS（`cmd/main/http_response_policy.mbt` 17/17 + `shared/version.mbt`）、真实区间 v0.2.4..v0.2.5 **93.64%（103/110）** PASS；e2e exit 0（`.csiv/s17-f-e2e.txt`，产品代码自该轮后未变） |
 | AC5 C1 台账 | ✅ | `docs/quality/silent-fallback-ledger.md`：产品代码 31 处 `@json.parse`/`@json.from_json` 站点逐项判决（16 显式错误 / 1 本期收口 / 13 显示层显式接受 / 1 日志层显式接受），**语义性静默降级 = 0**；显示层接受项均附钉死测试（`cli format helpers fall back to raw body…` 等） |
-| AC6 版本/文档/变异/发布 | 见下 | 版本 0.3.2 三处 + `.mbti` diff 仅 `pipeline_report_is_invalid` 签名与版本常量（`s17-mbti-diff.txt`）；CHANGELOG [0.3.2] 显式声明契约变更；commit + tag v0.3.2 + 外发 + `moon publish`；复盘/自迭代/state 收口 |
+| AC6 版本/文档/变异/发布 | ✅ | 版本 0.3.2 三处 + `.mbti` diff 仅 `pipeline_report_is_invalid` 签名与版本常量（`s17-mbti-diff.txt`）；CHANGELOG [0.3.2] 显式声明契约变更；commit `d3a2d2f`、tag `v0.3.2`、Git Data API 外发（tree `b37c076` / commit SHA 逐字节一致，`s17-push-out.txt`）、`moon publish` 0.3.2 `Server status: 200 OK`（`s17-publish-out.txt`）；复盘 45 条（0 blocker / 3 major 历史已解决 / 29 minor / 13 nit，`复盘报告.md`）、自迭代 7 提案未 apply、`state.json` 定稿 S17 DONE/G5_pass/converged |
 
 ## 定向变异（`cmd/main/http_response_policy.mbt`）
 
@@ -42,4 +42,13 @@
 
 ## 结论
 
-AC1–AC6 全部通过。定向变异 `cmd/main/http_response_policy.mbt` 首轮 16/16=100%（0 存活）；两次完整门禁电池（变异前 `s17-final-out.txt` / 变异后 `s17-final-out2.txt`）全绿，覆盖数字口径以终值为准（业务 4095/4939=82.91%，未覆盖 450 行）。进入 RELEASE（commit + tag v0.3.2 + Git Data API 外发 + moon publish）。
+AC1–AC6 全部通过。定向变异 `cmd/main/http_response_policy.mbt` 首轮 16/16=100%（0 存活）；两次完整门禁电池（变异前 `s17-final-out.txt` / 变异后 `s17-final-out2.txt`）全绿，覆盖数字口径以终值为准（业务 4095/4939=82.91%，未覆盖 450 行）。
+
+## RELEASE 结果
+
+- commit `d3a2d2f6b57bd0234a95cea3d52bf26978f12e97`（18 文件，parent `fc337f6`），tree `b37c0768171aa0d995a83e6c0808b77b3e246002`；tag `v0.3.2` 指向该提交。
+- 外发（Git Data API，`s17-push-out.txt`）：remote main `fc337f6` == local parent；18 blobs 上传；tree / commit SHA 逐字节一致；`main -> d3a2d2f`；`tag v0.3.2 created -> d3a2d2f`；本地 `origin/main` 同步至 `d3a2d2f`。
+- `moon publish`（`s17-publish-out.txt`）：打包 zip 校验 + 解包 `moon check` 通过，`Server status: 200 OK`（版本 0.3.2）。
+- 复盘（`复盘报告.md`，exit 1 属 issues>0 正常）：45 条 — 0 blocker / 3 major（S13 历史项，已解决）/ 29 minor / 13 nit；G5 偏差闭环。
+- 自迭代（`selfiter-s17-out.txt`）：7 提案（PROP-001..007，与 S12–S16 同类），未 `--apply`，留待用户决定。
+- `state.json` 定稿：S17 DONE / G5_pass / converged / historical_major_resolved=true。
