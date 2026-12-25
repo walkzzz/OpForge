@@ -50,7 +50,10 @@
 
 ## RELEASE 结果
 
-RELEASE_SECTION_PLACEHOLDER
+- commit `b98ae00ac72f16cc272d99c149a2ce5d122def03`（28 文件，parent `a3deaa6`，+2125/-11），tree `5be2af9b4ce797fb842aa85799bcee6a55a4c188`；tag `v0.3.4` 指向该提交（`.csiv/s19-commit-out.txt`）。
+- 外发（Git Data API，`.csiv/s19-push-out.txt`）：remote main `a3deaa6` == local parent；28 blobs 上传；tree / commit SHA 逐字节一致（`match: True`）；`main -> b98ae00`；`tag v0.3.4 created -> b98ae00`；本地 `origin/main` 同步至 `b98ae00`。
+- `moon publish`（`.csiv/s19-publish-out.txt`）：`Check passed` → 打包校验 → 解包 `moon check` 通过，`Server status: 200 OK`（版本 0.3.4）。
+- 复盘（`.csiv/复盘报告.md` / `retro-s19-out.txt`）与自迭代（`.csiv/selfiter-s19-out.txt`）见 §复盘摘要；`state.json` 定稿 S19 DONE / G5_pass / converged。
 
 ## 复盘摘要
 

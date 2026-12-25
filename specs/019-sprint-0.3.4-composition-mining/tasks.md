@@ -5,20 +5,20 @@
 
 ## 执行任务（实现）
 
-- [ ] T1 `shared/composition.mbt`：常量/模型/`validate_composition_query`/`mine_compositions`（纯函数、确定性排序与截断）
-- [ ] T2 后端：`Route.MineCompositions` + `resolve_analytics_route` + `is_known_path`；`parse_composition_query` + `handle_composition_mining` + `handle_api_route` 分支
-- [ ] T3 CLI：`CompositionOptions` + `CliOperation::AnalyticsCompositions` + `analytics_command` + `parse_analytics_operation` + `build_analytics_http_request` + `format_composition_report_body`
-- [ ] T4 测试：`shared/composition_test.mbt`、`shared/composition_wbtest.mbt`、`backend/analytics_api_wbtest.mbt`、`backend/router_wbtest.mbt` 追加、`cmd/main/cli_wbtest.mbt` 追加（TDD 先 RED）
-- [ ] T5 e2e：`scripts/e2e.sh` 新增「composition mining (0.3.4)」场景
-- [ ] T6 文档与版本：0.3.4 三处、`docs/composition-mining.md`、api.md、known-issues.md、README.mbt.md、roadmap-0.3.md、CHANGELOG `[0.3.4]`、sprint 0.3.4、quality sprint-0.3.4
+- [x] T1 `shared/composition.mbt`：常量/模型/`validate_composition_query`/`mine_compositions`（纯函数、确定性排序与截断）
+- [x] T2 后端：`Route.MineCompositions` + `resolve_analytics_route` + `is_known_path`；`parse_composition_query` + `handle_composition_mining` + `handle_api_route` 分支
+- [x] T3 CLI：`CompositionOptions` + `CliOperation::AnalyticsCompositions` + `analytics_command` + `parse_analytics_operation` + `build_analytics_http_request` + `format_composition_report_body`
+- [x] T4 测试：`shared/composition_test.mbt`、`shared/composition_wbtest.mbt`、`backend/analytics_api_wbtest.mbt`、`backend/router_wbtest.mbt` 追加、`cmd/main/cli_wbtest.mbt` 追加（TDD 先 RED）
+- [x] T5 e2e：`scripts/e2e.sh` 新增「composition mining (0.3.4)」场景
+- [x] T6 文档与版本：0.3.4 三处、`docs/composition-mining.md`、api.md、known-issues.md、README.mbt.md、roadmap-0.3.md、CHANGELOG `[0.3.4]`、sprint 0.3.4、quality sprint-0.3.4
 
 ## 验证任务
 
-- [ ] V1 info/fmt/check + 四目标 test + coverage 对比 + complexity + cΔ 三口径
-- [ ] V2 定向变异（`shared/composition.mbt`）+ e2e 全场景
-- [ ] V3 复盘 + 自迭代 + state 定稿 + 可视化仪表盘
+- [x] V1 info/fmt/check + 四目标 test + coverage 对比 + complexity + cΔ 三口径
+- [x] V2 定向变异（`shared/composition.mbt`）+ e2e 全场景
+- [x] V3 复盘 + 自迭代 + state 定稿 + 可视化仪表盘
 
 ## 发布任务
 
-- [ ] R1 commit + tag v0.3.4 + Git Data API 外发 + `moon publish`
-- [ ] R2 发布后回写（verification/tasks/sprint/quality）+ 补提交外发 + 最终交付
+- [x] R1 commit + tag v0.3.4 + Git Data API 外发 + `moon publish`
+- [x] R2 发布后回写（verification/tasks/sprint/quality）+ 补提交外发 + 最终交付
