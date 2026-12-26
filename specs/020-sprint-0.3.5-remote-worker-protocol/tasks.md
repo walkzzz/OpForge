@@ -30,4 +30,4 @@
 - [x] T07 版本升至 0.3.5（`moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`），更新 `CHANGELOG.md`、`roadmap-0.3.md`、`sprints-0.3/sprint-0.3.5.md`、`docs/quality/sprint-0.3.5.md`
 - [x] T08 运行 `moon info && moon fmt`，核对 `.mbti` additive
 - [x] T09 运行 native/wasm/wasm-gc/js 测试、覆盖率、复杂度、cΔ、定向变异、e2e
-- [ ] T10 更新 `specs/020-.../verification.md`，CSIV 复盘/台账/state/dashboard，提交、tag、外发与 `moon publish`
+- [x] T10 更新 `specs/020-.../verification.md`，CSIV 复盘/台账/state/dashboard，提交、tag、外发与 `moon publish`

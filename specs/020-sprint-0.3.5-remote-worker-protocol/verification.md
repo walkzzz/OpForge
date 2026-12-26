@@ -84,8 +84,11 @@
 
 ## RELEASE 结果
 
-（发布后回写：commit / tag v0.3.5 / Git Data API 外发 / moon publish / state 定稿）
+- 主提交 `1c8fe14b43a0b819ca806dcacd32e4f0b0c6b155`（30 文件，+3206/-19，parent `e3b8a92`，tree `3bcfb03b8208a19429a2f7b817406d62f5baee66`）；tag `v0.3.5` 指向该提交（`.csiv/s20-commit-out.txt`、`.csiv/s20-commit-console.txt`）。
+- 外发（Git Data API，`.csiv/s20-push-out.txt`）：remote main `e3b8a92` == local parent；30 blobs 上传；tree / commit SHA 逐字节一致（`match: True`）；`main -> 1c8fe14`；`tag v0.3.5 created -> 1c8fe14`；本地 `origin/main` 同步至 `1c8fe14`。首次尝试在 blob 上传时触发 60s 读超时（网络可重试类），将超时调整为 180s 后重试成功（30 blobs 全部上传）。
+- `moon publish`（`.csiv/s20-publish-out.txt`，exit 0）：`Check passed` → 打包 `walkzzz-opforge-0.3.5.zip` 校验 → 解包 `moon check` 通过，`Server status: 200 OK`（版本 0.3.5）。
+- 补提交（发布后文档回写）：见 `.csiv/s20-followup-out.txt` 与最终 `origin/main`。
 
 ## 结论
 
-AC1–AC7 全部通过；AC8 文档/版本通过（发布结果见上）。最终门禁电池全绿且相对 0.3.4 基线不降：native 396/396、wasm 142/142、wasm-gc 142/142、js 144/144；业务覆盖 5537/6452=85.82%；复杂度违规 0；cΔ WORKTREE 91.77%（301/328）、真实区间 93.64%（103/110）无漂移；e2e exit 0；定向变异 3/3（小样本声明）。鉴权/TLS/租约/重试/真实远程执行明确推迟并登记。
+AC1–AC7 全部通过；AC8 文档/版本与发布通过。最终门禁电池全绿且相对 0.3.4 基线不降：native 396/396、wasm 142/142、wasm-gc 142/142、js 144/144；业务覆盖 5537/6452=85.82%；复杂度违规 0；cΔ WORKTREE 91.77%（301/328）、真实区间 93.64%（103/110）无漂移；e2e exit 0；定向变异 3/3（小样本声明）。鉴权/TLS/租约/重试/真实远程执行明确推迟并登记。RELEASE：commit `1c8fe14` + tag `v0.3.5` + Git Data API 外发 + `moon publish` 0.3.5 `Server status: 200 OK`。
