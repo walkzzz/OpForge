@@ -79,6 +79,12 @@ pub enum Route {
   GetWorker(String)
   HeartbeatWorker(String)
   DeleteWorker(String)
+  CreateRemoteTask
+  ListRemoteTasks
+  GetRemoteTask(String)
+  ClaimWorkerTask(String)
+  CompleteRemoteTask(String)
+  FailRemoteTask(String)
   NotFound(String)
   MethodNotAllowed(String)
 }

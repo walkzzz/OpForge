@@ -538,7 +538,33 @@ grep -q "gen.case@1.0.0 active Generated Case" "$DATA/batch-a.out"
 grep -q "gen.repeat@1.0.0 active Generated Repeat" "$DATA/batch-a.out"
 grep -q '"id":"gen.replace"' "$DATA/batch-b.out"
 grep -q '"id":"gen.affix2"' "$DATA/batch-b.out"
-"$CLI" --server "$BASE2" operator list --page-size 100 --json >"$DATA/gen-operators.json"
+kill "$BACKEND2_PID" 2>/dev/null || true
+wait "$BACKEND2_PID" 2>/dev/null || true
+BACKEND2_PID=""
+# A fresh backend loads the persisted snapshot after both concurrent batches.
+# Each backend serves its own in-memory snapshot refreshed on mutation, so a
+# backend that finished its batch first may not observe the other process's
+# write until restarted; starting a fresh reader makes the post-batch check
+# deterministic while still verifying the shared on-disk result over HTTP.
+PORT3=$((PORT + 2))
+BASE3="http://127.0.0.1:${PORT3}"
+OPFORGE_ADDR="127.0.0.1:${PORT3}" OPFORGE_DATA_DIR="$DATA" OPFORGE_NO_SEED=1 \
+  "$API" >"$DATA/backend3-gen.log" 2>&1 &
+BACKEND2_PID=$!
+i=0
+while [ "$i" -lt 80 ]; do
+  if "$CLI" --server "$BASE3" operator list --json >"$DATA/health-gen3.out" 2>"$DATA/health-gen3.err"; then
+    break
+  fi
+  i=$((i + 1))
+  sleep 0.25
+done
+if [ "$i" -ge 80 ]; then
+  echo "fresh reader backend (generation) did not become ready" >&2
+  cat "$DATA/backend3-gen.log" >&2 || true
+  exit 1
+fi
+"$CLI" --server "$BASE3" operator list --page-size 100 --json >"$DATA/gen-operators.json"
 for id in gen.affix gen.case gen.repeat gen.replace gen.affix2; do
   grep -q "\"id\":\"$id\"" "$DATA/gen-operators.json" || { echo "generated operator $id missing after concurrent batch" >&2; exit 1; }
 done
@@ -940,6 +966,161 @@ except urllib.error.HTTPError as err:
     body = err.read().decode("utf-8")
     assert "METHOD_NOT_ALLOWED" in body, body
 print("analytics POST rejected with 405")
+PY
+
+# Remote worker loopback (0.3.5): protocol skeleton over 127.0.0.1.
+echo "==> remote worker loopback (0.3.5)"
+python examples/remote_worker/loopback_worker.py --server "$BASE" --worker-id loopback-1 --once >"$DATA/loopback-idle.json"
+python - "$DATA/loopback-idle.json" <<'PY'
+import json, sys
+summary = json.load(open(sys.argv[1], encoding="utf-8"))
+assert summary["worker_id"] == "loopback-1", summary
+assert summary["register_status"] == 201, summary
+assert summary["heartbeats"] == 1, summary
+assert summary["processed"] == 0, summary
+assert summary["outcomes"] == [], summary
+print("loopback idle registered:", summary["register_status"])
+PY
+"$CLI" --server "$BASE" worker get loopback-1 | grep -q "status=active"
+python - "$BASE" <<'PY'
+import json, sys, urllib.request
+base = sys.argv[1]
+payload = {
+    "id": "loopback-echo-1",
+    "worker_id": "loopback-1",
+    "kind": "echo",
+    "payload": "hello loopback",
+}
+req = urllib.request.Request(
+    base + "/api/v1/remote-tasks",
+    data=json.dumps(payload).encode("utf-8"),
+    method="POST",
+    headers={"Content-Type": "application/json"},
+)
+with urllib.request.urlopen(req, timeout=30) as response:
+    assert response.status == 201, response.status
+    body = json.loads(response.read().decode("utf-8"))
+assert body["ok"], body
+assert body["data"]["status"] == "Pending", body
+print("remote task dispatched:", body["data"]["id"])
+PY
+python examples/remote_worker/loopback_worker.py --server "$BASE" --worker-id loopback-1 --once >"$DATA/loopback-echo.json"
+python - "$DATA/loopback-echo.json" "$BASE" <<'PY'
+import json, sys, urllib.error, urllib.request
+summary = json.load(open(sys.argv[1], encoding="utf-8"))
+base = sys.argv[2]
+assert summary["register_status"] == 409, summary
+assert summary["heartbeats"] == 1, summary
+assert summary["processed"] == 1, summary
+outcome = summary["outcomes"][0]
+assert outcome["task_id"] == "loopback-echo-1", outcome
+assert outcome["status"] == "Succeeded", outcome
+assert outcome["result"] == "hello loopback", outcome
+with urllib.request.urlopen(
+    base + "/api/v1/remote-tasks/loopback-echo-1", timeout=30
+) as response:
+    task = json.loads(response.read().decode("utf-8"))["data"]
+assert task["status"] == "Succeeded", task
+assert task["attempts"] == 1, task
+assert task["result"] == "hello loopback", task
+assert task.get("error") is None, task
+with urllib.request.urlopen(
+    base + "/api/v1/workers/loopback-1", timeout=30
+) as response:
+    worker = json.loads(response.read().decode("utf-8"))["data"]
+assert worker["status"] == "Active", worker
+
+def expect_error(method, path, payload, expected_status, expected_code):
+    data = payload
+    if isinstance(payload, dict):
+        data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(
+        base + path,
+        data=data,
+        method=method,
+        headers={"Content-Type": "application/json"} if isinstance(payload, dict) else {},
+    )
+    try:
+        urllib.request.urlopen(req, timeout=30)
+        raise AssertionError(f"expected {expected_status} for {method} {path}")
+    except urllib.error.HTTPError as err:
+        assert err.code == expected_status, (method, path, err.code)
+        body = err.read().decode("utf-8")
+        assert expected_code in body, body
+
+expect_error(
+    "POST",
+    "/api/v1/remote-tasks",
+    {
+        "id": "loopback-echo-1",
+        "worker_id": "loopback-1",
+        "kind": "echo",
+        "payload": "dup",
+    },
+    409,
+    "CONFLICT",
+)
+expect_error(
+    "POST",
+    "/api/v1/remote-tasks/loopback-echo-1/complete",
+    {"worker_id": "loopback-1", "result": "late"},
+    409,
+    "CONFLICT",
+)
+expect_error(
+    "POST",
+    "/api/v1/remote-tasks",
+    {"id": "ghost-task", "worker_id": "missing-loopback", "kind": "echo"},
+    404,
+    "NOT_FOUND",
+)
+print("loopback echo ok:", task["id"], task["result"])
+PY
+python - "$BASE" <<'PY'
+import json, sys, urllib.request
+base = sys.argv[1]
+payload = {
+    "id": "loopback-unknown-1",
+    "worker_id": "loopback-1",
+    "kind": "unsupported.kind",
+    "payload": "ignored",
+}
+req = urllib.request.Request(
+    base + "/api/v1/remote-tasks",
+    data=json.dumps(payload).encode("utf-8"),
+    method="POST",
+    headers={"Content-Type": "application/json"},
+)
+with urllib.request.urlopen(req, timeout=30) as response:
+    assert response.status == 201, response.status
+print("unsupported task dispatched")
+PY
+python examples/remote_worker/loopback_worker.py --server "$BASE" --worker-id loopback-1 --once >"$DATA/loopback-fail.json"
+python - "$DATA/loopback-fail.json" "$BASE" <<'PY'
+import json, sys, urllib.request
+summary = json.load(open(sys.argv[1], encoding="utf-8"))
+base = sys.argv[2]
+assert summary["processed"] == 1, summary
+outcome = summary["outcomes"][0]
+assert outcome["task_id"] == "loopback-unknown-1", outcome
+assert outcome["status"] == "Failed", outcome
+assert "unsupported task kind" in outcome["error"], outcome
+with urllib.request.urlopen(
+    base + "/api/v1/remote-tasks/loopback-unknown-1", timeout=30
+) as response:
+    task = json.loads(response.read().decode("utf-8"))["data"]
+assert task["status"] == "Failed", task
+assert task.get("result") is None, task
+assert "unsupported task kind" in task["error"], task
+print("loopback unsupported kind failed cleanly:", task["error"])
+PY
+python examples/remote_worker/loopback_worker.py --server "$BASE" --worker-id loopback-1 --once >"$DATA/loopback-drained.json"
+python - "$DATA/loopback-drained.json" <<'PY'
+import json, sys
+summary = json.load(open(sys.argv[1], encoding="utf-8"))
+assert summary["processed"] == 0, summary
+assert summary["outcomes"] == [], summary
+print("loopback queue drained")
 PY
 
 echo "==> deleting saved pipeline"

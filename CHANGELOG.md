@@ -6,8 +6,50 @@
 
 ### Planned
 
-- 0.3.x 后续：远程 Worker 骨架（Sprint 20）、生成算子串联所需的输出名重命名（S18 边界 #47），见 `roadmap-0.3.md`
+- 0.3.x 后续：生成算子串联所需的输出名重命名（S18 边界 #47），见 `roadmap-0.3.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.3.5] - 0.3.x Sprint 20：远程 Worker 协议骨架
+
+### Added
+
+- `shared/remote_worker.mbt`（新）：远程任务协议模型
+  - `RemoteTaskStatus`（`Pending` / `Running` / `Succeeded` / `Failed`，`is_terminal`）与 `RemoteTask{schema_version, id, worker_id, kind, payload, status, attempts, created_at, updated_at, result, error}`
+  - `RemoteTaskSnapshot{schema_version, tasks}`、`RemoteTaskRequest{id?, worker_id, kind, payload?}`、`RemoteTaskCompletion{worker_id, result}`、`RemoteTaskFailure{worker_id, error}` 及构造器（JSON 往返稳定）
+- `runtime/remote_task_store.mbt`（新）：`{data_dir}/remote-tasks.json` 队列存储与状态机
+  - `remote_task_file_path`、`load_remote_tasks`、`save_remote_tasks`
+  - `create_remote_task`（锁内校验 + `admit_worker` + 重复 id 409 + 缺省 id `task-<now_ms>[-N]`）
+  - `list_remote_tasks`（`created_at` 升序、`id` 升序）、`get_remote_task`
+  - `claim_remote_task`（锁内准入 + 领取目标 Worker 最早 `Pending` 任务，`attempts += 1`）
+  - `complete_remote_task` / `fail_remote_task`（仅 `Running` 且 Worker 匹配；终态/错误状态 409；失败 `error` 非空）
+  - 全部 RMW 复用 S16 `with_data_lock`；损坏/不一致快照备份 `.corrupt` 并返回结构化错误
+- `backend`：远程任务 HTTP 端点（`backend/remote_task_api.mbt` 新 + `backend/router.mbt` 路由）
+  - `POST /api/v1/remote-tasks`（201）、`GET /api/v1/remote-tasks`、`GET /api/v1/remote-tasks/{id}`
+  - `POST /api/v1/workers/{id}/tasks/claim`、`POST /api/v1/remote-tasks/{id}/complete`、`POST /api/v1/remote-tasks/{id}/fail`
+  - 错误语义：400 非法 JSON/字段、404 未知 Worker/任务、409 离线 Worker/重复 id/非法状态或 Worker 不匹配、405 方法、404 未知路径
+- `examples/remote_worker/loopback_worker.py`（新）：仅 Python 3 标准库的本地回环参考 Worker（注册、心跳、领取、`echo` 完成、未知 `kind` 失败回报、单次/批量模式）
+- `docs/remote-worker-protocol.md`（新）：协议生命周期、数据模型、端点、错误语义、状态机、持久化一致性、回环参考用法与安全边界（无鉴权/TLS、无租约/重试、鉴权推迟声明）
+- 测试：`shared/remote_worker_test.mbt`（4）、`runtime/remote_task_store_wbtest.mbt`（9）、`backend/remote_task_api_wbtest.mbt`（3）
+- `scripts/e2e.sh`：新增「remote worker loopback (0.3.5)」场景（空队列注册 → echo 投递/领取/完成 → 重复投递与重复完成 409 → 未知 Worker 404 → 未知 kind Failed → 队列耗尽）
+- 规格包 `specs/020-sprint-0.3.5-remote-worker-protocol/`、`sprints-0.3/sprint-0.3.5.md`、质量报告 `docs/quality/sprint-0.3.5.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.3.5`
+- `roadmap-0.3.md`：Sprint 20 链接 `sprints-0.3/sprint-0.3.5.md`
+- `docs/workers.md`：新增 §9 远程 Worker 协议骨架边界；`docs/api.md`：新增 §8 远程 Worker 协议 API（节号顺延）；`docs/persistence.md`：登记 `remote-tasks.json` 锁内 RMW；`docs/known-issues.md`、`README.mbt.md` 补充入口与明确推迟项
+
+### Compatibility
+
+- 公开接口仅 additive（`.mbti` diff 逐条见 `specs/020/verification.md`）：`shared` 新增 6 个远程任务类型/枚举与 `is_terminal`；`runtime` 新增 `remote_task_file_path`、`load_remote_tasks`、`save_remote_tasks`、`create_remote_task`、`list_remote_tasks`、`get_remote_task`、`claim_remote_task`、`complete_remote_task`、`fail_remote_task`；`backend` 新增 `Route::CreateRemoteTask`/`ListRemoteTasks`/`GetRemoteTask`/`ClaimWorkerTask`/`CompleteRemoteTask`/`FailRemoteTask`
+- 不改既有 `worker_id` 运行提交语义（仍准入 + 归属记录 + 本地执行）；不改既有 CLI/MCP/流水线 DSL/执行/并行/校验行为；`SCHEMA_VERSION` 仍 `1.0`，既有 `workers.json`/运行/算子/流水线文件格式不变
+
+### Known boundaries
+
+- 回环骨架：参考 Worker 仅实现 `echo`，不执行流水线步骤；真实远程执行/调度推迟。
+- 无鉴权/TLS/多租户：仅限受信 127.0.0.1 回环验证，不得暴露公网。
+- 无任务租约、重试、自动回收与取消端点：Worker 领取后崩溃会使任务停留在 `Running`。
+- `remote-tasks.json` 仅支持 `schema_version="1.0"`，历史格式迁移入口待未来首个格式变更时接入 `runtime/schema_migration.mbt` 框架。
 
 ## [0.3.4] - 0.3.x Sprint 19：组合子挖掘首切片
 

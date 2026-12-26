@@ -63,6 +63,12 @@ pub enum Route {
   GetWorker(String)
   HeartbeatWorker(String)
   DeleteWorker(String)
+  CreateRemoteTask
+  ListRemoteTasks
+  GetRemoteTask(String)
+  ClaimWorkerTask(String)
+  CompleteRemoteTask(String)
+  FailRemoteTask(String)
   NotFound(String)
   MethodNotAllowed(String)
 }
@@ -271,6 +277,46 @@ fn resolve_worker_route(
       } else {
         None
       }
+    ["api", "v1", "workers", id, "tasks", "claim"] =>
+      if http_method == "POST" {
+        Some(ClaimWorkerTask(id))
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
+fn resolve_remote_task_route(
+  http_method : String,
+  segments : Array[String],
+) -> Route? {
+  match segments {
+    ["api", "v1", "remote-tasks"] =>
+      match http_method {
+        "GET" => Some(ListRemoteTasks)
+        "POST" => Some(CreateRemoteTask)
+        _ => None
+      }
+    ["api", "v1", "remote-tasks", id] =>
+      if http_method == "GET" {
+        Some(GetRemoteTask(id))
+      } else {
+        None
+      }
+    ["api", "v1", "remote-tasks", id, "complete"] =>
+      if http_method == "POST" {
+        Some(CompleteRemoteTask(id))
+      } else {
+        None
+      }
+    ["api", "v1", "remote-tasks", id, "fail"] =>
+      if http_method == "POST" {
+        Some(FailRemoteTask(id))
+      } else {
+        None
+      }
     _ => None
   }
 }
@@ -312,7 +358,12 @@ fn is_known_path(path : String, segments : Array[String]) -> Bool {
         | ["api", "v1", "runs", _, "cancel"]
         | ["api", "v1", "workers"]
         | ["api", "v1", "workers", _]
-        | ["api", "v1", "workers", _, "heartbeat"] => true
+        | ["api", "v1", "workers", _, "heartbeat"]
+        | ["api", "v1", "workers", _, "tasks", "claim"]
+        | ["api", "v1", "remote-tasks"]
+        | ["api", "v1", "remote-tasks", _]
+        | ["api", "v1", "remote-tasks", _, "complete"]
+        | ["api", "v1", "remote-tasks", _, "fail"] => true
         _ => false
       }
   }
@@ -345,6 +396,10 @@ pub fn resolve_route(http_method : String, raw_path : String) -> Route {
     None => ()
   }
   match resolve_worker_route(http_method, segments) {
+    Some(route) => return route
+    None => ()
+  }
+  match resolve_remote_task_route(http_method, segments) {
     Some(route) => return route
     None => ()
   }

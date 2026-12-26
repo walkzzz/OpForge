@@ -25,7 +25,7 @@ pub const DEFAULT_JSON_MAX_CHARS : Int32 = 1048576
 
 pub const DEFAULT_JSON_MAX_DEPTH : Int32 = 64
 
-pub const OPFORGE_VERSION : String = "0.3.4"
+pub const OPFORGE_VERSION : String = "0.3.5"
 
 pub const SCHEMA_VERSION : String = "1.0"
 
@@ -582,6 +582,91 @@ pub fn ProcessCommand::new(String, Array[String]) -> Self
 pub fn ProcessCommand::not_equal(Self, Self) -> Bool
 pub fn ProcessCommand::to_json(Self) -> @json.Json
 pub fn ProcessCommand::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RemoteTask {
+  schema_version : String
+  id : String
+  worker_id : String
+  kind : String
+  payload : String
+  status : RemoteTaskStatus
+  attempts : Int32
+  created_at : Int64
+  updated_at : Int64
+  result : String?
+  error : String?
+}
+pub fn RemoteTask::equal(Self, Self) -> Bool
+pub fn RemoteTask::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RemoteTask::new(String, String, String, String, Int64) -> Self
+pub fn RemoteTask::not_equal(Self, Self) -> Bool
+pub fn RemoteTask::to_json(Self) -> @json.Json
+pub fn RemoteTask::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RemoteTaskCompletion {
+  worker_id : String
+  result : String
+}
+pub fn RemoteTaskCompletion::equal(Self, Self) -> Bool
+pub fn RemoteTaskCompletion::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RemoteTaskCompletion::new(String, String) -> Self
+pub fn RemoteTaskCompletion::not_equal(Self, Self) -> Bool
+pub fn RemoteTaskCompletion::to_json(Self) -> @json.Json
+pub fn RemoteTaskCompletion::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RemoteTaskFailure {
+  worker_id : String
+  error : String
+}
+pub fn RemoteTaskFailure::equal(Self, Self) -> Bool
+pub fn RemoteTaskFailure::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RemoteTaskFailure::new(String, String) -> Self
+pub fn RemoteTaskFailure::not_equal(Self, Self) -> Bool
+pub fn RemoteTaskFailure::to_json(Self) -> @json.Json
+pub fn RemoteTaskFailure::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RemoteTaskRequest {
+  id : String?
+  worker_id : String
+  kind : String
+  payload : String?
+}
+pub fn RemoteTaskRequest::equal(Self, Self) -> Bool
+pub fn RemoteTaskRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RemoteTaskRequest::new(String, String) -> Self
+pub fn RemoteTaskRequest::not_equal(Self, Self) -> Bool
+pub fn RemoteTaskRequest::to_json(Self) -> @json.Json
+pub fn RemoteTaskRequest::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RemoteTaskSnapshot {
+  schema_version : String
+  tasks : Array[RemoteTask]
+}
+pub fn RemoteTaskSnapshot::equal(Self, Self) -> Bool
+pub fn RemoteTaskSnapshot::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RemoteTaskSnapshot::new(Array[RemoteTask]) -> Self
+pub fn RemoteTaskSnapshot::not_equal(Self, Self) -> Bool
+pub fn RemoteTaskSnapshot::to_json(Self) -> @json.Json
+pub fn RemoteTaskSnapshot::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) enum RemoteTaskStatus {
+  Pending
+  Running
+  Succeeded
+  Failed
+}
+pub fn RemoteTaskStatus::equal(Self, Self) -> Bool
+pub fn RemoteTaskStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RemoteTaskStatus::is_terminal(Self) -> Bool
+pub fn RemoteTaskStatus::not_equal(Self, Self) -> Bool
+pub fn RemoteTaskStatus::to_json(Self) -> @json.Json
+pub fn RemoteTaskStatus::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct RunListResult {
