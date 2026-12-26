@@ -135,7 +135,7 @@ specs/
 | 0.1.8 | `specs/008-sprint-0.1.8-mcp-server/` | MCP 服务端 |
 | 0.1.9 | `specs/009-sprint-0.1.9-hardening/` | 加固与 0.1.x 稳定版 |
 
-后续 Sprint 使用 `specs/templates/` 下的模板创建新规格包。
+后续 Sprint 使用 `specs/templates/` 下的模板创建新规格包。0.2.x（`specs/010`–`specs/015`，v0.2.1–v0.2.6）与 0.3.x（`specs/016`–`specs/020`，v0.3.1–v0.3.5）沿用同一流程；各版本的设计背景、关键决策与边界见[设计过程概要](design-process-overview.md)。
 
 ---
 
@@ -164,7 +164,12 @@ specs/
 
 ---
 
-## 8. 当前迭代
+## 8. 当前迭代与历史规格包
+
+- **当前版本**：Sprint 20 / `v0.3.5` 远程 Worker 协议骨架（[规格](../specs/020-sprint-0.3.5-remote-worker-protocol/spec.md)，[验证](../specs/020-sprint-0.3.5-remote-worker-protocol/verification.md)，[质量报告](quality/sprint-0.3.5.md)）。
+- **全部已发布版本**：0.1.0–0.3.5 共 22 个版本的设计过程见[设计过程概要](design-process-overview.md)，规格包索引见[路线图](../roadmap.md)与[0.3.x 路线图](../roadmap-0.3.md)。
+
+以下为 0.1.x 九个已完成规格包的历史记录：
 
 已完成的首个规格包：[specs/001-sprint-0.1.1-fullstack-skeleton/spec.md](../specs/001-sprint-0.1.1-fullstack-skeleton/spec.md)
 
@@ -218,4 +223,4 @@ specs/
 - 目标版本：`0.1.9`
 - 主题：加固与 0.1.x 稳定版
 - 状态：`Released`（安全审计 `docs/security.md`，性能基线 `docs/performance.md`，已知问题 `docs/known-issues.md`，ADR `docs/adr/`，质量报告 `docs/quality/sprint-0.1.9.md`）
-- 下一阶段：0.2.x 迭代（外部算子生态、并行调度与 Worker 注册等）
+- 后续阶段：0.2.x（外部算子生态、并行调度与 Worker 注册）与 0.3.x（多进程一致性、算子生成、组合子挖掘、远程 Worker 骨架）均已收口，详见[设计过程概要](design-process-overview.md)。

@@ -181,8 +181,9 @@ sh scripts/push.sh
 
 ## 开发流程与计划
 
-- 迭代路线图：[roadmap.md](roadmap.md)
+- 迭代路线图：[roadmap.md](roadmap.md)（0.1.x）· [roadmap-0.2.md](roadmap-0.2.md) · [roadmap-0.3.md](roadmap-0.3.md)
 - SDD 开发流程：[docs/sdd.md](docs/sdd.md)
+- 各版本设计过程概要（0.1.0–0.3.5）：[docs/design-process-overview.md](docs/design-process-overview.md)
 - 共享协议文档：[docs/protocol.md](docs/protocol.md)
 - 完整 REST API 文档：[docs/api.md](docs/api.md)
 - 算子 API 文档：[docs/api-operators.md](docs/api-operators.md)
@@ -200,12 +201,12 @@ sh scripts/push.sh
 - 性能基线：[docs/performance.md](docs/performance.md)
 - 已知问题与限制：[docs/known-issues.md](docs/known-issues.md)
 - 架构决策记录：[docs/adr/](docs/adr/)
-- 当前迭代规格：[specs/009-sprint-0.1.9-hardening/spec.md](specs/009-sprint-0.1.9-hardening/spec.md)
-- 当前质量报告：[docs/quality/sprint-0.1.9.md](docs/quality/sprint-0.1.9.md)
+- 当前迭代规格：[specs/020-sprint-0.3.5-remote-worker-protocol/spec.md](specs/020-sprint-0.3.5-remote-worker-protocol/spec.md)
+- 当前质量报告：[docs/quality/sprint-0.3.5.md](docs/quality/sprint-0.3.5.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 版本与质量门禁
 
-- 版本节奏：每个 Sprint 对应一个 `0.1.N` 版本（见 [roadmap.md](roadmap.md)）
+- 版本节奏：每个 Sprint 对应一个 `0.N.x` 版本（0.1.x → 0.2.x → 0.3.x；见 [roadmap.md](roadmap.md) 与 [设计过程概要](docs/design-process-overview.md)）
 - 合并/发布门禁：`moon check --deny-warn --target all`、`moon test --deny-warn --target all`、`moon fmt` 无差异
 - 质量度量：`moon coverage analyze`、`tools/quality complexity`（单函数 ≤ 15）、`tools/quality mutation`；每 Sprint 产出质量报告
