@@ -76,6 +76,7 @@
 - `度量.py --input .csiv/s21-obs.json --write --week 2026-W52 --risk internal --derive-e --derive-d --derive-tau --derive-tfb`：`status=insufficient-data`（exit 3，不伪造、不写有效 `metrics.json`）；`p=1.0`、`c=0.9330`、`d=2.73`（窗口跨度短仅趋势），`e/tau/tfb/f=null`；`loopValue.rate=0.7209`（closed=43, asseted=31）。
 - `事后复盘.py --task-id S21-0.4.0-remote-task-lease-2026-12-27 --level M`：exit 0，`blocking=false`；全台账 62 条，未关 19（minor 14、nit 5、blocker/major 0），已关闭 43（major 4、minor 31、nit 8）；本轮 7 条全部通过 `关闭问题.py --resolution` 关闭并同步 `issues.json`。
 - `自我迭代.py`：生成 9 条提案（skipped project-minor 53），未 `--apply`，留待用户决定是否统一落地。
+- RELEASE：主提交 `197e9bf148885abbae4b13d1a577013805230ca1`；tag `v0.4.0` → `197e9bf1`；GitHub Git Data API 外发成功（33 blobs，tree/commit 与本地一致），`origin/main` 同步；`moon publish 0.4.0` 返回 `Server status: 200 OK`。发布后补提交回写本验证结论与 `tasks.md` T10。
 
 ## 7. 结论
 

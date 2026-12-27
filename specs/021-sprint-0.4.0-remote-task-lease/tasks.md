@@ -28,4 +28,4 @@
 - [x] T07 更新协议/API/持久化/已知问题/README/CHANGELOG/roadmap-0.4/设计概要/Sprint 与质量文档，版本升至 0.4.0（T-12）
 - [x] T08 运行 `moon info && moon fmt`，核对 `.mbti` additive
 - [x] T09 运行 native/wasm/wasm-gc/js 测试、覆盖率、复杂度、cΔ、定向变异、e2e
-- [ ] T10 更新 `verification.md`，CSIV 复盘/台账/state/dashboard，提交、tag、外发与 `moon publish`
+- [x] T10 更新 `verification.md`，CSIV 复盘/台账/state/dashboard，提交、tag、外发与 `moon publish`

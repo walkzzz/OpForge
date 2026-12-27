@@ -80,7 +80,12 @@
 
 ## RELEASE 结果
 
-待提交后回写：主提交、tag `v0.4.0`、GitHub 外发、本地 `origin/main` 同步与 `moon publish 0.4.0` 结果。
+- 主提交：`197e9bf148885abbae4b13d1a577013805230ca1`（`Sprint 21 (v0.4.0): remote task leases, reclaim, renew and cancel`，33 files changed，2583 insertions / 133 deletions）。
+- 标签：`v0.4.0`（annotated tag `ed3857c4235b6ee8a12b34ba4598c1429892401c` → commit `197e9bf148885abbae4b13d1a577013805230ca1`）。
+- GitHub 外发：Git Data API 上传 33 blobs，tree `71c9855e5b71399dd2fb4b867e5582e7f489d6f7` 与本地一致，commit 与本地逐字节一致；`main` → `197e9bf1`，tag `v0.4.0` 创建指向 `197e9bf1`。
+- 本地 `origin/main` 同步至 `197e9bf148885abbae4b13d1a577013805230ca1`。
+- `moon publish`：`publish exit=0`，包 `walkzzz-opforge-0.4.0.zip` 校验通过，`Server status: 200 OK`。
+- 发布后回写提交：`S21 补：verification/tasks/收口状态回写（发布后收口）`（hash 见 `git log`）。
 
 ## 结论
 
