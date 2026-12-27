@@ -65,6 +65,50 @@ fn decode_remote_task_failure_from_text(
 }
 
 ///|
+fn decode_remote_task_renewal_from_text(
+  text : String,
+) -> Result[@shared.RemoteTaskRenewal, @shared.OpforgeError] {
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let parsed : @shared.RemoteTaskRenewal? = Some(@json.from_json(json)) catch {
+    _ => None
+  }
+  match parsed {
+    Some(renewal) => Ok(renewal)
+    None =>
+      Err(
+        @shared.OpforgeError::validation(
+          "request body is not a valid remote task renewal",
+        ),
+      )
+  }
+}
+
+///|
+fn decode_remote_task_cancel_from_text(
+  text : String,
+) -> Result[@shared.RemoteTaskCancelRequest, @shared.OpforgeError] {
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let parsed : @shared.RemoteTaskCancelRequest? = Some(@json.from_json(json)) catch {
+    _ => None
+  }
+  match parsed {
+    Some(request) => Ok(request)
+    None =>
+      Err(
+        @shared.OpforgeError::validation(
+          "request body is not a valid remote task cancellation",
+        ),
+      )
+  }
+}
+
+///|
 async fn handle_create_remote_task(
   store : @runtime.FileOperatorStore,
   body : String,
@@ -177,6 +221,50 @@ async fn handle_fail_remote_task(
 }
 
 ///|
+async fn handle_reclaim_remote_tasks(
+  store : @runtime.FileOperatorStore,
+) -> HttpResponseSpec {
+  match @runtime.reclaim_expired_remote_tasks(store.data_dir(), @async.now()) {
+    Err(error) => error_response(error)
+    Ok(result) => success_response(200, "OK", result)
+  }
+}
+
+///|
+async fn handle_renew_remote_task(
+  store : @runtime.FileOperatorStore,
+  id : String,
+  body : String,
+) -> HttpResponseSpec {
+  let renewal = match decode_remote_task_renewal_from_text(body) {
+    Err(error) => return error_response(error)
+    Ok(value) => value
+  }
+  match
+    @runtime.renew_remote_task(store.data_dir(), id, renewal, @async.now()) {
+    Err(error) => error_response(error)
+    Ok(task) => success_response(200, "OK", task)
+  }
+}
+
+///|
+async fn handle_cancel_remote_task(
+  store : @runtime.FileOperatorStore,
+  id : String,
+  body : String,
+) -> HttpResponseSpec {
+  let request = match decode_remote_task_cancel_from_text(body) {
+    Err(error) => return error_response(error)
+    Ok(value) => value
+  }
+  match
+    @runtime.cancel_remote_task(store.data_dir(), id, request, @async.now()) {
+    Err(error) => error_response(error)
+    Ok(task) => success_response(200, "OK", task)
+  }
+}
+
+///|
 async fn handle_remote_task_route(
   route : Route,
   conn : @http.ServerConnection,
@@ -200,6 +288,17 @@ async fn handle_remote_task_route(
       match read_request_body(conn) {
         Err(error) => error_response(error)
         Ok(body) => handle_fail_remote_task(store, id, body)
+      }
+    ReclaimRemoteTasks => handle_reclaim_remote_tasks(store)
+    RenewRemoteTask(id) =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_renew_remote_task(store, id, body)
+      }
+    CancelRemoteTask(id) =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_cancel_remote_task(store, id, body)
       }
     _ => internal_error_response()
   }

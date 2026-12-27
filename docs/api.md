@@ -1,6 +1,6 @@
-# opforge REST API（v0.3.5）
+# opforge REST API（v0.4.0）
 
-本文档汇总 opforge 后端全部 HTTP 接口、状态码与错误码。协议模型见 [protocol.md](protocol.md)，算子字段细节见 [api-operators.md](api-operators.md)，流水线 DSL 见 [pipeline-dsl.md](pipeline-dsl.md)，执行与进程契约见 [execution.md](execution.md)，Worker 生命周期见 [workers.md](workers.md)，远程 Worker 协议骨架见 [remote-worker-protocol.md](remote-worker-protocol.md)，安全边界见 [security.md](security.md)。
+本文档汇总 opforge 后端全部 HTTP 接口、状态码与错误码。协议模型见 [protocol.md](protocol.md)，算子字段细节见 [api-operators.md](api-operators.md)，流水线 DSL 见 [pipeline-dsl.md](pipeline-dsl.md)，执行与进程契约见 [execution.md](execution.md)，Worker 生命周期见 [workers.md](workers.md)，远程 Worker 协议见 [remote-worker-protocol.md](remote-worker-protocol.md)，安全边界见 [security.md](security.md)。
 
 - 基础地址默认：`http://127.0.0.1:8080`（`OPFORGE_ADDR` 可覆盖）
 - API 前缀：`/api/v1`
@@ -219,18 +219,21 @@ curl "http://127.0.0.1:8080/api/v1/analytics/compositions?min_support=2"
 
 统计口径（support/occurrences、DAG 简单路径、确定性排序与截断）见 [composition-mining.md](composition-mining.md)。
 
-## 8. 远程 Worker 协议 API（0.3.5，回环骨架）
+## 8. 远程 Worker 协议 API（0.4.0，回环 + 租约/回收/取消）
 
 | 方法 | 路径 | 说明 | 成功 |
 | --- | --- | --- | --- |
-| POST | `/api/v1/remote-tasks` | 投递远程任务（目标 Worker 须 Active） | 201 `RemoteTask`（`Pending`） |
+| POST | `/api/v1/remote-tasks` | 投递远程任务（目标 Worker 须 Active；可选 `lease_ms` / `max_attempts`） | 201 `RemoteTask`（`Pending`） |
 | GET | `/api/v1/remote-tasks` | 任务列表（`created_at` 升序、`id` 升序） | 200 `Array<RemoteTask>` |
 | GET | `/api/v1/remote-tasks/{id}` | 查询单个任务 | 200 `RemoteTask` |
-| POST | `/api/v1/workers/{id}/tasks/claim` | 目标 Worker 领取最早 `Pending` 任务 | 200 `RemoteTask`（`Running`） |
-| POST | `/api/v1/remote-tasks/{id}/complete` | Worker 完成 `Running` 任务 | 200 `RemoteTask`（`Succeeded`） |
-| POST | `/api/v1/remote-tasks/{id}/fail` | Worker 标记 `Running` 任务失败 | 200 `RemoteTask`（`Failed`） |
+| POST | `/api/v1/workers/{id}/tasks/claim` | 先回收过期任务，再由目标 Worker 领取最早 `Pending` 任务（写入租约） | 200 `RemoteTask`（`Running`） |
+| POST | `/api/v1/remote-tasks/{id}/complete` | Worker 完成未过期 `Running` 任务（过期 409） | 200 `RemoteTask`（`Succeeded`） |
+| POST | `/api/v1/remote-tasks/{id}/fail` | Worker 标记未过期 `Running` 任务失败（过期 409） | 200 `RemoteTask`（`Failed`） |
+| POST | `/api/v1/remote-tasks/{id}/renew` | 归属 Worker 续租未过期 `Running` 任务 | 200 `RemoteTask`（`lease_expires_at` 更新） |
+| POST | `/api/v1/remote-tasks/reclaim` | 显式扫描过期 `Running`：未耗尽 `max_attempts` 重排 `Pending`，否则 `Failed` | 200 `RemoteTaskReclaimResult` |
+| POST | `/api/v1/remote-tasks/{id}/cancel` | 取消 `Pending`/`Running` 任务（可选 `reason`） | 200 `RemoteTask`（`Cancelled`） |
 
-字段、状态机、错误语义、回环参考 Worker 与「鉴权/TLS/多租户明确推迟」声明见 [remote-worker-protocol.md](remote-worker-protocol.md)。该协议不改变 `POST /api/v1/runs` 的 `worker_id` 本地执行语义。
+字段、状态机、租约/回收/取消语义与兼容性说明见 [remote-worker-protocol.md](remote-worker-protocol.md)。该协议不改变 `POST /api/v1/runs` 的 `worker_id` 本地执行语义；鉴权/TLS/多租户/真实远程执行仍明确推迟。
 
 ## 9. 方法与路由边界
 
@@ -278,6 +281,6 @@ CLI 通过 `--server <url>`（或 `OPFORGE_SERVER`）访问上述 API，`--json`
 | `opforge worker remove <id>` | `DELETE /api/v1/workers/{id}` |
 | `opforge analytics compositions [--min-support N] [--max-pattern-length N] [--max-results N]` | `GET /api/v1/analytics/compositions`（仅携带显式给出的查询参数） |
 
-远程任务协议（§8）当前仅提供 REST 端点与参考 Worker `examples/remote_worker/loopback_worker.py`，0.3.5 不新增 CLI 子命令；既有 `worker` 子命令保持不变。
+远程任务协议（§8）当前仅提供 REST 端点与参考 Worker `examples/remote_worker/loopback_worker.py`，0.4.0 不新增 CLI 子命令；既有 `worker` 子命令保持不变。
 
 退出码：`0` 成功；`1` 通用错误/本地文件失败/HTTP 4xx/`pipeline validate` 报告无效；`2` 参数错误；`3` HTTP 5xx 或连接失败。

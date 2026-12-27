@@ -1,13 +1,57 @@
 # Changelog
 
-本文件记录 opforge 的所有重要变更，格式遵循 Keep a Changelog，版本号遵循迭代计划（0.1.x 见 [roadmap.md](roadmap.md)，0.2.x 见 [roadmap-0.2.md](roadmap-0.2.md)）。
+本文件记录 opforge 的所有重要变更，格式遵循 Keep a Changelog，版本号遵循迭代计划（0.1.x 见 [roadmap.md](roadmap.md)，0.2.x 见 [roadmap-0.2.md](roadmap-0.2.md)，0.3.x 见 [roadmap-0.3.md](roadmap-0.3.md)，0.4.x 见 [roadmap-0.4.md](roadmap-0.4.md)）。
 
 ## [Unreleased]
 
 ### Planned
 
-- 0.3.x 后续：生成算子串联所需的输出名重命名（S18 边界 #47），见 `roadmap-0.3.md`
+- 0.4.x 后续候选：远程 Worker 鉴权/TLS、真实远程调度等（未承诺），见 `roadmap-0.4.md`
+- 生成算子串联所需的输出名重命名（S18 边界 #47），见 `docs/known-issues.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.4.0] - 0.4.x Sprint 21：远程任务租约、超时回收与取消
+
+### Added
+
+- `shared/remote_worker.mbt`：任务生命周期模型扩展
+  - `RemoteTaskStatus` 新增终态 `Cancelled`
+  - `RemoteTask` 新增可选字段 `lease_ms`、`max_attempts`、`lease_expires_at`、`cancel_reason`；`RemoteTask::new` 默认 `lease_ms=30000`、`max_attempts=3`
+  - `RemoteTaskRequest` 新增可选 `lease_ms`、`max_attempts`
+  - 新类型：`RemoteTaskRenewal{worker_id}`、`RemoteTaskCancelRequest{reason?}`、`RemoteTaskReclaimResult{reclaimed, requeued, failed}`（`new(reclaimed)` 计算计数）
+  - 新常量：`DEFAULT_REMOTE_TASK_LEASE_MS=30000`、`REMOTE_TASK_LEASE_MS_MIN=1`、`REMOTE_TASK_LEASE_MS_MAX=3600000`、`DEFAULT_REMOTE_TASK_MAX_ATTEMPTS=3`、`REMOTE_TASK_MAX_ATTEMPTS_MIN=1`、`REMOTE_TASK_MAX_ATTEMPTS_MAX=100`
+- `runtime/remote_task_store.mbt`：租约/回收/取消状态机
+  - `renew_remote_task(data_dir, id, renewal, now_ms)`：仅归属 Worker 可续租 `Running` 且未过期任务（过期/非 Running/Worker 不匹配返回 409）
+  - `reclaim_expired_remote_tasks(data_dir, now_ms)` / `sweep_expired_remote_tasks`：扫描过期 `Running`，`attempts < max_attempts` 重排 `Pending`（清租约/结果/错误），否则转 `Failed`（`remote task lease expired after <attempts> attempt(s)`）
+  - `cancel_remote_task(data_dir, id, request, now_ms)`：`Pending`/`Running` 取消为 `Cancelled`（清空 `result`/`error`/`lease_expires_at`，写入去空白 `cancel_reason`），终态再取消 409、空白原因 400
+  - `claim_remote_task` 在锁内先自动回收过期任务，再选最早 `Pending`（无待领取但发生回收仍先持久化再返回 404）；`complete`/`fail`/`renew` 过期返回 409；新建/领取写入 `lease_expires_at = now_ms + effective_lease_ms`
+  - 校验覆盖租约配置范围、租约字段与状态组合、`Cancelled` 终态约束；旧 0.3.5 快照缺可选字段解码为 `None`（旧 `Running` 无租约不过期，旧 `Pending` 缺 `max_attempts` 按 1）
+- `backend`：新增远程任务生命周期端点与路由
+  - `POST /api/v1/remote-tasks/reclaim`（忽略请求体，200 `RemoteTaskReclaimResult`）
+  - `POST /api/v1/remote-tasks/{id}/renew`（`RemoteTaskRenewal` → 续租后 `RemoteTask`）
+  - `POST /api/v1/remote-tasks/{id}/cancel`（`RemoteTaskCancelRequest`，可为 `{}` → `Cancelled` `RemoteTask`）
+  - `Route` 新增 `ReclaimRemoteTasks`、`RenewRemoteTask(String)`、`CancelRemoteTask(String)`；`is_known_path` 补充 renew/cancel 方法边界（405）
+- 测试：`shared/remote_worker_test.mbt`（新增 2 个 + 既有往返断言扩展）、`runtime/remote_task_store_wbtest.mbt`（新增 8 个）、`backend/remote_task_api_wbtest.mbt`（新增 3 个）
+- `scripts/e2e.sh`：新增「remote task leases and cancel (0.4.0)」场景（租约过期后 complete/renew 409 → 回收重排 → 二次领取完成；耗尽 `max_attempts` 转 Failed；续租后完成；Pending/Running 取消与终态 409）
+- 文档：`docs/remote-worker-protocol.md` 重写为 v0.4.0；新增 `roadmap-0.4.md`、`specs/021-sprint-0.4.0-remote-task-lease/`、`sprints-0.4/sprint-0.4.0.md`、`docs/quality/sprint-0.4.0.md`；设计过程概要补全 0.4.0
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.4.0`
+- `docs/api.md`、`docs/workers.md`、`docs/persistence.md`、`docs/known-issues.md`、`docs/remote-worker-protocol.md`、`docs/architecture.md`、`docs/sdd.md`、`README.mbt.md`：同步 0.4.0 协议、版本与边界
+
+### Compatibility
+
+- 公开接口仅 additive（`.mbti` diff 见 `specs/021-sprint-0.4.0-remote-task-lease/verification.md`）：`RemoteTaskStatus::Cancelled`、`RemoteTask` 可选字段、新请求/结果类型与常量、runtime 三个新公开函数、backend 三个新路由
+- 不改既有 `worker_id` 运行提交语义、CLI/MCP/流水线 DSL/执行/并行/校验行为；`SCHEMA_VERSION` 仍 `1.0`，既有 `workers.json`/运行/算子/流水线文件格式不变，0.3.5 旧 `remote-tasks.json` 可继续加载
+
+### Known boundaries
+
+- 无鉴权/TLS/多租户：仍仅限受信 127.0.0.1 回环验证，不得暴露公网。
+- 无真实远程执行：参考 Worker 仅实现 `echo`，不执行流水线步骤。
+- 回收由显式 `POST /api/v1/remote-tasks/reclaim` 或 `claim` 触发，无后台定时扫描或心跳驱动的自动重派。
+- 显式 `fail` 回报不自动重试；自动重排仅针对租约过期且未耗尽 `max_attempts`。
+- 回退到 0.3.5 前需归档/清理含 `Cancelled` 或新增字段语义的 `remote-tasks.json`。
 
 ## [0.3.5] - 0.3.x Sprint 20：远程 Worker 协议骨架
 

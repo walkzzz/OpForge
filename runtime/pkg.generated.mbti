@@ -23,6 +23,8 @@ pub fn apply_migrations(@json.Json, String, String, Array[SchemaMigration]) -> R
 
 pub fn builtin_operator_exists(String) -> Bool
 
+pub async fn cancel_remote_task(String, String, @shared.RemoteTaskCancelRequest, Int64) -> Result[@shared.RemoteTask, @shared.OpforgeError]
+
 pub async fn claim_remote_task(String, String, Int64) -> Result[@shared.RemoteTask, @shared.OpforgeError]
 
 pub async fn complete_remote_task(String, String, @shared.RemoteTaskCompletion, Int64) -> Result[@shared.RemoteTask, @shared.OpforgeError]
@@ -97,11 +99,15 @@ pub async fn read_run_logs(String, String, Int32) -> Result[@shared.LogChunk, @s
 
 pub async fn read_step_logs(String, String, String, Int32) -> Result[@shared.LogChunk, @shared.OpforgeError]
 
+pub async fn reclaim_expired_remote_tasks(String, Int64) -> Result[@shared.RemoteTaskReclaimResult, @shared.OpforgeError]
+
 pub async fn register_worker(String, @shared.WorkerDescriptor, Int64) -> Result[@shared.WorkerDescriptor, @shared.OpforgeError]
 
 pub fn remote_task_file_path(String) -> String
 
 pub async fn remove_worker(String, String) -> Result[Unit, @shared.OpforgeError]
+
+pub async fn renew_remote_task(String, String, @shared.RemoteTaskRenewal, Int64) -> Result[@shared.RemoteTask, @shared.OpforgeError]
 
 pub async fn request_run_cancel(String, String) -> Result[Unit, @shared.OpforgeError]
 

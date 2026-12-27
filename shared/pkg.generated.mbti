@@ -25,7 +25,19 @@ pub const DEFAULT_JSON_MAX_CHARS : Int32 = 1048576
 
 pub const DEFAULT_JSON_MAX_DEPTH : Int32 = 64
 
-pub const OPFORGE_VERSION : String = "0.3.5"
+pub const DEFAULT_REMOTE_TASK_LEASE_MS : Int32 = 30000
+
+pub const DEFAULT_REMOTE_TASK_MAX_ATTEMPTS : Int32 = 3
+
+pub const OPFORGE_VERSION : String = "0.4.0"
+
+pub const REMOTE_TASK_LEASE_MS_MAX : Int32 = 3600000
+
+pub const REMOTE_TASK_LEASE_MS_MIN : Int32 = 1
+
+pub const REMOTE_TASK_MAX_ATTEMPTS_MAX : Int32 = 100
+
+pub const REMOTE_TASK_MAX_ATTEMPTS_MIN : Int32 = 1
 
 pub const SCHEMA_VERSION : String = "1.0"
 
@@ -592,10 +604,14 @@ pub(all) struct RemoteTask {
   payload : String
   status : RemoteTaskStatus
   attempts : Int32
+  lease_ms : Int32?
+  max_attempts : Int32?
   created_at : Int64
   updated_at : Int64
+  lease_expires_at : Int64?
   result : String?
   error : String?
+  cancel_reason : String?
 }
 pub fn RemoteTask::equal(Self, Self) -> Bool
 pub fn RemoteTask::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -603,6 +619,17 @@ pub fn RemoteTask::new(String, String, String, String, Int64) -> Self
 pub fn RemoteTask::not_equal(Self, Self) -> Bool
 pub fn RemoteTask::to_json(Self) -> @json.Json
 pub fn RemoteTask::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RemoteTaskCancelRequest {
+  reason : String?
+}
+pub fn RemoteTaskCancelRequest::equal(Self, Self) -> Bool
+pub fn RemoteTaskCancelRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RemoteTaskCancelRequest::new(String?) -> Self
+pub fn RemoteTaskCancelRequest::not_equal(Self, Self) -> Bool
+pub fn RemoteTaskCancelRequest::to_json(Self) -> @json.Json
+pub fn RemoteTaskCancelRequest::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct RemoteTaskCompletion {
@@ -629,11 +656,37 @@ pub fn RemoteTaskFailure::to_json(Self) -> @json.Json
 pub fn RemoteTaskFailure::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RemoteTaskReclaimResult {
+  reclaimed : Array[RemoteTask]
+  requeued : Int32
+  failed : Int32
+}
+pub fn RemoteTaskReclaimResult::equal(Self, Self) -> Bool
+pub fn RemoteTaskReclaimResult::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RemoteTaskReclaimResult::new(Array[RemoteTask]) -> Self
+pub fn RemoteTaskReclaimResult::not_equal(Self, Self) -> Bool
+pub fn RemoteTaskReclaimResult::to_json(Self) -> @json.Json
+pub fn RemoteTaskReclaimResult::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct RemoteTaskRenewal {
+  worker_id : String
+}
+pub fn RemoteTaskRenewal::equal(Self, Self) -> Bool
+pub fn RemoteTaskRenewal::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn RemoteTaskRenewal::new(String) -> Self
+pub fn RemoteTaskRenewal::not_equal(Self, Self) -> Bool
+pub fn RemoteTaskRenewal::to_json(Self) -> @json.Json
+pub fn RemoteTaskRenewal::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct RemoteTaskRequest {
   id : String?
   worker_id : String
   kind : String
   payload : String?
+  lease_ms : Int32?
+  max_attempts : Int32?
 }
 pub fn RemoteTaskRequest::equal(Self, Self) -> Bool
 pub fn RemoteTaskRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
@@ -660,6 +713,7 @@ pub(all) enum RemoteTaskStatus {
   Running
   Succeeded
   Failed
+  Cancelled
 }
 pub fn RemoteTaskStatus::equal(Self, Self) -> Bool
 pub fn RemoteTaskStatus::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError

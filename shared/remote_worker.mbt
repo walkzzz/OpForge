@@ -1,4 +1,24 @@
 ///|
+/// Default lease duration for a running remote task, in milliseconds.
+pub const DEFAULT_REMOTE_TASK_LEASE_MS : Int32 = 30000
+
+///|
+pub const REMOTE_TASK_LEASE_MS_MIN : Int32 = 1
+
+///|
+pub const REMOTE_TASK_LEASE_MS_MAX : Int32 = 3600000
+
+///|
+/// Default maximum claim attempts before an expired lease fails the task.
+pub const DEFAULT_REMOTE_TASK_MAX_ATTEMPTS : Int32 = 3
+
+///|
+pub const REMOTE_TASK_MAX_ATTEMPTS_MIN : Int32 = 1
+
+///|
+pub const REMOTE_TASK_MAX_ATTEMPTS_MAX : Int32 = 100
+
+///|
 /// Lifecycle state of a remote worker task.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) enum RemoteTaskStatus {
@@ -6,6 +26,7 @@ pub(all) enum RemoteTaskStatus {
   Running
   Succeeded
   Failed
+  Cancelled
 }
 
 ///|
@@ -24,7 +45,7 @@ pub extend RemoteTaskStatus with @moonbitlang/core/json.FromJson::{from_json}
 /// Whether the task has reached a terminal state.
 pub fn RemoteTaskStatus::is_terminal(self : RemoteTaskStatus) -> Bool {
   match self {
-    Succeeded | Failed => true
+    Succeeded | Failed | Cancelled => true
     Pending | Running => false
   }
 }
@@ -42,10 +63,14 @@ pub(all) struct RemoteTask {
   payload : String
   status : RemoteTaskStatus
   attempts : Int32
+  lease_ms : Int32?
+  max_attempts : Int32?
   created_at : Int64
   updated_at : Int64
+  lease_expires_at : Int64?
   result : String?
   error : String?
+  cancel_reason : String?
 }
 
 ///|
@@ -77,10 +102,14 @@ pub fn RemoteTask::new(
     payload,
     status: Pending,
     attempts: 0,
+    lease_ms: Some(DEFAULT_REMOTE_TASK_LEASE_MS),
+    max_attempts: Some(DEFAULT_REMOTE_TASK_MAX_ATTEMPTS),
     created_at: now_ms,
     updated_at: now_ms,
+    lease_expires_at: None,
     result: None,
     error: None,
+    cancel_reason: None,
   }
 }
 
@@ -118,6 +147,8 @@ pub(all) struct RemoteTaskRequest {
   worker_id : String
   kind : String
   payload : String?
+  lease_ms : Int32?
+  max_attempts : Int32?
 }
 
 ///|
@@ -137,7 +168,14 @@ pub fn RemoteTaskRequest::new(
   worker_id : String,
   kind : String,
 ) -> RemoteTaskRequest {
-  { id: None, worker_id, kind, payload: None, }
+  {
+    id: None,
+    worker_id,
+    kind,
+    payload: None,
+    lease_ms: None,
+    max_attempts: None,
+  }
 }
 
 ///|
@@ -196,4 +234,95 @@ pub fn RemoteTaskFailure::new(
   error : String,
 ) -> RemoteTaskFailure {
   { worker_id, error, }
+}
+
+///|
+/// Lease renewal sent by the worker that currently owns a running task.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct RemoteTaskRenewal {
+  worker_id : String
+}
+
+///|
+pub extend RemoteTaskRenewal with Eq::{not_equal, equal}
+
+///|
+pub extend RemoteTaskRenewal with Debug::{to_repr}
+
+///|
+pub extend RemoteTaskRenewal with ToJson::{to_json}
+
+///|
+pub extend RemoteTaskRenewal with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+pub fn RemoteTaskRenewal::new(worker_id : String) -> RemoteTaskRenewal {
+  { worker_id, }
+}
+
+///|
+/// Request body for cancelling a pending or running remote task.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct RemoteTaskCancelRequest {
+  reason : String?
+}
+
+///|
+pub extend RemoteTaskCancelRequest with Eq::{not_equal, equal}
+
+///|
+pub extend RemoteTaskCancelRequest with Debug::{to_repr}
+
+///|
+pub extend RemoteTaskCancelRequest with ToJson::{to_json}
+
+///|
+pub extend RemoteTaskCancelRequest with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+pub fn RemoteTaskCancelRequest::new(
+  reason : String?,
+) -> RemoteTaskCancelRequest {
+  { reason, }
+}
+
+///|
+/// Summary returned by an explicit lease reclaim sweep.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct RemoteTaskReclaimResult {
+  reclaimed : Array[RemoteTask]
+  requeued : Int32
+  failed : Int32
+}
+
+///|
+pub extend RemoteTaskReclaimResult with Eq::{not_equal, equal}
+
+///|
+pub extend RemoteTaskReclaimResult with Debug::{to_repr}
+
+///|
+pub extend RemoteTaskReclaimResult with ToJson::{to_json}
+
+///|
+pub extend RemoteTaskReclaimResult with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+pub fn RemoteTaskReclaimResult::new(
+  reclaimed : Array[RemoteTask],
+) -> RemoteTaskReclaimResult {
+  let mut requeued = 0
+  let mut failed = 0
+  for task in reclaimed {
+    match task.status {
+      Pending => requeued += 1
+      Failed => failed += 1
+      _ => ()
+    }
+  }
+  { reclaimed, requeued, failed, }
 }

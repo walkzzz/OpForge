@@ -8,7 +8,7 @@
 |---|---|---|
 | `{data_dir}/operators.json` | `save_operator_store` | 全量快照 |
 | `{data_dir}/workers.json` | `save_workers` / `register_worker` / `heartbeat_worker` / `remove_worker` | 全量快照（RMW） |
-| `{data_dir}/remote-tasks.json` | `create_remote_task` / `claim_remote_task` / `complete_remote_task` / `fail_remote_task`（v0.3.5） | 全量快照（RMW） |
+| `{data_dir}/remote-tasks.json` | `create_remote_task` / `claim_remote_task` / `complete_remote_task` / `fail_remote_task` / `renew_remote_task` / `cancel_remote_task` / `reclaim_expired_remote_tasks`（v0.4.0） | 全量快照（RMW） |
 | `{data_dir}/runs/<run_id>/run.json` | `save_run_record` | 单 run |
 | `{data_dir}/pipelines/<id>.json` | `save_pipeline` | 单 pipeline |
 | `{data_dir}/generated/<script_name>` | `save_generated_script`（v0.3.3） | 单生成脚本（幂等：同内容 `Ok`、不同内容 `CONFLICT`；**非 schema 制品**，不参与迁移，可重建） |
@@ -39,7 +39,7 @@
 - `save_operator_store` → 持锁 → `save_operator_store_unlocked`
 - `save_workers` → 持锁 → `save_workers_unlocked`
 - `register_worker` / `heartbeat_worker` / `remove_worker` → **整个读-改-写持锁** → 内部 `load_workers`（无锁读）+ `save_workers_unlocked`
-- `create_remote_task` / `claim_remote_task` / `complete_remote_task` / `fail_remote_task`（v0.3.5）→ **整个读-改-写持锁** → 内部 `load_remote_tasks`（无锁读）+ `save_remote_tasks_unlocked`；投递与领取在锁内复用 `admit_worker`（只读 Worker 注册表，不二次取锁）
+- `create_remote_task` / `claim_remote_task` / `complete_remote_task` / `fail_remote_task` / `renew_remote_task` / `cancel_remote_task` / `reclaim_expired_remote_tasks`（v0.3.5 引入，v0.4.0 扩展）→ **整个读-改-写持锁** → 内部 `load_remote_tasks`（无锁读）+ `save_remote_tasks_unlocked`；投递与领取在锁内复用 `admit_worker`（只读 Worker 注册表，不二次取锁）；领取内联过期回收且仍在同一锁内
 - `save_run_record` / `save_pipeline` → 持锁 → 各自 `*_unlocked`
 
 **禁止嵌套取锁**：同进程对同一锁文件二次 open + lock 会自阻塞（Windows 按句柄互斥）。任何新的 RMW 操作必须沿用「外层 `with_data_lock` + 内层 unlocked」模式。
@@ -125,16 +125,16 @@ let migrations = [
 let store = load_operator_store(Some(dir), migrations~)
 ```
 
-## 4. 远程任务队列（v0.3.5）
+## 4. 远程任务队列（v0.3.5 引入 / v0.4.0 扩展租约与回收）
 
-`{data_dir}/remote-tasks.json` 为新增任务队列快照，与 Worker 注册表同构：
+`{data_dir}/remote-tasks.json` 为任务队列快照，与 Worker 注册表同构：
 
 - 缺失文件视为空队列；损坏或 schema/状态不一致的文件备份为 `remote-tasks.json.corrupt` 并返回结构化错误。
-- 所有写入走「外层 `with_data_lock` + 内层 `save_remote_tasks_unlocked`」，使用 `.tmp` + 原子 rename。
-- 当前只支持 `schema_version = "1.0"`，不提供历史版本迁移入口（与 `remote-tasks.json` 同批发布，尚无旧格式）；若未来格式变更，按 §3 框架补迁移链。
+- 所有写入走「外层 `with_data_lock` + 内层 `save_remote_tasks_unlocked`」，使用 `.tmp` + 原子 rename；领取代（含自动回收）、续租、取消、完成/失败与显式回收均在锁内完成。
+- 当前只支持 `schema_version = "1.0"`，不提供历史版本迁移入口；0.4.0 新增字段全部可选，0.3.5 旧快照缺字段解码为 `None`（旧 `Running` 无租约不过期，旧 `Pending` 缺 `max_attempts` 按 1 处理）。若未来出现不兼容格式变更，按 §3 框架补迁移链。
 - 详见 [remote-worker-protocol.md](remote-worker-protocol.md) §6。
 
 ## 5. 验证
 
 - 单元/白盒：`runtime/data_lock_wbtest.mbt`（获取/竞争超时/释放语义/零超时）、`runtime/schema_migration_wbtest.mbt`（identity/单跳/多跳/无路径/环/失败跳/终态校验/最短路径优先 + 四加载路径集成）。
-- e2e：`scripts/e2e.sh`「concurrent data-dir writers (C2, 0.2.5)」——双 backend 共享数据目录，并行 worker 注册与 pipeline 保存，断言全部持久化且无 `.corrupt`；「remote worker loopback (0.3.5)」——参考 Worker 经 HTTP 注册/心跳/领取/完成/失败回环，验证 `remote-tasks.json` 持久化与状态机。
+- e2e：`scripts/e2e.sh`「concurrent data-dir writers (C2, 0.2.5)」——双 backend 共享数据目录，并行 worker 注册与 pipeline 保存，断言全部持久化且无 `.corrupt`；「remote worker loopback (0.3.5)」——参考 Worker 经 HTTP 注册/心跳/领取/完成/失败回环，验证 `remote-tasks.json` 持久化与状态机；「remote task leases and cancel (0.4.0)」——租约过期后完成/续租 409、回收重排后二次领取完成、耗尽 `max_attempts` 转 Failed、续租后完成、取消与终态 409。

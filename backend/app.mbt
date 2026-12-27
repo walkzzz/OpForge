@@ -254,7 +254,10 @@ async fn handle_api_route(
     | GetRemoteTask(_)
     | ClaimWorkerTask(_)
     | CompleteRemoteTask(_)
-    | FailRemoteTask(_) => handle_remote_task_route(route, conn, store)
+    | FailRemoteTask(_)
+    | ReclaimRemoteTasks
+    | RenewRemoteTask(_)
+    | CancelRemoteTask(_) => handle_remote_task_route(route, conn, store)
     MineCompositions => handle_composition_mining(store, raw_path)
     _ => internal_error_response()
   }

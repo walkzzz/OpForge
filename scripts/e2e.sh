@@ -1123,6 +1123,189 @@ assert summary["outcomes"] == [], summary
 print("loopback queue drained")
 PY
 
+echo "==> remote task leases and cancel (0.4.0)"
+python examples/remote_worker/loopback_worker.py --server "$BASE" --worker-id lease-worker-1 --once >"$DATA/lease-worker-register.json"
+python - "$BASE" <<'PY'
+import json, sys, time, urllib.error, urllib.request
+
+base = sys.argv[1]
+worker_id = "lease-worker-1"
+
+def call(method, path, payload=None, expected=200):
+    data = None
+    headers = {}
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(
+        base + path, data=data, method=method, headers=headers
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            body = json.loads(response.read().decode("utf-8"))
+            assert response.status == expected, (method, path, response.status, body)
+            return body
+    except urllib.error.HTTPError as err:
+        body = err.read().decode("utf-8")
+        assert err.code == expected, (method, path, err.code, body)
+        return json.loads(body)
+
+created = call(
+    "POST",
+    "/api/v1/remote-tasks",
+    {
+        "id": "lease-retry",
+        "worker_id": worker_id,
+        "kind": "echo",
+        "payload": "retry-me",
+        "lease_ms": 5000,
+        "max_attempts": 2,
+    },
+    201,
+)["data"]
+assert created["lease_ms"] == 5000 and created["max_attempts"] == 2, created
+assert created.get("lease_expires_at") is None, created
+claimed = call(
+    "POST", f"/api/v1/workers/{worker_id}/tasks/claim", {}
+)["data"]
+assert claimed["id"] == "lease-retry", claimed
+assert claimed["status"] == "Running" and claimed["attempts"] == 1, claimed
+assert claimed.get("lease_expires_at") is not None, claimed
+time.sleep(5.2)
+late = call(
+    "POST",
+    "/api/v1/remote-tasks/lease-retry/complete",
+    {"worker_id": worker_id, "result": "late"},
+    409,
+)
+assert late["error"]["code"] == "CONFLICT", late
+late_renew = call(
+    "POST",
+    "/api/v1/remote-tasks/lease-retry/renew",
+    {"worker_id": worker_id},
+    409,
+)
+assert late_renew["error"]["code"] == "CONFLICT", late_renew
+reclaim = call("POST", "/api/v1/remote-tasks/reclaim", {})["data"]
+assert reclaim["requeued"] == 1 and reclaim["failed"] == 0, reclaim
+assert reclaim["reclaimed"][0]["id"] == "lease-retry", reclaim
+assert reclaim["reclaimed"][0]["status"] == "Pending", reclaim
+second = call(
+    "POST", f"/api/v1/workers/{worker_id}/tasks/claim", {}
+)["data"]
+assert second["id"] == "lease-retry" and second["attempts"] == 2, second
+done = call(
+    "POST",
+    "/api/v1/remote-tasks/lease-retry/complete",
+    {"worker_id": worker_id, "result": "retried"},
+)["data"]
+assert done["status"] == "Succeeded" and done["result"] == "retried", done
+print("lease retry ok:", done["id"], done["attempts"])
+
+call(
+    "POST",
+    "/api/v1/remote-tasks",
+    {
+        "id": "lease-fail",
+        "worker_id": worker_id,
+        "kind": "echo",
+        "lease_ms": 200,
+        "max_attempts": 1,
+    },
+    201,
+)
+failed_claim = call(
+    "POST", f"/api/v1/workers/{worker_id}/tasks/claim", {}
+)["data"]
+assert failed_claim["id"] == "lease-fail", failed_claim
+time.sleep(0.3)
+failed_reclaim = call("POST", "/api/v1/remote-tasks/reclaim", {})["data"]
+assert failed_reclaim["requeued"] == 0 and failed_reclaim["failed"] == 1, failed_reclaim
+failed_task = failed_reclaim["reclaimed"][0]
+assert failed_task["status"] == "Failed", failed_task
+assert failed_task["error"] == "remote task lease expired after 1 attempt(s)", failed_task
+print("lease exhausted ok:", failed_task["error"])
+
+call(
+    "POST",
+    "/api/v1/remote-tasks",
+    {
+        "id": "lease-renew",
+        "worker_id": worker_id,
+        "kind": "echo",
+        "lease_ms": 5000,
+        "max_attempts": 1,
+    },
+    201,
+)
+renew_claim = call(
+    "POST", f"/api/v1/workers/{worker_id}/tasks/claim", {}
+)["data"]
+old_expiry = int(renew_claim["lease_expires_at"])
+time.sleep(0.02)
+renewed = call(
+    "POST",
+    "/api/v1/remote-tasks/lease-renew/renew",
+    {"worker_id": worker_id},
+)["data"]
+assert int(renewed["lease_expires_at"]) > old_expiry, (renew_claim, renewed)
+renew_done = call(
+    "POST",
+    "/api/v1/remote-tasks/lease-renew/complete",
+    {"worker_id": worker_id, "result": "renewed"},
+)["data"]
+assert renew_done["status"] == "Succeeded", renew_done
+print("lease renew ok:", renew_done["id"])
+
+call(
+    "POST",
+    "/api/v1/remote-tasks",
+    {"id": "cancel-pending", "worker_id": worker_id, "kind": "echo"},
+    201,
+)
+cancelled = call(
+    "POST",
+    "/api/v1/remote-tasks/cancel-pending/cancel",
+    {"reason": "no longer needed"},
+)["data"]
+assert cancelled["status"] == "Cancelled", cancelled
+assert cancelled["cancel_reason"] == "no longer needed", cancelled
+assert cancelled.get("lease_expires_at") is None, cancelled
+again = call(
+    "POST",
+    "/api/v1/remote-tasks/cancel-pending/cancel",
+    {"reason": "again"},
+    409,
+)
+assert again["error"]["code"] == "CONFLICT", again
+call(
+    "POST",
+    "/api/v1/remote-tasks",
+    {
+        "id": "cancel-running",
+        "worker_id": worker_id,
+        "kind": "echo",
+        "lease_ms": 2000,
+    },
+    201,
+)
+call("POST", f"/api/v1/workers/{worker_id}/tasks/claim", {})
+cancelled_running = call(
+    "POST",
+    "/api/v1/remote-tasks/cancel-running/cancel",
+    {"reason": "stop"},
+)["data"]
+assert cancelled_running["status"] == "Cancelled", cancelled_running
+late_cancel_complete = call(
+    "POST",
+    "/api/v1/remote-tasks/cancel-running/complete",
+    {"worker_id": worker_id, "result": "late"},
+    409,
+)
+assert late_cancel_complete["error"]["code"] == "CONFLICT", late_cancel_complete
+print("cancel ok:", cancelled["id"], cancelled_running["id"])
+PY
+
 echo "==> deleting saved pipeline"
 "$CLI" --server "$BASE" pipeline delete pipeline-e2e-slow --json >/dev/null
 set +e

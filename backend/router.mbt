@@ -69,6 +69,9 @@ pub enum Route {
   ClaimWorkerTask(String)
   CompleteRemoteTask(String)
   FailRemoteTask(String)
+  ReclaimRemoteTasks
+  RenewRemoteTask(String)
+  CancelRemoteTask(String)
   NotFound(String)
   MethodNotAllowed(String)
 }
@@ -288,6 +291,21 @@ fn resolve_worker_route(
 }
 
 ///|
+fn resolve_remote_task_action_route(
+  http_method : String,
+  id : String,
+  action : String,
+) -> Route? {
+  match (http_method, action) {
+    ("POST", "complete") => Some(CompleteRemoteTask(id))
+    ("POST", "fail") => Some(FailRemoteTask(id))
+    ("POST", "renew") => Some(RenewRemoteTask(id))
+    ("POST", "cancel") => Some(CancelRemoteTask(id))
+    _ => None
+  }
+}
+
+///|
 fn resolve_remote_task_route(
   http_method : String,
   segments : Array[String],
@@ -300,23 +318,15 @@ fn resolve_remote_task_route(
         _ => None
       }
     ["api", "v1", "remote-tasks", id] =>
-      if http_method == "GET" {
+      if id == "reclaim" && http_method == "POST" {
+        Some(ReclaimRemoteTasks)
+      } else if http_method == "GET" {
         Some(GetRemoteTask(id))
       } else {
         None
       }
-    ["api", "v1", "remote-tasks", id, "complete"] =>
-      if http_method == "POST" {
-        Some(CompleteRemoteTask(id))
-      } else {
-        None
-      }
-    ["api", "v1", "remote-tasks", id, "fail"] =>
-      if http_method == "POST" {
-        Some(FailRemoteTask(id))
-      } else {
-        None
-      }
+    ["api", "v1", "remote-tasks", id, action] =>
+      resolve_remote_task_action_route(http_method, id, action)
     _ => None
   }
 }
@@ -363,7 +373,9 @@ fn is_known_path(path : String, segments : Array[String]) -> Bool {
         | ["api", "v1", "remote-tasks"]
         | ["api", "v1", "remote-tasks", _]
         | ["api", "v1", "remote-tasks", _, "complete"]
-        | ["api", "v1", "remote-tasks", _, "fail"] => true
+        | ["api", "v1", "remote-tasks", _, "fail"]
+        | ["api", "v1", "remote-tasks", _, "renew"]
+        | ["api", "v1", "remote-tasks", _, "cancel"] => true
         _ => false
       }
   }

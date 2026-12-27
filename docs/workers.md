@@ -90,12 +90,12 @@ opforge run start --pipeline-id pipeline-count-text --worker-id local-1
 
 所有新字段可选；不传 `worker_id` 的请求/记录与 0.2.1 完全一致。`workers.json` 为新文件；旧 `RunRecord` 数据缺 `worker_id` 反序列化为 `None`。
 
-## 9. 远程 Worker 协议骨架（v0.3.5）
+## 9. 远程 Worker 协议（v0.4.0：租约、回收与取消）
 
-0.3.5 复用本文的 Worker 注册模型（`POST /api/v1/workers`）、心跳（`POST /api/v1/workers/{id}/heartbeat`）与 `admit_worker` 准入（未知 `404`、离线 `409`），新增 `remote-tasks.json` 任务队列及领取/完成/失败端点，并提供本地回环参考 Worker。完整协议、数据模型、状态机与安全边界见 [remote-worker-protocol.md](remote-worker-protocol.md)。
+0.4.0 复用本文的 Worker 注册模型（`POST /api/v1/workers`）、心跳（`POST /api/v1/workers/{id}/heartbeat`）与 `admit_worker` 准入（未知 `404`、离线 `409`），在 `remote-tasks.json` 队列上补充任务租约（`lease_ms`/`lease_expires_at`）、显式续租、过期回收（未耗尽 `max_attempts` 重排 `Pending`，否则 `Failed`）与取消终态 `Cancelled`。完整协议、数据模型、状态机与安全边界见 [remote-worker-protocol.md](remote-worker-protocol.md)。
 
 边界说明：
 
-- 远程任务协议是**回环骨架**：参考 Worker 仅实现 `echo` 并回报完成/失败，不执行流水线步骤。
+- 远程任务协议仍是**受信回环**：参考 Worker 仅实现 `echo` 并回报完成/失败，不执行流水线步骤。
 - 既有 `POST /api/v1/runs` + `worker_id` 仍只做准入与归属记录、由本地引擎执行，语义未变。
-- 鉴权、TLS、多租户、任务租约/重试与真实跨主机调度明确推迟到后续版本。
+- 鉴权、TLS、多租户、心跳驱动的后台自动重派与真实跨主机调度明确推迟到后续版本。
