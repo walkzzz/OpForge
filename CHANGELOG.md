@@ -1,14 +1,48 @@
 # Changelog
 
-本文件记录 opforge 的所有重要变更，格式遵循 Keep a Changelog，版本号遵循迭代计划（0.1.x 见 [roadmap.md](roadmap.md)，0.2.x 见 [roadmap-0.2.md](roadmap-0.2.md)，0.3.x 见 [roadmap-0.3.md](roadmap-0.3.md)，0.4.x 见 [roadmap-0.4.md](roadmap-0.4.md)，0.5.x 见 [roadmap-0.5.md](roadmap-0.5.md)）。
+本文件记录 opforge 的所有重要变更，格式遵循 Keep a Changelog，版本号遵循迭代计划（0.1.x 见 [roadmap.md](roadmap.md)，0.2.x 见 [roadmap-0.2.md](roadmap-0.2.md)，0.3.x 见 [roadmap-0.3.md](roadmap-0.3.md)，0.4.x 见 [roadmap-0.4.md](roadmap-0.4.md)，0.5.x 见 [roadmap-0.5.md](roadmap-0.5.md)，0.6.x 见 [roadmap-0.6.md](roadmap-0.6.md)）。
 
 ## [Unreleased]
 
 ### Planned
 
+- 0.6.x 后续候选：MCP Resources/Prompts、知识库 REST/CLI 管理与工作流建议器、可选 LLM 适配与混合检索，见 `roadmap-0.6.md`
 - 0.5.x 后续候选：流水线级输出重命名/自动改名、更多算子模板等（未承诺），见 `roadmap-0.5.md`
 - 远程 Worker 鉴权/TLS、真实远程调度等（未承诺），见 `roadmap-0.4.md` 与 `docs/known-issues.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.6.0] - 0.6.x Sprint 23：Agent 知识库与 RAG 检索底座
+
+### Added
+
+- `shared/knowledge.mbt`：知识库与本地 RAG 纯函数层
+  - 模型：`KnowledgeDocument`、`KnowledgeIngestRequest`、`KnowledgeSearchHit`、`KnowledgeSearchResult`（字段 `snake_case`，`schema_version="1.0"`，均支持 ToJson/FromJson 往返）
+  - 常量：`DEFAULT_KNOWLEDGE_MAX_CHUNK_CHARS=480`、`DEFAULT_KNOWLEDGE_SEARCH_LIMIT=5`、`MAX_KNOWLEDGE_SEARCH_LIMIT=20`、`MAX_KNOWLEDGE_CONTENT_CHARS=200000`、`MAX_KNOWLEDGE_TITLE_CHARS=200`
+  - `is_valid_knowledge_id`（1..128 字符 `[A-Za-z0-9._-]`、不以 `.` 开头、不含 `..`）、`build_knowledge_document`（标题/正文/来源/标签校验并计算 `chunk_count`）
+  - `split_knowledge_chunks`（段落感知、块长上限 480、超长行硬切）、`tokenize_knowledge_text`（英文数字小写词 + 中文单字/二元组）、`search_knowledge_documents`（正文 1.0、标题 2.0、标签 1.5 加权，按分数与 `document_id`/`chunk_index` 确定性排序，返回最长 240 字符 snippet）
+- `runtime/knowledge_store.mbt`：知识库持久化
+  - 存放于 `<data_dir>/knowledge/<id>.json`，沿用数据目录锁、临时文件+原子重命名与 `schema_version="1.0"` 严格校验
+  - `ingest_knowledge_document`（缺省 ID 生成 `kb-<now_ms>` 及碰撞后缀；同 ID 更新保留 `created_at_ms`）、`load_knowledge_document`、`list_knowledge_documents`（按 id 排序、跳过损坏项并输出诊断）、`save_knowledge_document`、`search_knowledge`（查询非空且 ≤1000 字符、`limit` 1..20）
+- MCP 新增 4 个知识工具（9 → 13）：`knowledge_ingest`、`knowledge_search`、`knowledge_list`、`knowledge_get`，含 JSON Schema、未知参数拒绝与结构化错误映射；`initialize.instructions` 更新
+- Agent 交付包：`skills/opforge/SKILL.md`、`skills/opforge/rules.md`、`skills/opforge/mcp.json`、`knowledge/*.md`（概览、MCP 工具、算子/流水线、规则）与 `docs/agent.md`
+- 测试：`shared/knowledge_test.mbt`（5 个）、`runtime/knowledge_store_wbtest.mbt`（2 个）、`mcp/mcp_wbtest.mbt` 新增知识往返用例并更新工具定义断言（9 → 13）
+- 文档：新增 `roadmap-0.6.md`、`specs/023-sprint-0.6.0-agent-knowledge/`、`sprints-0.6/sprint-0.6.0.md`、`docs/quality/sprint-0.6.0.md`；`docs/design-process-overview.md` 补 0.6.0
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`、`cmd/main/main_wbtest.mbt`：版本提升至 `0.6.0`
+- `docs/mcp.md`、`docs/known-issues.md`、`docs/architecture.md`、`docs/sdd.md`、`README.mbt.md`：同步 0.6.0 知识库/RAG、Agent Skill/Rules 与边界
+
+### Compatibility
+
+- 公开接口仅 additive：`shared` 新增知识模型/常量/函数；`runtime` 新增知识存储函数；MCP 新增 4 工具，既有 9 工具语义与参数不变
+- 不改算子/流水线/运行/Worker/远程任务行为与 `SCHEMA_VERSION="1.0"`；旧数据目录可直接使用，知识数据位于独立 `knowledge/` 子目录
+
+### Known boundaries
+
+- RAG 为本地词法检索（英文小写词 + 中文单字/二元组 + 标题/标签加权），不调用外部 Embedding/向量库/LLM，语义召回有限
+- 仅 MCP stdio；Resources/Prompts/Sampling、HTTP/SSE、知识库 REST/CLI 管理入口与删除接口不在本版范围
+- 知识库无后台索引缓存，每次搜索从 `knowledge/*.json` 读取并分块；知识文档无自动清理策略
 
 ## [0.5.0] - 0.5.x Sprint 22：生成算子输出名可配置与直接串联
 

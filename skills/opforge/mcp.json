@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "opforge": {
+      "command": "/absolute/path/to/OpForge/_build/native/debug/build/mcp/mcp.exe",
+      "args": [
+        "--data-dir",
+        "/absolute/path/to/OpForge/data"
+      ]
+    }
+  }
+}

@@ -1,0 +1,21 @@
+# OpForge 0.6.x：Agent 智能体能力路线
+
+基线：v0.5.0（`6cd0b2e7`）。目标是把 OpForge 从“算子与流水线平台”扩展为“可被外部 Agent 直接消费的工具与知识平台”，交付 MCP、Skills、RAG、Rules 与知识库。
+
+| Sprint | 版本 | 主题 | 核心交付 | 退出标志 |
+| --- | --- | --- | --- | --- |
+| 23 | 0.6.0 | Agent 知识与 RAG 底座 | 本地知识库/RAG（`shared/knowledge.mbt`、`runtime/knowledge_store.mbt`）；MCP 新增 `knowledge_ingest/search/list/get`；`skills/opforge/{SKILL.md,rules.md,mcp.json}`；`knowledge/*.md` | MCP 完成入库 → 检索 → 列表 → 读取闭环；旧 9 工具零回归 |
+| 24 | 0.6.1 | MCP Resources & Prompts | 暴露知识文档为 resources、Skill/Rules 为 prompts；`resources/list|read`、`prompts/list|get` | 标准 MCP 客户端可发现 Skill 与知识资源 |
+| 25 | 0.6.2 | Agent 工作流与网关对齐 | 目标 → 算子/组合挖掘/RAG 证据 → 流水线草案建议；知识库 REST/CLI 管理入口 | 一条 e2e 贯通建议 → 校验 → 运行；HTTP/MCP 行为一致 |
+| 26 | 0.6.3 | 可选模型适配与混合检索 | Provider 无关 LLM 适配层（显式配置才启用）与 grounded answer；可选向量/Embedding 混合检索 | 无外部密钥时纯本地能力不变；外部适配器可拔插 |
+
+## 0.6.0 范围
+
+- In scope：知识文档模型、分块、本地词法检索、引用 snippet、持久化锁、MCP 四工具、Skill/Rules/知识库文档。
+- Out of scope：向量数据库、外部 Embedding 服务、C FFI、MCP Resources/Prompts/Sampling、HTTP/SSE、REST/CLI 知识入口、LLM 调用。
+
+## 非目标与兼容
+
+- 不改变 `SCHEMA_VERSION="1.0"`，不改变既有算子/流水线/运行 API 语义。
+- 知识库持久化位于 `<data_dir>/knowledge/<id>.json`，与算子/流水线/运行数据隔离；旧数据目录可直接使用。
+- 新增 MCP 工具为 additive；既有 9 个工具与协议握手保持兼容。

@@ -1,0 +1,45 @@
+---
+name: opforge
+description: Use OpForge MCP tools to discover operators, validate and run pipelines, inspect logs, and retrieve citation-grounded knowledge from the local OpForge knowledge base. Use when the user asks about OpForge operators, pipelines, operator generation, MCP integration, or needs RAG evidence from OpForge documentation.
+---
+
+# OpForge Agent Skill
+
+## 适用场景
+
+- 查询 OpForge 算子、参数 Schema、流水线定义或运行状态。
+- 校验、提交、轮询、取消流水线运行。
+- 把用户提供的文档写入本地知识库，并基于检索片段回答问题。
+- 需要 OpForge 规则与边界说明（见 [rules.md](rules.md)）。
+
+## 前置配置
+
+1. 构建 MCP 服务：在 OpForge 仓库执行 `moon build mcp --target native`。
+2. 将 [mcp.json](mcp.json) 中的可执行文件路径替换为实际绝对路径，并把 `--data-dir` 指向 OpForge 数据目录。
+3. 启动后确认 `tools/list` 返回 13 个工具（9 个平台工具 + 4 个知识工具）。
+
+## 工具面
+
+- 平台工具：`list_operators`、`get_operator`、`validate_pipeline`、`run_pipeline`、`get_run`、`get_run_logs`、`cancel_run`、`worker_list`、`worker_heartbeat`。
+- 知识工具：`knowledge_ingest`、`knowledge_search`、`knowledge_list`、`knowledge_get`。
+
+## 标准工作流
+
+1. **先检索知识**：涉及 OpForge 文档、边界或用法时，先调用 `knowledge_search`（`query`，可选 `limit` 1..20，默认 5）。
+2. **核对引用**：回答中引用命中的 `document_id`、`chunk_index`、`source` 与 `snippet`，不要虚构未命中的内容；需要全文时调用 `knowledge_get`。
+3. **核对算子**：用 `list_operators` 找候选，再用 `get_operator` 读取参数 Schema，禁止猜测参数名或默认值。
+4. **先校验后运行**：调用 `validate_pipeline`；校验无误后再调用 `run_pipeline`，记录返回的 `run_id`。
+5. **轮询与收尾**：用 `get_run` 轮询到终态，失败时用 `get_run_logs` 定位；需要中止时调用 `cancel_run`。
+6. **知识入库**：用户提供文档或需要补充语料时，调用 `knowledge_ingest`（`title`、`content`，可选 `id`、`source`、`tags`）；重复 ID 会更新并保留创建时间。
+
+## 示例：生成算子直接串联
+
+1. 确认 `text.affix`、`text.case` 或生成模板的参数（`list_operators` / `get_operator` 或 `operator generate` 文档）。
+2. 为两个生成算子设置不同的 `output_name`（例如 `affix.txt`、`case.txt`），在流水线步骤 `outputs` 中使用同名 `DataRef`。
+3. `validate_pipeline` → `run_pipeline` → `get_run` 直到终态。
+
+## 失败处理
+
+- MCP 工具返回 `isError=true` 时读取 JSON 中的 `error.code` 与 `error.message`，按 `VALIDATION_ERROR` / `NOT_FOUND` / `CONFLICT` / `TIMEOUT` / `INTERNAL_ERROR` 分类处理。
+- 不重试确定性校验错误；对暂时性冲突或超时，先检查 `get_run` 与 Worker 状态再决定是否重试。
+- 规则冲突时遵循 [rules.md](rules.md)。

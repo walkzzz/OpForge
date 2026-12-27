@@ -1,0 +1,301 @@
+///|
+test "knowledge chunking respects paragraphs and hard-slices long lines" {
+  assert_eq(@shared.split_knowledge_chunks(""), [])
+  assert_eq(
+    @shared.split_knowledge_chunks("alpha\n\nbeta\ngamma", max_chars=20),
+    ["alpha", "beta\ngamma"],
+  )
+  assert_eq(@shared.split_knowledge_chunks("abcdefghij", max_chars=4), [
+    "abcd", "efgh", "ij",
+  ])
+  let long = "one two three four five six seven eight"
+  let chunks = @shared.split_knowledge_chunks(long, max_chars=12)
+  for chunk in chunks {
+    assert_true(chunk.length() <= 12)
+  }
+  assert_true(chunks.length() >= 3)
+}
+
+///|
+test "knowledge tokenization handles ascii words and cjk ngrams" {
+  assert_eq(@shared.tokenize_knowledge_text("Hello, WORLD! 42"), [
+    "hello", "world", "42",
+  ])
+  let tokens = @shared.tokenize_knowledge_text("知识库")
+  assert_true(tokens.contains("知"))
+  assert_true(tokens.contains("识"))
+  assert_true(tokens.contains("知识"))
+  assert_true(tokens.contains("识库"))
+}
+
+///|
+test "knowledge document validation and chunk count" {
+  let request : @shared.KnowledgeIngestRequest = {
+    id: None,
+    title: "  OpForge Guide  ",
+    source: Some(" docs/agent.md "),
+    tags: Some(["mcp", " RAG "]),
+    content: "First paragraph.\n\nSecond paragraph.",
+  }
+  let document = match
+    @shared.build_knowledge_document(request, "guide-1", 100L, 200L) {
+    Ok(document) => document
+    Err(error) => abort("expected valid document: \{error.message}")
+  }
+  assert_eq(document.schema_version, @shared.SCHEMA_VERSION)
+  assert_eq(document.id, "guide-1")
+  assert_eq(document.title, "OpForge Guide")
+  assert_eq(document.source, "docs/agent.md")
+  assert_eq(document.tags, ["mcp", "RAG"])
+  assert_eq(document.chunk_count, 2)
+  assert_eq(document.created_at_ms, 100L)
+  assert_eq(document.updated_at_ms, 200L)
+
+  let invalid_ids = ["", ".hidden", "a..b", "bad id", "bad/id"]
+  for id in invalid_ids {
+    let result = @shared.build_knowledge_document(request, id, 0L, 0L)
+    assert_true(result is Err(_))
+  }
+  let bad_title : @shared.KnowledgeIngestRequest = { ..request, title: "   ", }
+  assert_true(
+    @shared.build_knowledge_document(bad_title, "guide-1", 0L, 0L) is Err(_),
+  )
+  let bad_content : @shared.KnowledgeIngestRequest = {
+    ..request,
+    content: "  ",
+  }
+  assert_true(
+    @shared.build_knowledge_document(bad_content, "guide-1", 0L, 0L) is Err(_),
+  )
+  let too_many_tags : Array[String] = []
+  for index = 0; index < 21; index = index + 1 {
+    too_many_tags.push("tag-\{index}")
+  }
+  let bad_tags : @shared.KnowledgeIngestRequest = {
+    ..request,
+    tags: Some(too_many_tags),
+  }
+  assert_true(
+    @shared.build_knowledge_document(bad_tags, "guide-1", 0L, 0L) is Err(_),
+  )
+  let empty_tag : @shared.KnowledgeIngestRequest = {
+    ..request,
+    tags: Some(["ok", "  "]),
+  }
+  assert_true(
+    @shared.build_knowledge_document(empty_tag, "guide-1", 0L, 0L) is Err(_),
+  )
+}
+
+///|
+test "knowledge ingest request decodes missing optional fields" {
+  let parsed : @shared.KnowledgeIngestRequest = @json.from_json(
+    @json.parse("{\"title\":\"Guide\",\"content\":\"Body text\"}"),
+  )
+  assert_eq(parsed.id, None)
+  assert_eq(parsed.source, None)
+  assert_eq(parsed.tags, None)
+  let document = match
+    @shared.build_knowledge_document(parsed, "guide-2", 0L, 0L) {
+    Ok(document) => document
+    Err(error) => abort("decode build failed: \{error.message}")
+  }
+  assert_eq(document.schema_version, "1.0")
+  let roundtrip : @shared.KnowledgeDocument = @json.from_json(
+    @json.parse(document.to_json().stringify()),
+  )
+  assert_eq(roundtrip, document)
+}
+
+///|
+test "knowledge search ranks title boost and returns citation snippets" {
+  let make = fn(
+    id : String,
+    title : String,
+    tags : Array[String],
+    content : String,
+  ) -> @shared.KnowledgeDocument {
+    match
+      @shared.build_knowledge_document(
+        {
+          id: None,
+          title,
+          source: Some("knowledge/test.md"),
+          tags: Some(tags),
+          content,
+        },
+        id,
+        0L,
+        0L,
+      ) {
+      Ok(document) => document
+      Err(error) => abort("build failed: \{error.message}")
+    }
+  }
+  let documents = [
+    make(
+      "doc-body",
+      "Other",
+      [],
+      "Knowledge retrieval uses local lexical scoring with citations.",
+    ),
+    make(
+      "doc-title",
+      "Knowledge",
+      [],
+      "General overview without the body keyword.",
+    ),
+    make("doc-tag", "Tagged", ["knowledge"], "Tag-only match explains boosts."),
+  ]
+  let result = @shared.search_knowledge_documents(documents, "knowledge", 5)
+  assert_eq(result.total_documents, 3)
+  assert_true(result.hits.length() >= 3)
+  assert_eq(result.hits[0].document_id, "doc-title")
+  assert_eq(result.hits[0].title, "Knowledge")
+  assert_eq(result.hits[0].source, "knowledge/test.md")
+  assert_true(result.hits[0].snippet.contains("General overview"))
+  assert_eq(result.total_chunks, 3)
+  let limited = @shared.search_knowledge_documents(documents, "knowledge", 1)
+  assert_eq(limited.hits.length(), 1)
+  let empty = @shared.search_knowledge_documents(documents, "   ", 5)
+  assert_eq(empty.hits.length(), 0)
+  assert_eq(empty.total_documents, 3)
+}
+
+///|
+test "knowledge search supports chinese queries and deterministic ordering" {
+  let documents = [
+    match
+      @shared.build_knowledge_document(
+        {
+          id: None,
+          title: "知识库说明",
+          source: None,
+          tags: Some(["rag"]),
+          content: "OpForge 提供本地知识库与 RAG 检索能力。",
+        },
+        "doc-zh",
+        0L,
+        0L,
+      ) {
+      Ok(document) => document
+      Err(error) => abort("build failed: \{error.message}")
+    },
+  ]
+  let result = @shared.search_knowledge_documents(
+    documents, "知识库检索", 5,
+  )
+  assert_eq(result.hits.length(), 1)
+  assert_eq(result.hits[0].document_id, "doc-zh")
+  assert_true(result.hits[0].snippet.contains("知识库"))
+  let again = @shared.search_knowledge_documents(
+    documents, "知识库检索", 5,
+  )
+  assert_eq(result, again)
+}
+
+///|
+test "knowledge validation chunking snippet and limit boundaries" {
+  let long_source = StringBuilder()
+  for index = 0; index < 501; index = index + 1 {
+    long_source.write_string("a")
+  }
+  let base : @shared.KnowledgeIngestRequest = {
+    id: Some("edge-doc"),
+    title: "Edge",
+    source: Some(long_source.to_string()),
+    tags: None,
+    content: "body",
+  }
+  assert_true(
+    @shared.build_knowledge_document(base, "edge-doc", 0L, 0L) is Err(_),
+  )
+  let long_title = StringBuilder()
+  for index = 0; index < 201; index = index + 1 {
+    long_title.write_string("t")
+  }
+  let title_request : @shared.KnowledgeIngestRequest = {
+    ..base,
+    title: long_title.to_string(),
+    source: None,
+  }
+  assert_true(
+    @shared.build_knowledge_document(title_request, "edge-doc", 0L, 0L)
+    is Err(_),
+  )
+  let huge_content = StringBuilder()
+  for index = 0; index < 200001; index = index + 1 {
+    huge_content.write_string("x")
+  }
+  let huge_request : @shared.KnowledgeIngestRequest = {
+    ..base,
+    source: None,
+    content: huge_content.to_string(),
+  }
+  assert_true(
+    @shared.build_knowledge_document(huge_request, "edge-doc", 0L, 0L) is Err(_),
+  )
+  let long_content = StringBuilder()
+  for index = 0; index < 30; index = index + 1 {
+    long_content.write_string("knowledge ")
+  }
+  let long_request : @shared.KnowledgeIngestRequest = {
+    ..base,
+    source: None,
+    content: long_content.to_string(),
+  }
+  let document = match
+    @shared.build_knowledge_document(long_request, "edge-doc", 0L, 0L) {
+    Ok(document) => document
+    Err(error) => abort("expected long content document: \{error.message}")
+  }
+  assert_eq(@shared.split_knowledge_chunks("abc", max_chars=0), ["abc"])
+  assert_eq(@shared.split_knowledge_chunks("aaaa\nbbbb", max_chars=6), [
+    "aaaa", "bbbb",
+  ])
+  assert_eq(@shared.tokenize_knowledge_text("abc知识"), [
+    "abc", "知", "识", "知识",
+  ])
+  let docs = [document]
+  let default_limited = @shared.search_knowledge_documents(docs, "knowledge", 0)
+  assert_eq(default_limited.hits.length(), 1)
+  assert_true(default_limited.hits[0].snippet.has_suffix("..."))
+  assert_true(default_limited.hits[0].snippet.length() <= 243)
+  let clamped = @shared.search_knowledge_documents(docs, "knowledge", 999)
+  assert_eq(clamped.hits.length(), 1)
+  let over_limit = @shared.search_knowledge_documents(docs, "knowledge", 1)
+  assert_eq(over_limit.hits.length(), 1)
+}
+
+///|
+test "knowledge ordering covers identical and prefix id tie breaks" {
+  let make = fn(id : String, content : String) -> @shared.KnowledgeDocument {
+    match
+      @shared.build_knowledge_document(
+        { id: None, title: "Tie", source: None, tags: None, content, },
+        id,
+        0L,
+        0L,
+      ) {
+      Ok(document) => document
+      Err(error) => abort("build tie doc failed: \{error.message}")
+    }
+  }
+  let documents = [
+    make("doc-a", "needle one"),
+    make("doc-b", "needle two"),
+    make("doc", "needle base"),
+    make("doc", "needle duplicate"),
+    make("chunked", "needle first\n\nneedle second"),
+  ]
+  let result = @shared.search_knowledge_documents(documents, "needle", 20)
+  assert_eq(result.hits.length(), 6)
+  assert_eq(result.hits[0].document_id, "chunked")
+  assert_eq(result.hits[0].chunk_index, 0)
+  assert_eq(result.hits[1].document_id, "chunked")
+  assert_eq(result.hits[1].chunk_index, 1)
+  assert_eq(result.hits[2].document_id, "doc")
+  assert_eq(result.hits[3].document_id, "doc")
+  assert_eq(result.hits[4].document_id, "doc-a")
+  assert_eq(result.hits[5].document_id, "doc-b")
+}

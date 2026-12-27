@@ -37,8 +37,8 @@
 
 | 问题 | 影响 | 当前缓解/说明 |
 | --- | --- | --- |
-| MCP 仅 stdio | 不支持 HTTP/SSE 传输、Resources/Prompts/Sampling/Elicitation | 客户端以 stdio 启动 `mcp`；工具覆盖 7 个核心能力 |
-| MCP 不提供算子/流水线写入 | 只能查询算子、校验/运行流水线 | 通过 REST/CLI/Web 写入 |
+| MCP 仅 stdio（v0.1.8；v0.6.0 工具面 13 个） | 不支持 HTTP/SSE 传输、Resources/Prompts/Sampling/Elicitation | 客户端以 stdio 启动 `mcp`；工具覆盖 9 个平台工具 + 4 个知识工具；MCP 协议方法仍仅 initialize/ping/tools |
+| MCP 不提供算子/流水线写入（v0.1.8；v0.6.0 新增知识写入） | 只能查询算子、校验/运行流水线；可通过 `knowledge_ingest` 写知识库 | 算子/流水线/Worker 写入走 REST/CLI/Web；知识文档写入走 `knowledge_ingest` 或后续 0.6.2 管理入口 |
 | Web 控制台无自动浏览器 E2E | 仅手测清单与状态机单测 | 手测见 [web-manual-test.md](web-manual-test.md) |
 | JS target 测试依赖 Node | 沙箱/无 Node 环境无法运行 JS 测试 | CI 配置 Node 20；本地未安装 Node 时可运行 native/wasm 测试与前端构建 |
 | e2e 脚本依赖 POSIX `sh` 与 FIFO | Windows 原生 cmd/PowerShell 不能直接运行 | 使用 Git Bash/WSL 或 CI Ubuntu job；Windows 本地有 `scripts/push.cmd`/`quality.cmd` |
@@ -53,6 +53,10 @@
 | 远程任务回收为显式/领取时触发（v0.4.0） | 无后台定时扫描进程；无人投递或调用 reclaim/claim 时，已过期 `Running` 任务会保持原状直到下一次触发 | 调用 `POST /api/v1/remote-tasks/reclaim` 或任意 Worker `claim` 即可回收；任务结果仍可按 GET/JSON 查询；后台自动重派推迟 |
 | 显式 fail 不自动重试（v0.4.0） | Worker 回报的业务失败直接终态，不因 `max_attempts` 重排；自动重排只针对租约过期 | 如需重试由调用方重新投递；租约过期回收路径已按尝试上限重排或失败（见 [remote-worker-protocol.md](remote-worker-protocol.md) §5） |
 | 远程任务仅 `echo` 参考实现（v0.3.5，v0.4.0 未变） | 不加载流水线执行引擎，无法把步骤真正派发到远端；未知 `kind` 仅回报 Failed | 参考 Worker 用于验证协议回环；真实远程执行与步骤调度推迟 |
+| RAG 为本地词法检索（v0.6.0） | 无外部 Embedding/向量库/LLM，中文按单字+相邻二元组、英文数字按小写词切分；语义近义召回有限 | 离线可复现、无外部依赖；结果带 `document_id`/`chunk_index`/`source`/`snippet` 引用；混合检索与可选模型适配留待 0.6.3 |
+| 知识库无列表分页/删除工具（v0.6.0） | `knowledge_list` 返回全部文档，无 `knowledge_delete`；文档只增改不删，无自动清理 | 单机小规模语料可接受；可用 `knowledge_ingest` 覆盖更新；删除、分页与配额管理留待 0.6.2 |
+| 知识搜索每次读盘重建分块（v0.6.0） | 无持久化倒排索引或缓存，文档量大时单次检索成本上升 | 适合文档级本地 RAG；后续需要时引入索引缓存；当前无后台索引线程 |
+| MCP 知识工具与 REST/CLI 尚未对齐（v0.6.0） | 知识库只能通过 MCP `knowledge_ingest/search/list/get` 访问，HTTP 后端与 CLI 无知识端点 | 外部 Agent 使用 MCP 即可；REST/CLI 对齐与统一管理入口列入 0.6.2 |
 
 ## 5. 质量与测试
 

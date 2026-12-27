@@ -1,6 +1,6 @@
-# OpForge 各版本设计过程概要（0.1.0–0.5.0）
+# OpForge 各版本设计过程概要（0.1.0–0.6.0）
 
-- 覆盖范围：`v0.1.0` 基线至 `v0.5.0`（Sprint 22）全部已发布版本，共 24 个版本条目。
+- 覆盖范围：`v0.1.0` 基线至 `v0.6.0`（Sprint 23）全部已发布版本，共 25 个版本条目。
 - 文档目的：把散落在规格包 `plan.md`、Sprint 文档、`CHANGELOG.md` 与质量报告中的设计背景、设计过程、关键取舍和边界收拢到一处，便于追溯「为什么这样设计」以及各版本之间的演进关系。
 - 阅读边界：本文是**设计过程概要**，不是完整规格或实现文档；字段、契约、验收细节以对应规格包与正式文档为准。
 
@@ -34,6 +34,7 @@
 | `0.3.5` | Sprint 20 | 远程 Worker 协议骨架 | 协议模型、队列状态机与回环参考实现 | [plan](../specs/020-sprint-0.3.5-remote-worker-protocol/plan.md) |
 | `0.4.0` | Sprint 21 | 远程任务租约、超时回收与取消 | 可选租约字段兼容旧快照、到期回收重排/耗尽失败、取消终态 | [plan](../specs/021-sprint-0.4.0-remote-task-lease/plan.md) |
 | `0.5.0` | Sprint 22 | 生成算子输出名可配置与直接串联 | 可选 `output_name` 严格校验、默认脚本零回归、两个生成算子按不同输出名直接串联 | [plan](../specs/022-sprint-0.5.0-opgen-output-name/plan.md) |
+| `0.6.0` | Sprint 23 | Agent 知识库与 RAG 检索底座 | 本地知识库持久化、确定性词法 RAG、MCP 知识工具、Skill/Rules/知识库交付包 | [plan](../specs/023-sprint-0.6.0-agent-knowledge/plan.md) |
 
 ### 1.2 设计主线
 
@@ -42,6 +43,7 @@
 - **0.3.x（多进程一致性与算子生态）**：先收口 L1 多进程一致性，再推进自动生成、组合子挖掘与远程 Worker 骨架。每个版本都坚持 additive 优先、`SCHEMA_VERSION` 不轻易变更、明确写下已知边界，并把受控修订落入规格与质量记录。
 - **0.4.x（远程任务生命周期可靠性）**：在 0.3.5 协议骨架上补齐租约、续租、过期回收与取消，默认 `SCHEMA_VERSION="1.0"` 与旧快照兼容，回收/续租/取消全部沿用锁内 RMW；鉴权/TLS/真实远程调度仍不随本系列宣称。
 - **0.5.x（生成算子可组合性）**：以最小 additive 改动收口 0.3.3 遗留的生成算子串联边界（#47）。在 `shared/opgen.mbt` 增加可选 `output_name` 并做扁平文件名校验，默认保持 `output.txt` 与旧脚本文本；输出名随 `GeneratedOperator` 返回，使两个生成算子以不同输出名在流水线 DSL 中直接首尾相接，不改 DSL、执行引擎与 `SCHEMA_VERSION`。
+- **0.6.x（Agent 能力交付）**：把 OpForge 从平台工具扩展为 Agent 可直接消费的 MCP + Skill + Rules + 知识库 + RAG 能力包。先用纯 MoonBit 本地词法检索与分块排序做出离线可复现的知识检索底座，不做外部 Embedding/LLM；持久化沿用数据目录锁与原子写；MCP 以 additive 方式从 9 工具扩到 13 工具，并随仓库交付 `skills/opforge/` 与 `knowledge/`，使外部 Agent 有明确的技能入口、行为规则和可引用语料。
 
 跨版本反复出现的设计约束：SDD 规格包先行、TDD/RGR、公共接口以 `.mbti` diff 审查、写盘采用 `tmp + rename` 与 `.corrupt` 备份、单函数圈复杂度 ≤ 15、业务覆盖 floor 80%、e2e 与定向变异按风险抽样、文档与 CHANGELOG 随版本同步。
 
@@ -235,9 +237,20 @@
 
 ---
 
-## 7. 跨版本设计方法与受控修订
+## 7. 0.6.x：Agent 知识库、RAG 与 Skill 交付
 
-### 7.1 反复验证有效的设计方法
+### 0.6.0 Agent 知识库与 RAG 检索底座
+
+- **问题与约束**：0.5.0 的 OpForge 已具备 9 个 MCP 工具，但缺少 Agent 可直接使用的 Skill、Rules、知识库与 RAG 检索；同时项目坚持 MoonBit 零 C FFI、离线可测与 additive 兼容，不能靠外部向量库/Embedding 服务作为默认依赖。
+- **设计过程**：在 `shared/knowledge.mbt` 定义 `KnowledgeDocument` / `KnowledgeIngestRequest` / `KnowledgeSearchHit` / `KnowledgeSearchResult` 与校验、分块（段落感知、块长 480、超长行硬切）、分词（英文数字小写词 + 中文单字/二元组）、标题/标签加权排序与 snippet 纯函数；在 `runtime/knowledge_store.mbt` 以 `knowledge/<id>.json` 持久化，沿用数据目录锁、临时文件+原子替换与 `schema_version="1.0"` 校验，缺省 ID 生成 `kb-<now_ms>` 并处理碰撞，同 ID 更新保留 `created_at_ms`，列表跳过损坏项。MCP 层新增 `knowledge_ingest`、`knowledge_search`、`knowledge_list`、`knowledge_get` 四个工具与 JSON Schema，更新 `tools/list` 期望为 13 个工具；同时交付 `skills/opforge/{SKILL.md,rules.md,mcp.json}` 与 `knowledge/*.md` 语料。
+- **关键决策**：默认检索采用无外部依赖的本地词法排序（正文 1.0、标题 2.0、标签 1.5，重复命中小幅加权），结果确定、可离线复现；知识 ID 限定为 1..128 字符 `[A-Za-z0-9._-]` 扁平安全名，拒绝 `.` 开头与 `..` 防目录穿越；RAG 只返回带 `document_id`/`chunk_index`/`source`/`snippet` 的证据片段，不内置 LLM 答案；Skill/Rules 作为仓库交付物显式定义“工具真实优先、引用可追溯、先校验后运行、隐私与边界诚实”。
+- **边界与影响**：MCP 仍仅 stdio，无 Resources/Prompts/Sampling、HTTP/SSE；知识库无删除、分页、后台索引缓存与 REST/CLI 管理入口；RAG 语义召回有限；外部 Embedding/向量混合检索与可选 LLM 适配留待 0.6.x 后续版本。既有 9 个 MCP 工具、算子/流水线/运行行为与 `SCHEMA_VERSION="1.0"` 保持兼容。
+
+---
+
+## 8. 跨版本设计方法与受控修订
+
+### 8.1 反复验证有效的设计方法
 
 1. **契约先行、单一事实来源**：`shared` 冻结模型与 JSON 形状，`.mbti` diff 是公共接口变化的审查入口；跨包变更默认 additive，破坏性变更必须在 CHANGELOG 显式记录并给出迁移说明。
 2. **纯逻辑下沉、IO 隔离**：`core` 和 `shared` 保持纯函数与可注入存储接口（`OperatorStore` trait、运行状态机、计划分层、组合挖掘），`runtime` 实现文件、进程、锁和迁移，backend/MCP/CLI 只做协议适配；这让测试与变异主要落在可快速复跑的小函数上。
@@ -245,7 +258,7 @@
 4. **渐进式门禁**：新观测先告警积累证据再升阻断；每 Sprint 检查复杂度 ≤15、业务覆盖 floor 80%、cΔ 变更覆盖、定向变异、e2e，并把偏差写进质量报告。
 5. **边界显式化**：每个版本把「本版明确不做」写入规格、CHANGELOG、已知问题或最终摘要；未具备生产条件的能力（远程派发、鉴权、流水线级输出重命名等）不夸大宣称。
 
-### 7.2 关键转折与受控修订
+### 8.2 关键转折与受控修订
 
 | 版本 | 触发 | 处理 |
 | --- | --- | --- |
@@ -260,9 +273,10 @@
 | `0.3.5` | 回环 e2e 暴露 Int64/Content-Type/None 字段三处协议细节；既有 e2e 读快照竞态 | 修参考 Worker 与 e2e 断言、补协议文档；fresh reader backend 从磁盘读取校验 |
 | `0.4.0` | e2e 租约初设 150ms 过紧，1000ms 在共享负载下仍超时；PowerShell 批量替换版本号破坏 `moon.mod` 与源文件编码 | 租约最终放宽到 5000ms（`lease-retry` sleep 5.2s）并重跑 e2e exit 0；回滚后改用编辑工具逐处改版本并核对 BOM/换行 |
 | `0.5.0` | 0.3.3 遗留边界 #47：生成脚本固定 `output.txt` 导致两个生成算子无法直接串联 | 增加可选 `output_name`（默认 `output.txt`、严格扁平文件名校验）并在 e2e 新增直接串联场景；不改 DSL/执行引擎/`SCHEMA_VERSION`，旧请求与旧流水线零回归 |
+| `0.6.0` | Agent 能力交付需要知识与引用证据，但项目坚持无外部依赖与原生 MoonBit | 新增本地知识库与确定性词法 RAG、MCP 四工具、Skill/Rules/知识库交付包；不引入向量库/Embedding/LLM，既有 9 工具零回归 |
 
-### 7.3 维护规则
+### 8.3 维护规则
 
 - 新增版本发布后，在 §1.1 增加一行并在对应 `0.x` 章节追加条目，结构保持「问题与约束 / 设计过程 / 关键决策 / 边界与影响」四要素，不重写既有版本的历史结论。
 - 每个条目只链接对应规格包 `plan.md`、Sprint 文档或质量报告；完整字段与验收证据以规格包 `spec.md` / `verification.md` 为准。
-- 设计过程出现受控修订时，同步更新对应规格包、CHANGELOG、质量报告与本文 §7.2。
+- 设计过程出现受控修订时，同步更新对应规格包、CHANGELOG、质量报告与本文 §8.2。

@@ -25,11 +25,21 @@ pub const DEFAULT_JSON_MAX_CHARS : Int32 = 1048576
 
 pub const DEFAULT_JSON_MAX_DEPTH : Int32 = 64
 
+pub const DEFAULT_KNOWLEDGE_MAX_CHUNK_CHARS : Int32 = 480
+
+pub const DEFAULT_KNOWLEDGE_SEARCH_LIMIT : Int32 = 5
+
 pub const DEFAULT_REMOTE_TASK_LEASE_MS : Int32 = 30000
 
 pub const DEFAULT_REMOTE_TASK_MAX_ATTEMPTS : Int32 = 3
 
-pub const OPFORGE_VERSION : String = "0.5.0"
+pub const MAX_KNOWLEDGE_CONTENT_CHARS : Int32 = 200000
+
+pub const MAX_KNOWLEDGE_SEARCH_LIMIT : Int32 = 20
+
+pub const MAX_KNOWLEDGE_TITLE_CHARS : Int32 = 200
+
+pub const OPFORGE_VERSION : String = "0.6.0"
 
 pub const REMOTE_TASK_LEASE_MS_MAX : Int32 = 3600000
 
@@ -41,6 +51,8 @@ pub const REMOTE_TASK_MAX_ATTEMPTS_MIN : Int32 = 1
 
 pub const SCHEMA_VERSION : String = "1.0"
 
+pub fn build_knowledge_document(KnowledgeIngestRequest, String, Int64, Int64) -> Result[KnowledgeDocument, OpforgeError]
+
 pub fn default_script_name(String) -> String
 
 pub fn derive_param_specs(String, Array[OpGenParamDecl]) -> Result[Array[ParamSpec], OpforgeError]
@@ -48,6 +60,8 @@ pub fn derive_param_specs(String, Array[OpGenParamDecl]) -> Result[Array[ParamSp
 pub fn format_log_line(LogEntry) -> String
 
 pub fn generate_operator(OpGenRequest, String) -> Result[GeneratedOperator, OpforgeError]
+
+pub fn is_valid_knowledge_id(String) -> Bool
 
 pub fn log_level_enabled(LogLevel, LogLevel) -> Bool
 
@@ -62,6 +76,12 @@ pub fn parse_json_limited(String, Int32, Int32) -> Result[@json.Json, String]
 pub fn parse_log_level(String) -> LogLevel?
 
 pub fn resolve_log_level_from(String?) -> LogLevel
+
+pub fn search_knowledge_documents(Array[KnowledgeDocument], String, Int32) -> KnowledgeSearchResult
+
+pub fn split_knowledge_chunks(String, max_chars? : Int32) -> Array[String]
+
+pub fn tokenize_knowledge_text(String) -> Array[String]
 
 pub fn validate_composition_query(CompositionQuery) -> Result[Unit, OpforgeError]
 
@@ -267,6 +287,66 @@ pub fn HealthResponse::not_equal(Self, Self) -> Bool
 pub fn HealthResponse::ok() -> Self
 pub fn HealthResponse::to_json(Self) -> @json.Json
 pub fn HealthResponse::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgeDocument {
+  schema_version : String
+  id : String
+  title : String
+  source : String
+  tags : Array[String]
+  content : String
+  chunk_count : Int32
+  created_at_ms : Int64
+  updated_at_ms : Int64
+}
+pub fn KnowledgeDocument::equal(Self, Self) -> Bool
+pub fn KnowledgeDocument::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgeDocument::not_equal(Self, Self) -> Bool
+pub fn KnowledgeDocument::to_json(Self) -> @json.Json
+pub fn KnowledgeDocument::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgeIngestRequest {
+  id : String?
+  title : String
+  source : String?
+  tags : Array[String]?
+  content : String
+}
+pub fn KnowledgeIngestRequest::equal(Self, Self) -> Bool
+pub fn KnowledgeIngestRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgeIngestRequest::not_equal(Self, Self) -> Bool
+pub fn KnowledgeIngestRequest::to_json(Self) -> @json.Json
+pub fn KnowledgeIngestRequest::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgeSearchHit {
+  document_id : String
+  title : String
+  source : String
+  chunk_index : Int32
+  score : Double
+  snippet : String
+}
+pub fn KnowledgeSearchHit::equal(Self, Self) -> Bool
+pub fn KnowledgeSearchHit::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgeSearchHit::not_equal(Self, Self) -> Bool
+pub fn KnowledgeSearchHit::to_json(Self) -> @json.Json
+pub fn KnowledgeSearchHit::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgeSearchResult {
+  query : String
+  hits : Array[KnowledgeSearchHit]
+  total_documents : Int32
+  total_chunks : Int32
+}
+pub fn KnowledgeSearchResult::equal(Self, Self) -> Bool
+pub fn KnowledgeSearchResult::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgeSearchResult::not_equal(Self, Self) -> Bool
+pub fn KnowledgeSearchResult::to_json(Self) -> @json.Json
+pub fn KnowledgeSearchResult::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct LogChunk {

@@ -76,6 +76,27 @@ fn opt_string_field(
 }
 
 ///|
+fn opt_string_array_field(
+  obj : Map[String, Json],
+  key : String,
+) -> Result[Array[String]?, String] {
+  match obj.get(key) {
+    None | Some(Null) => Ok(None)
+    Some(Array(items)) => {
+      let values : Array[String] = []
+      for item in items {
+        match item {
+          String(value) => values.push(value)
+          _ => return Err("argument '\{key}' must be an array of strings")
+        }
+      }
+      Ok(Some(values))
+    }
+    Some(_) => Err("argument '\{key}' must be an array of strings")
+  }
+}
+
+///|
 fn opt_trimmed_string_field(
   obj : Map[String, Json],
   key : String,
@@ -555,6 +576,108 @@ async fn tool_worker_heartbeat(
 }
 
 ///|
+async fn tool_knowledge_ingest(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match
+    ensure_allowed_arguments(obj, ["id", "title", "source", "tags", "content"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let title = match required_trimmed_string_field(obj, "title") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let content = match required_trimmed_string_field(obj, "content") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let id = match opt_trimmed_string_field(obj, "id") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let source = match opt_trimmed_string_field(obj, "source") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let tags = match opt_string_array_field(obj, "tags") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let request : @shared.KnowledgeIngestRequest = {
+    id,
+    title,
+    source,
+    tags,
+    content,
+  }
+  match
+    @runtime.ingest_knowledge_document(store.data_dir(), request, @async.now()) {
+    Ok(document) => tool_ok(@json.ToJson::to_json(document))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+async fn tool_knowledge_search(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["query", "limit"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let query = match required_trimmed_string_field(obj, "query") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let limit = match opt_int_field(obj, "limit") {
+    Err(message) => return tool_validation(message)
+    Ok(Some(value)) => value
+    Ok(None) => @shared.DEFAULT_KNOWLEDGE_SEARCH_LIMIT
+  }
+  match @runtime.search_knowledge(store.data_dir(), query, limit) {
+    Ok(result) => tool_ok(@json.ToJson::to_json(result))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+async fn tool_knowledge_list(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, []) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  match @runtime.list_knowledge_documents(store.data_dir()) {
+    Ok(documents) => tool_ok(@json.ToJson::to_json(documents))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+async fn tool_knowledge_get(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["id"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let id = match required_trimmed_string_field(obj, "id") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  match @runtime.load_knowledge_document(store.data_dir(), id) {
+    Ok(document) => tool_ok(@json.ToJson::to_json(document))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
 /// Execute one MCP tool with parsed JSON arguments. Argument and domain
 /// failures are returned as structured `isError` outcomes rather than
 /// crashing the server.
@@ -578,6 +701,10 @@ pub async fn call_tool(
     "cancel_run" => tool_cancel_run(store, obj)
     "worker_list" => tool_worker_list(store, obj)
     "worker_heartbeat" => tool_worker_heartbeat(store, obj)
+    "knowledge_ingest" => tool_knowledge_ingest(store, obj)
+    "knowledge_search" => tool_knowledge_search(store, obj)
+    "knowledge_list" => tool_knowledge_list(store, obj)
+    "knowledge_get" => tool_knowledge_get(store, obj)
     _ => tool_validation("unknown tool: \{name}")
   }
 }

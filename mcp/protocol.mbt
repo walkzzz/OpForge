@@ -171,7 +171,7 @@ pub fn initialize_result(params : Json?) -> Json {
     "protocolVersion": negotiate_protocol_version(params),
     "capabilities": { "tools": { "listChanged": false } },
     "serverInfo": { "name": "opforge", "version": @shared.OPFORGE_VERSION },
-    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, and cancel runs.",
+    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, and ingest or search the local knowledge base for RAG-grounded answers.",
   }
 }
 
@@ -387,6 +387,81 @@ fn worker_heartbeat_tool() -> Json {
 }
 
 ///|
+fn knowledge_ingest_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    (
+      "id",
+      string_property(
+        "Optional flat knowledge id; generated when omitted or updated when existing",
+      ),
+    ),
+    ("title", string_property("Knowledge document title (1..200 chars)")),
+    ("source", string_property("Optional citation source label or path")),
+    (
+      "tags",
+      {
+        "type": "array",
+        "items": { "type": "string" },
+        "maxItems": 20,
+        "description": "Optional retrieval boost tags",
+      },
+    ),
+    (
+      "content",
+      string_property("Knowledge document content to chunk and index"),
+    ),
+  ])
+  tool_definition(
+    "knowledge_ingest",
+    "Ingest or update a knowledge document in the local knowledge base for RAG search.",
+    schema_object(properties, ["title", "content"]),
+  )
+}
+
+///|
+fn knowledge_search_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    ("query", string_property("Knowledge search query")),
+    (
+      "limit",
+      {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": @shared.MAX_KNOWLEDGE_SEARCH_LIMIT,
+        "default": @shared.DEFAULT_KNOWLEDGE_SEARCH_LIMIT,
+        "description": "Maximum number of ranked chunks to return (default 5, max 20)",
+      },
+    ),
+  ])
+  tool_definition(
+    "knowledge_search",
+    "Search the local knowledge base and return ranked snippets with document citations.",
+    schema_object(properties, ["query"]),
+  )
+}
+
+///|
+fn knowledge_list_tool() -> Json {
+  tool_definition(
+    "knowledge_list",
+    "List stored knowledge documents sorted by id.",
+    schema_object(Map([]), []),
+  )
+}
+
+///|
+fn knowledge_get_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    ("id", string_property("Knowledge document id")),
+  ])
+  tool_definition(
+    "knowledge_get",
+    "Get one stored knowledge document including its full content and metadata.",
+    schema_object(properties, ["id"]),
+  )
+}
+
+///|
 /// All MCP tools advertised by `tools/list`.
 pub fn tool_definitions() -> Array[Json] {
   [
@@ -399,6 +474,10 @@ pub fn tool_definitions() -> Array[Json] {
     cancel_run_tool(),
     worker_list_tool(),
     worker_heartbeat_tool(),
+    knowledge_ingest_tool(),
+    knowledge_search_tool(),
+    knowledge_list_tool(),
+    knowledge_get_tool(),
   ]
 }
 
@@ -414,7 +493,11 @@ pub fn is_known_tool(name : String) -> Bool {
     | "get_run_logs"
     | "cancel_run"
     | "worker_list"
-    | "worker_heartbeat" => true
+    | "worker_heartbeat"
+    | "knowledge_ingest"
+    | "knowledge_search"
+    | "knowledge_list"
+    | "knowledge_get" => true
     _ => false
   }
 }

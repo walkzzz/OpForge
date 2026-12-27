@@ -1,0 +1,530 @@
+///|
+/// Default maximum characters per knowledge chunk.
+pub const DEFAULT_KNOWLEDGE_MAX_CHUNK_CHARS : Int32 = 480
+
+///|
+/// Default number of RAG search hits returned.
+pub const DEFAULT_KNOWLEDGE_SEARCH_LIMIT : Int32 = 5
+
+///|
+/// Maximum configurable RAG search hits.
+pub const MAX_KNOWLEDGE_SEARCH_LIMIT : Int32 = 20
+
+///|
+/// Maximum accepted knowledge document content length.
+pub const MAX_KNOWLEDGE_CONTENT_CHARS : Int32 = 200000
+
+///|
+/// Maximum accepted knowledge document title length.
+pub const MAX_KNOWLEDGE_TITLE_CHARS : Int32 = 200
+
+///|
+/// A stored knowledge document used by the local RAG retriever.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeDocument {
+  schema_version : String
+  id : String
+  title : String
+  source : String
+  tags : Array[String]
+  content : String
+  chunk_count : Int32
+  created_at_ms : Int64
+  updated_at_ms : Int64
+}
+
+///|
+pub extend KnowledgeDocument with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeDocument with Debug::{to_repr}
+
+///|
+pub extend KnowledgeDocument with ToJson::{to_json}
+
+///|
+pub extend KnowledgeDocument with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+/// Input payload for ingesting a knowledge document.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeIngestRequest {
+  id : String?
+  title : String
+  source : String?
+  tags : Array[String]?
+  content : String
+}
+
+///|
+pub extend KnowledgeIngestRequest with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeIngestRequest with Debug::{to_repr}
+
+///|
+pub extend KnowledgeIngestRequest with ToJson::{to_json}
+
+///|
+pub extend KnowledgeIngestRequest with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+/// One retrieval hit pointing to a document chunk with a citation-ready snippet.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeSearchHit {
+  document_id : String
+  title : String
+  source : String
+  chunk_index : Int32
+  score : Double
+  snippet : String
+}
+
+///|
+pub extend KnowledgeSearchHit with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeSearchHit with Debug::{to_repr}
+
+///|
+pub extend KnowledgeSearchHit with ToJson::{to_json}
+
+///|
+pub extend KnowledgeSearchHit with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+/// Search result envelope for the local knowledge retriever.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeSearchResult {
+  query : String
+  hits : Array[KnowledgeSearchHit]
+  total_documents : Int32
+  total_chunks : Int32
+}
+
+///|
+pub extend KnowledgeSearchResult with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeSearchResult with Debug::{to_repr}
+
+///|
+pub extend KnowledgeSearchResult with ToJson::{to_json}
+
+///|
+pub extend KnowledgeSearchResult with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+fn is_knowledge_id_char(code : UInt16) -> Bool {
+  (code >= 'a' && code <= 'z') ||
+  (code >= 'A' && code <= 'Z') ||
+  (code >= '0' && code <= '9') ||
+  code == '.' ||
+  code == '_' ||
+  code == '-'
+}
+
+///|
+/// Validate a flat knowledge document id: 1..128 chars of `[A-Za-z0-9._-]`,
+/// must not start with `.` and must not contain `..`.
+pub fn is_valid_knowledge_id(value : String) -> Bool {
+  let length = value.length()
+  if length == 0 || length > 128 || value[0] == '.' || value.contains("..") {
+    return false
+  }
+  for index = 0; index < length; index = index + 1 {
+    if !is_knowledge_id_char(value[index]) {
+      return false
+    }
+  }
+  true
+}
+
+///|
+fn validate_knowledge_tags(
+  raw_tags : Array[String],
+) -> Result[Array[String], OpforgeError] {
+  if raw_tags.length() > 20 {
+    return Err(
+      OpforgeError::validation("knowledge tags must contain at most 20 entries"),
+    )
+  }
+  let tags : Array[String] = []
+  for raw in raw_tags {
+    let tag = raw.trim().to_owned()
+    if tag.is_empty() || tag.length() > 64 {
+      return Err(
+        OpforgeError::validation(
+          "each knowledge tag must be 1..64 non-empty characters",
+        ),
+      )
+    }
+    tags.push(tag)
+  }
+  Ok(tags)
+}
+
+///|
+/// Build and validate a knowledge document from an ingest request. The caller
+/// chooses the final id and timestamps (runtime preserves `created_at_ms` on
+/// update).
+pub fn build_knowledge_document(
+  request : KnowledgeIngestRequest,
+  id : String,
+  created_at_ms : Int64,
+  updated_at_ms : Int64,
+) -> Result[KnowledgeDocument, OpforgeError] {
+  let trimmed_id = id.trim().to_owned()
+  if !is_valid_knowledge_id(trimmed_id) {
+    return Err(
+      OpforgeError::validation(
+        "invalid knowledge id '\{id}': allowed characters are [A-Za-z0-9._-], must not start with '.' or contain '..', and must be 1..128 characters",
+      ),
+    )
+  }
+  let title = request.title.trim().to_owned()
+  if title.is_empty() || title.length() > MAX_KNOWLEDGE_TITLE_CHARS {
+    return Err(
+      OpforgeError::validation(
+        "knowledge title must be 1..\{MAX_KNOWLEDGE_TITLE_CHARS} non-empty characters",
+      ),
+    )
+  }
+  let source = match request.source {
+    Some(value) => value.trim().to_owned()
+    None => ""
+  }
+  if source.length() > 500 {
+    return Err(
+      OpforgeError::validation(
+        "knowledge source must be at most 500 characters",
+      ),
+    )
+  }
+  let content = request.content.trim().to_owned()
+  if content.is_empty() || content.length() > MAX_KNOWLEDGE_CONTENT_CHARS {
+    return Err(
+      OpforgeError::validation(
+        "knowledge content must be 1..\{MAX_KNOWLEDGE_CONTENT_CHARS} non-empty characters",
+      ),
+    )
+  }
+  let raw_tags : Array[String] = match request.tags {
+    Some(values) => values
+    None => []
+  }
+  let tags = match validate_knowledge_tags(raw_tags) {
+    Ok(values) => values
+    Err(error) => return Err(error)
+  }
+  let chunk_count = split_knowledge_chunks(content).length()
+  Ok({
+    schema_version: SCHEMA_VERSION,
+    id: trimmed_id,
+    title,
+    source,
+    tags,
+    content,
+    chunk_count,
+    created_at_ms,
+    updated_at_ms,
+  })
+}
+
+///|
+fn push_split_knowledge_line(
+  chunks : Array[String],
+  line : String,
+  max_chars : Int32,
+) -> Unit {
+  let length = line.length()
+  let mut start = 0
+  while start < length {
+    let mut end = start + max_chars
+    if end > length {
+      end = length
+    }
+    chunks.push(line[start:end].to_owned())
+    start = end
+  }
+}
+
+///|
+fn flush_knowledge_chunk(
+  chunks : Array[String],
+  buffer : StringBuilder,
+  buffer_len : Int32,
+) -> Unit {
+  if buffer_len > 0 {
+    chunks.push(buffer.to_string())
+  }
+}
+
+///|
+/// Split knowledge content into paragraph-aware chunks of at most `max_chars`
+/// UTF-16 code units. Oversized lines are hard-sliced.
+pub fn split_knowledge_chunks(
+  content : String,
+  max_chars~ : Int32 = DEFAULT_KNOWLEDGE_MAX_CHUNK_CHARS,
+) -> Array[String] {
+  let limit = if max_chars <= 0 {
+    DEFAULT_KNOWLEDGE_MAX_CHUNK_CHARS
+  } else {
+    max_chars
+  }
+  let chunks : Array[String] = []
+  let mut buffer = StringBuilder()
+  let mut buffer_len = 0
+  for raw_line in content.split("\n") {
+    let line = raw_line.trim().to_owned()
+    if line.is_empty() {
+      flush_knowledge_chunk(chunks, buffer, buffer_len)
+      buffer = StringBuilder()
+      buffer_len = 0
+      continue
+    }
+    if line.length() > limit {
+      flush_knowledge_chunk(chunks, buffer, buffer_len)
+      buffer = StringBuilder()
+      buffer_len = 0
+      push_split_knowledge_line(chunks, line, limit)
+      continue
+    }
+    let separator_len = if buffer_len > 0 { 1 } else { 0 }
+    if buffer_len > 0 && buffer_len + separator_len + line.length() > limit {
+      flush_knowledge_chunk(chunks, buffer, buffer_len)
+      buffer = StringBuilder()
+      buffer_len = 0
+    }
+    if buffer_len > 0 {
+      buffer.write_string("\n")
+      buffer_len = buffer_len + 1
+    }
+    buffer.write_string(line)
+    buffer_len = buffer_len + line.length()
+  }
+  flush_knowledge_chunk(chunks, buffer, buffer_len)
+  chunks
+}
+
+///|
+fn is_knowledge_ascii_token_char(code : UInt16) -> Bool {
+  (code >= 'a' && code <= 'z') ||
+  (code >= 'A' && code <= 'Z') ||
+  (code >= '0' && code <= '9')
+}
+
+///|
+fn is_knowledge_cjk_code(code : UInt16) -> Bool {
+  code >= 0x4E00 && code <= 0x9FFF
+}
+
+///|
+/// Tokenize search text: lowercase ASCII alphanumeric words, plus CJK
+/// unigrams and adjacent bigrams for Chinese recall.
+pub fn tokenize_knowledge_text(text : String) -> Array[String] {
+  let lower = text.to_lower()
+  let length = lower.length()
+  let tokens : Array[String] = []
+  let mut word_start = 0
+  let mut in_word = false
+  for index = 0; index < length; index = index + 1 {
+    let code = lower[index]
+    if is_knowledge_cjk_code(code) {
+      if in_word {
+        tokens.push(lower[word_start:index].to_owned())
+        in_word = false
+      }
+      tokens.push(lower[index:index + 1].to_owned())
+      if index > 0 && is_knowledge_cjk_code(lower[index - 1]) {
+        tokens.push(lower[index - 1:index + 1].to_owned())
+      }
+    } else if is_knowledge_ascii_token_char(code) {
+      if !in_word {
+        word_start = index
+        in_word = true
+      }
+    } else if in_word {
+      tokens.push(lower[word_start:index].to_owned())
+      in_word = false
+    }
+  }
+  if in_word {
+    tokens.push(lower[word_start:length].to_owned())
+  }
+  tokens
+}
+
+///|
+fn unique_knowledge_tokens(tokens : Array[String]) -> Array[String] {
+  let unique : Array[String] = []
+  for token in tokens {
+    if !unique.contains(token) {
+      unique.push(token)
+    }
+  }
+  unique
+}
+
+///|
+fn count_knowledge_token(tokens : Array[String], target : String) -> Int32 {
+  let mut count = 0
+  for token in tokens {
+    if token == target {
+      count = count + 1
+    }
+  }
+  count
+}
+
+///|
+fn knowledge_tag_tokens(tags : Array[String]) -> Array[String] {
+  let tokens : Array[String] = []
+  for tag in tags {
+    for token in tokenize_knowledge_text(tag) {
+      tokens.push(token)
+    }
+  }
+  tokens
+}
+
+///|
+fn score_knowledge_chunk(
+  query_tokens : Array[String],
+  chunk_tokens : Array[String],
+  title_tokens : Array[String],
+  tag_tokens : Array[String],
+) -> Double {
+  let mut score = 0.0
+  for query_token in query_tokens {
+    let chunk_hits = count_knowledge_token(chunk_tokens, query_token)
+    let title_hits = count_knowledge_token(title_tokens, query_token)
+    let tag_hits = count_knowledge_token(tag_tokens, query_token)
+    if chunk_hits > 0 {
+      score = score + 1.0 + (chunk_hits - 1).to_double() * 0.25
+    }
+    if title_hits > 0 {
+      score = score + 2.0 + (title_hits - 1).to_double() * 0.5
+    }
+    if tag_hits > 0 {
+      score = score + 1.5 + (tag_hits - 1).to_double() * 0.25
+    }
+  }
+  score
+}
+
+///|
+fn make_knowledge_snippet(text : String) -> String {
+  if text.length() <= 240 {
+    text
+  } else {
+    "\{text[:240].to_owned()}..."
+  }
+}
+
+///|
+fn compare_knowledge_strings(a : String, b : String) -> Int32 {
+  let limit = if a.length() < b.length() { a.length() } else { b.length() }
+  for index = 0; index < limit; index = index + 1 {
+    if a[index] != b[index] {
+      return if a[index] < b[index] { -1 } else { 1 }
+    }
+  }
+  let a_len = a.length()
+  let b_len = b.length()
+  if a_len == b_len {
+    0
+  } else if a_len < b_len {
+    -1
+  } else {
+    1
+  }
+}
+
+///|
+fn compare_knowledge_hits(
+  a : KnowledgeSearchHit,
+  b : KnowledgeSearchHit,
+) -> Int32 {
+  if a.score > b.score {
+    -1
+  } else if a.score < b.score {
+    1
+  } else {
+    let id_cmp = compare_knowledge_strings(a.document_id, b.document_id)
+    if id_cmp != 0 {
+      id_cmp
+    } else if a.chunk_index == b.chunk_index {
+      0
+    } else if a.chunk_index < b.chunk_index {
+      -1
+    } else {
+      1
+    }
+  }
+}
+
+///|
+/// Deterministically rank document chunks against a query using local lexical
+/// scoring (body tokens + title/tag boosts). Empty queries return no hits.
+pub fn search_knowledge_documents(
+  documents : Array[KnowledgeDocument],
+  query : String,
+  limit : Int32,
+) -> KnowledgeSearchResult {
+  let query_text = query.trim().to_owned()
+  let query_tokens = unique_knowledge_tokens(
+    tokenize_knowledge_text(query_text),
+  )
+  let hits : Array[KnowledgeSearchHit] = []
+  let mut total_chunks = 0
+  for document in documents {
+    let chunks = split_knowledge_chunks(document.content)
+    total_chunks = total_chunks + chunks.length()
+    if query_tokens.is_empty() {
+      continue
+    }
+    let title_tokens = tokenize_knowledge_text(document.title)
+    let tag_tokens = knowledge_tag_tokens(document.tags)
+    for index, chunk in chunks {
+      let chunk_tokens = tokenize_knowledge_text(chunk)
+      let score = score_knowledge_chunk(
+        query_tokens, chunk_tokens, title_tokens, tag_tokens,
+      )
+      if score > 0.0 {
+        hits.push({
+          document_id: document.id,
+          title: document.title,
+          source: document.source,
+          chunk_index: index,
+          score,
+          snippet: make_knowledge_snippet(chunk),
+        })
+      }
+    }
+  }
+  hits.sort_by(compare_knowledge_hits)
+  let max_hits = if limit <= 0 {
+    DEFAULT_KNOWLEDGE_SEARCH_LIMIT
+  } else if limit > MAX_KNOWLEDGE_SEARCH_LIMIT {
+    MAX_KNOWLEDGE_SEARCH_LIMIT
+  } else {
+    limit
+  }
+  let limited : Array[KnowledgeSearchHit] = []
+  let mut index = 0
+  while index < hits.length() && index < max_hits {
+    limited.push(hits[index])
+    index = index + 1
+  }
+  {
+    query: query_text,
+    hits: limited,
+    total_documents: documents.length(),
+    total_chunks,
+  }
+}

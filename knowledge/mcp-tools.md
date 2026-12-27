@@ -1,0 +1,37 @@
+# OpForge MCP 工具参考（13 个工具）
+
+OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`、`tools/call` 与 `ping`。当前协议版本优先 `2025-06-18`，兼容 `2025-03-26` 与 `2024-11-05`。
+
+## 平台工具（9 个）
+
+| 工具 | 作用 | 关键参数 |
+| --- | --- | --- |
+| `list_operators` | 分页查询已注册算子 | `category`、`modality`、`status`、`tag`、`keyword`、`page`、`page_size` |
+| `get_operator` | 读取算子描述与参数 JSON Schema | `id`，可选 `version` |
+| `validate_pipeline` | 校验内联或已保存的流水线 | `pipeline` 或 `pipeline_id` |
+| `run_pipeline` | 异步提交运行并立即返回 `run_id` | `pipeline`/`pipeline_id`，可选 `run_id`、超时、重试、并行度、`worker_id` |
+| `get_run` | 查询运行状态、步骤与错误摘要 | `run_id` |
+| `get_run_logs` | 读取整体或指定步骤日志 | `run_id`，可选 `step_id`、`offset` |
+| `cancel_run` | 请求取消 pending/running 运行 | `run_id` |
+| `worker_list` | 列出 Worker 及派生存活状态 | 无 |
+| `worker_heartbeat` | 刷新 Worker 心跳使其恢复 active | `worker_id` |
+
+## 知识库工具（4 个，v0.6.0 新增）
+
+| 工具 | 作用 | 参数 |
+| --- | --- | --- |
+| `knowledge_ingest` | 入库或更新知识文档 | 必填 `title`（1..200 字符）、`content`（1..200000 字符）；可选 `id`（1..128 字符 `[A-Za-z0-9._-]`、不以 `.` 开头、不含 `..`）、`source`（≤500 字符）、`tags`（最多 20 个，每个 1..64 字符） |
+| `knowledge_search` | 检索知识库并返回带引用片段 | 必填 `query`（≤1000 字符、非空）；可选 `limit`（1..20，默认 5） |
+| `knowledge_list` | 按 id 排序列出全部知识文档 | 无 |
+| `knowledge_get` | 读取单个知识文档全文与元数据 | `id` |
+
+## 错误模型
+
+工具失败返回 `isError=true` 与结构化错误 JSON（`error.code`、`error.message`）。常见错误码：`VALIDATION_ERROR`（参数/输入非法）、`NOT_FOUND`（文档或运行不存在）、`CONFLICT`、`TIMEOUT`、`INTERNAL_ERROR`。未知参数会被拒绝。
+
+## 使用说明
+
+- `knowledge_ingest` 缺省 `id` 时生成 `kb-<时间戳>`，碰撞时追加数字后缀；同 id 重入库保留 `created_at_ms` 并更新 `updated_at_ms`。
+- 知识文档持久化在 `<data_dir>/knowledge/<id>.json`；损坏文档在列表时跳过并在读取时返回 `INTERNAL_ERROR`。
+- `knowledge_search` 返回字段：`query`、`hits[]`（`document_id`、`title`、`source`、`chunk_index`、`score`、`snippet`）、`total_documents`、`total_chunks`。
+- 回答时引用命中片段，并可用 `knowledge_get` 读取全文核对上下文。

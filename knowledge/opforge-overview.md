@@ -1,0 +1,30 @@
+# OpForge 概览：算子、流水线与 Agent 能力
+
+OpForge 是纯 MoonBit 的通用数据处理算子与流水线编排平台，提供算子注册表、参数 Schema、流水线校验与执行、异步运行记录、日志读取、取消、远程 Worker 租约、模板生成算子与 MCP stdio 服务。
+
+## 核心概念
+
+- **算子（Operator）**：带 id、版本、分类、模态、标签、参数 Schema 与运行时的执行单元；运行时支持内置、进程、Python 模块等。
+- **流水线（Pipeline）**：由步骤（`StepSpec`）、边（`edges`）与数据引用（`DataRef`）组成；`linear` 构造单链流水线。
+- **运行（Run）**：异步提交后返回 `run_id`，通过状态轮询与日志读取观察终态；支持取消、超时、重试与并行步骤。
+- **模板生成算子**：`text.affix`、`text.case`、`text.repeat`、`text.replace`；v0.5.0 起支持可选 `output_name`（默认 `output.txt`），可让两个生成算子以不同输出名直接串联。
+- **MCP 服务**：通过 stdio 暴露工具给外部 Agent；v0.6.0 起包含 9 个平台工具与 4 个知识库工具。
+
+## Agent 能力包（v0.6.0）
+
+- **Skill**：`skills/opforge/SKILL.md` 描述何时以及如何调用 MCP 工具。
+- **Rules**：`skills/opforge/rules.md` 定义工具真实优先、引用可追溯、先校验后运行、数据隐私与能力边界。
+- **知识库**：`knowledge/*.md` 是随仓库交付的语料；运行时通过 `knowledge_ingest` 写入数据目录。
+- **RAG**：`knowledge_search` 对分块后的文档做本地词法排序并返回 `document_id`、`chunk_index`、`source`、`score` 与 `snippet`。
+- **MCP**：`knowledge_ingest`、`knowledge_search`、`knowledge_list`、`knowledge_get` 与既有平台工具组合使用。
+
+## 数据目录
+
+- 算子/流水线/运行数据位于数据目录下各自子目录；知识文档位于 `<data_dir>/knowledge/<id>.json`，`schema_version` 为 `"1.0"`。
+- 建议同一时间只有一个写入进程操作同一数据目录；写入通过数据目录锁与原子替换完成。
+
+## 能力边界
+
+- MCP 当前仅支持 stdio，不支持 Resources/Prompts/Sampling 或 HTTP/SSE。
+- RAG 是本地词法检索，不使用外部 Embedding、向量数据库或 LLM；因此结果可离线复现，但语义召回有限。
+- 知识库为平台级语料，不替代用户私有数据；不要把密钥或敏感信息写入知识库。

@@ -292,7 +292,7 @@ test "mcp protocol parsing and version negotiation" {
 ///|
 test "mcp tool definitions and param schema derivation" {
   let defs = tool_definitions()
-  assert_eq(defs.length(), 9)
+  assert_eq(defs.length(), 13)
   let names : Array[String] = []
   for def in defs {
     match def {
@@ -311,7 +311,8 @@ test "mcp tool definitions and param schema derivation" {
   }
   assert_eq(names, [
     "list_operators", "get_operator", "validate_pipeline", "run_pipeline", "get_run",
-    "get_run_logs", "cancel_run", "worker_list", "worker_heartbeat",
+    "get_run_logs", "cancel_run", "worker_list", "worker_heartbeat", "knowledge_ingest",
+    "knowledge_search", "knowledge_list", "knowledge_get",
   ])
   for name in names {
     assert_true(is_known_tool(name))
@@ -487,7 +488,7 @@ async test "mcp server handshake listing and error mapping" {
         handle_rpc_line(group, store, mcp_rpc_line(3, "tools/list", None)),
       )
       match mcp_response_result(list_response) {
-        { "tools": Array(tools), .. } => assert_eq(tools.length(), 9)
+        { "tools": Array(tools), .. } => assert_eq(tools.length(), 13)
         _ => abort("missing tools list")
       }
       let unknown_method = mcp_parse_response(
@@ -1406,6 +1407,150 @@ async test "mcp tool argument validation covers all seven tools" {
           assert_eq(code, "NOT_FOUND")
         _ => abort("expected NOT_FOUND for missing run logs")
       }
+    })
+  })
+}
+
+///|
+async test "mcp knowledge ingest search list and get roundtrip" {
+  with_mcp_store(async fn(store, dir) {
+    @async.with_task_group(group => {
+      let ingested = call_tool(group, store, "knowledge_ingest", {
+        "id": "kb-mcp",
+        "title": "OpForge MCP Knowledge",
+        "source": "knowledge/mcp.md",
+        "tags": ["mcp", "rag"],
+        "content": "MCP exposes knowledge_search.\n\nUse knowledge_get for full text.",
+      })
+      assert_true(!ingested.is_error)
+      match ingested.payload {
+        {
+          "schema_version": "1.0",
+          "id": "kb-mcp",
+          "title": "OpForge MCP Knowledge",
+          "chunk_count": Number(chunks, ..),
+          ..
+        } => assert_eq(chunks.to_int(), 2)
+        _ => abort("unexpected ingest payload: \{ingested.payload.stringify()}")
+      }
+      let searched = call_tool(group, store, "knowledge_search", {
+        "query": "knowledge search",
+        "limit": 3,
+      })
+      assert_true(!searched.is_error)
+      match searched.payload {
+        { "hits": Array(hits), "total_documents": Number(docs, ..), .. } => {
+          assert_eq(docs.to_int(), 1)
+          assert_true(hits.length() >= 1)
+          match hits[0] {
+            {
+              "document_id": "kb-mcp",
+              "title": "OpForge MCP Knowledge",
+              "source": "knowledge/mcp.md",
+              "snippet": String(snippet),
+              ..
+            } => assert_true(snippet.contains("knowledge"))
+            _ => abort("unexpected search hit: \{hits[0].stringify()}")
+          }
+        }
+        _ => abort("unexpected search payload: \{searched.payload.stringify()}")
+      }
+      let listed = call_tool(group, store, "knowledge_list", {})
+      assert_true(!listed.is_error)
+      match listed.payload {
+        Array(items) => {
+          assert_eq(items.length(), 1)
+          assert_true(items[0] is { "id": "kb-mcp", .. })
+        }
+        _ => abort("expected knowledge array")
+      }
+      let got = call_tool(group, store, "knowledge_get", { "id": "kb-mcp" })
+      assert_true(!got.is_error)
+      assert_true(
+        got.payload is { "id": "kb-mcp", "content": String(content), .. } &&
+        content.contains("knowledge_get"),
+      )
+      let bad_ingest = call_tool(group, store, "knowledge_ingest", {
+        "id": "bad/id",
+        "title": "Bad Id",
+        "content": "Body.",
+      })
+      assert_true(bad_ingest.is_error)
+      match bad_ingest.payload {
+        { "error": { "code": String(code), .. }, .. } =>
+          assert_eq(code, "VALIDATION_ERROR")
+        _ => abort("expected validation error for bad knowledge id")
+      }
+      let bad_args = call_tool(group, store, "knowledge_list", { "x": 1 })
+      assert_true(bad_args.is_error)
+      let bad_tags = call_tool(group, store, "knowledge_ingest", {
+        "title": "Bad Tags",
+        "tags": ["ok", 1],
+        "content": "Body.",
+      })
+      assert_true(bad_tags.is_error)
+      let missing = call_tool(group, store, "knowledge_get", { "id": "missing" })
+      assert_true(missing.is_error)
+      match missing.payload {
+        { "error": { "code": String(code), .. }, .. } =>
+          assert_eq(code, "NOT_FOUND")
+        _ => abort("expected NOT_FOUND for missing knowledge")
+      }
+      let invalid_search = call_tool(group, store, "knowledge_search", {
+        "query": "x",
+        "limit": 99,
+      })
+      assert_true(invalid_search.is_error)
+      assert_true(
+        @fs.exists(@runtime.knowledge_file_path(dir, "kb-mcp")) catch {
+          _ => false
+        },
+      )
+      let default_search = call_tool(group, store, "knowledge_search", {
+        "query": "knowledge",
+      })
+      assert_true(!default_search.is_error)
+      let bad_ingest_args = call_tool(group, store, "knowledge_ingest", {
+        "title": "Missing Content",
+      })
+      assert_true(bad_ingest_args.is_error)
+      let bad_ingest_extra = call_tool(group, store, "knowledge_ingest", {
+        "title": "Extra",
+        "content": "Body.",
+        "extra": 1,
+      })
+      assert_true(bad_ingest_extra.is_error)
+      let bad_ingest_types = call_tool(group, store, "knowledge_ingest", {
+        "title": "Bad Types",
+        "content": "Body.",
+        "id": 7,
+        "source": 8,
+        "tags": "not-array",
+      })
+      assert_true(bad_ingest_types.is_error)
+      let bad_search_args = call_tool(group, store, "knowledge_search", {
+        "limit": 3,
+      })
+      assert_true(bad_search_args.is_error)
+      let bad_search_extra = call_tool(group, store, "knowledge_search", {
+        "query": "knowledge",
+        "extra": 1,
+      })
+      assert_true(bad_search_extra.is_error)
+      let bad_search_limit = call_tool(group, store, "knowledge_search", {
+        "query": "knowledge",
+        "limit": "five",
+      })
+      assert_true(bad_search_limit.is_error)
+      let bad_get_extra = call_tool(group, store, "knowledge_get", {
+        "id": "kb-mcp",
+        "extra": 1,
+      })
+      assert_true(bad_get_extra.is_error)
+      let bad_get_missing = call_tool(group, store, "knowledge_get", {})
+      assert_true(bad_get_missing.is_error)
+      let bad_get_type = call_tool(group, store, "knowledge_get", { "id": 9 })
+      assert_true(bad_get_type.is_error)
     })
   })
 }

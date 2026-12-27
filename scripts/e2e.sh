@@ -937,6 +937,25 @@ send_mcp "$(printf '{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"na
 wait_mcp_id 12
 grep -Fq '\"valid\":false' "$DATA/mcp.out"
 
+# Agent knowledge/RAG tools (0.6.0): ingest -> search -> list -> get.
+send_mcp '{"jsonrpc":"2.0","id":13,"method":"tools/call","params":{"name":"knowledge_ingest","arguments":{"id":"kb-e2e","title":"E2E Knowledge","source":"knowledge/e2e.md","tags":["e2e","rag"],"content":"OpForge knowledge search returns citations.\n\nSecond chunk explains MCP knowledge tools."}}}'
+wait_mcp_id 13
+grep -F '"id":13,' "$DATA/mcp.out" | grep -Fq 'kb-e2e'
+grep -F '"id":13,' "$DATA/mcp.out" | grep -Fq 'chunk_count'
+send_mcp '{"jsonrpc":"2.0","id":14,"method":"tools/call","params":{"name":"knowledge_search","arguments":{"query":"knowledge citations","limit":2}}}'
+wait_mcp_id 14
+grep -F '"id":14,' "$DATA/mcp.out" | grep -Fq 'document_id'
+grep -F '"id":14,' "$DATA/mcp.out" | grep -Fq 'knowledge/e2e.md'
+send_mcp '{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"knowledge_list","arguments":{}}}'
+wait_mcp_id 15
+grep -F '"id":15,' "$DATA/mcp.out" | grep -Fq 'kb-e2e'
+send_mcp '{"jsonrpc":"2.0","id":16,"method":"tools/call","params":{"name":"knowledge_get","arguments":{"id":"kb-e2e"}}}'
+wait_mcp_id 16
+grep -F '"id":16,' "$DATA/mcp.out" | grep -Fq 'Second chunk explains'
+send_mcp '{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"knowledge_search","arguments":{"query":"   "}}}'
+wait_mcp_id 17
+grep -F '"id":17,' "$DATA/mcp.out" | grep -Fq 'VALIDATION_ERROR'
+
 exec 3>&-
 wait "$MCP_PID" || true
 MCP_PID=""
