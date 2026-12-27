@@ -31,6 +31,10 @@
 - 定向变异：对本期新增 output_name 逻辑手工定向变异 **4/4 KILLED**（默认值、长度上限、`..` 守卫、允许字符 `.`），恢复后 shared 86/86 绿；未跑 `shared/opgen.mbt` 全文件 329 候选穷尽变异（工具按文件 first-N 且单变异体需重跑全量 native，成本边界见质量报告）
 - CSIV：`doctor.sh` DOCTOR PASS；成熟度 M1/gate_fit 有效；`sync_publish --mode auto` 1.48.0→1.50.0 返回 `verify-failed`（沿用本地 1.48.0，已知限制）；设计过程台账、复盘、度量与问题关闭见 `docs/quality/sprint-0.5.0.md` 与 `specs/022/verification.md`
 
+## 发布
+
+- 主提交 `fe4f2e5c22f610f30f4b1367fae90efc6e67037d`，tag `v0.5.0`（`bc779faa65939648a0ce76ba4d338aed25641c37` → `fe4f2e5c`）；GitHub Git Data API 外发并经 `origin/main` 同步；`moon publish` exit 0、`Server status: 200 OK`（详见 `specs/022-sprint-0.5.0-opgen-output-name/verification.md`）。
+
 ## 已知边界
 
 - 流水线级输出重命名与自动改名仍不在范围；未设置 `output_name` 的两个生成算子仍因全局唯一输出名不能直接串联，需要显式配置不同输出名或接可自定义输出名的下游步骤。

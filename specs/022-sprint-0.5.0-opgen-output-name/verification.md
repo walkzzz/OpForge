@@ -76,7 +76,12 @@
 
 ## RELEASE 结果
 
-（发布后回写）
+- 主提交：`fe4f2e5c22f610f30f4b1367fae90efc6e67037d`（`Sprint 22 (v0.5.0): configurable generated operator output_name and direct chaining`，26 files changed，777 insertions / 58 deletions）。
+- 标签：`v0.5.0`（annotated tag `bc779faa65939648a0ce76ba4d338aed25641c37` → commit `fe4f2e5c22f610f30f4b1367fae90efc6e67037d`）。
+- GitHub 外发：Git Data API；远端 `main` 基线 `2620f0e5f3f084bcbc57484239f0958d881d8d19` 与本地父提交一致；上传 26 blobs，tree `f08effd2d82d5a690443c3420cc42a35b3f51350` 与本地一致，commit 与本地逐字节一致；`main` → `fe4f2e5c`，tag `v0.5.0` 创建指向 `fe4f2e5c`。
+- 本地 `origin/main` 同步至 `fe4f2e5c22f610f30f4b1367fae90efc6e67037d`。
+- `moon publish`：`publish exit=0`，包 `walkzzz-opforge-0.5.0.zip` 校验通过，`Server status: 200 OK`。
+- 发布后回写提交：`S22 补：verification/tasks/收口状态回写（发布后收口）`（hash 见 `git log`）。
 
 ## 结论
 

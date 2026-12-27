@@ -23,4 +23,4 @@
 - [x] T06 更新 `docs/operator-generation.md`、`docs/known-issues.md`、`docs/api.md`、README、CHANGELOG、roadmap-0.5、设计概要、Sprint 与质量文档，版本升至 0.5.0（T-08）
 - [x] T07 运行 `moon info && moon fmt`，核对 `.mbti` additive
 - [x] T08 运行 native/wasm/wasm-gc/js 测试、覆盖率、复杂度、cΔ、定向变异、e2e
-- [ ] T09 更新 `verification.md`，CSIV 复盘/台账/state/dashboard，提交、tag、外发与 `moon publish`
+- [x] T09 更新 `verification.md`，CSIV 复盘/台账/state/dashboard，提交、tag、外发与 `moon publish`

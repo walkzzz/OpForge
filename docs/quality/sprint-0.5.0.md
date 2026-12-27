@@ -72,7 +72,7 @@
 - `度量.py --input .csiv/s22-obs.json --write --week 2026-W52 --risk internal --derive-e --derive-d --derive-tau --derive-tfb`：`status=insufficient-data`（exit 3，不伪造、不写有效 `metrics.json`）；`p=1.0`、`c=1.0`、`d=2.84`（窗口跨度 0.2 天，非可比仅趋势），`e/tau/tfb/f=null`；`loopValue.rate=0.7174`（closed=46, asseted=33）。
 - `事后复盘.py --task-id S22-0.5.0-opgen-output-name-2026-12-27 --level M`：exit 0，`blocking=false`；全台账 65 条，未关 19（minor 14、nit 5、blocker/major 0），已关闭 46（major 4、minor 34、nit 8）；本轮 3 条全部通过 `关闭问题.py --resolution` 关闭并同步 `issues.json`；复盘报告 `.csiv/复盘报告.md`。
 - `自我迭代.py`：生成 9 条提案（skipped project-minor 56），未 `--apply`，留待用户决定是否统一落地。
-- RELEASE：主提交与 tag `v0.5.0`、GitHub Git Data API 外发、`moon publish 0.5.0` 结果见 `specs/022/verification.md` 与 `.csiv/state.json`。
+- RELEASE：主提交 `fe4f2e5c22f610f30f4b1367fae90efc6e67037d`、tag `v0.5.0`（`bc779faa` → `fe4f2e5c`）、GitHub Git Data API 外发（远端父 `2620f0e5`，26 blobs，tree/commit 逐字节一致，`main` 与 tag 指向 `fe4f2e5c`，`origin/main` 同步）均完成；`moon publish` exit 0，`Server status: 200 OK`；详见 `specs/022/verification.md` 与 `.csiv/state.json`。
 
 ## 7. 结论
 
