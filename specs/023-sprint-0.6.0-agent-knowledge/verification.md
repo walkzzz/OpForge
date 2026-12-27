@@ -78,7 +78,12 @@
 
 ## RELEASE 结果
 
-待发布回填（提交、tag、GitHub 外发、`moon publish` 与发布后回写提交）。
+- 主提交：`4f39e168696eb8ea43967a968dd62b91458ea131`（`Sprint 23 (v0.6.0): agent knowledge base and local RAG retrieval`，36 files changed，2507 insertions / 44 deletions）。
+- 标签：`v0.6.0`（annotated tag `f9ddd11008be18d1a5267f05a8cfaf885767a236` → commit `4f39e168696eb8ea43967a968dd62b91458ea131`）。
+- GitHub 外发：Git Data API；远端 `main` 基线 `6cd0b2e7fb52ada3a3686ca8c57599a42b9203b5` 与本地父提交一致；上传 36 blobs，tree `5156f61a27bb2b90f448285d2778877624594235` 与本地一致，commit 与本地逐字节一致；`main` → `4f39e16`，tag `v0.6.0` 创建指向 `4f39e16`。
+- 本地 `origin/main` 同步至 `4f39e168696eb8ea43967a968dd62b91458ea131`。
+- `moon publish`：`publish exit=0`，包 `walkzzz-opforge-0.6.0.zip` 校验通过，`Server status: 200 OK`。
+- 发布后回写提交：`S23 补：verification/tasks/收口状态回写（发布后收口）`（hash 见 `git log`）。
 
 ## 结论
 

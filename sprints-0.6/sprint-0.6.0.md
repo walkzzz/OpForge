@@ -38,7 +38,7 @@
 
 ## 发布
 
-- 待发布回填（commit、tag `v0.6.0`、GitHub 外发、`moon publish` 与发布后回写提交；详见 `specs/023-sprint-0.6.0-agent-knowledge/verification.md`）。
+- 主提交 `4f39e168696eb8ea43967a968dd62b91458ea131`，tag `v0.6.0`（`f9ddd11008be18d1a5267f05a8cfaf885767a236` → `4f39e16`）；GitHub Git Data API 外发并经 `origin/main` 同步；`moon publish` exit 0、`Server status: 200 OK`（详见 `specs/023-sprint-0.6.0-agent-knowledge/verification.md`）。
 
 ## 已知边界
 

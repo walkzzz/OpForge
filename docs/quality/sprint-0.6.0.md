@@ -79,7 +79,7 @@
 - `度量.py --input .csiv/s23-obs.json --write --week 2026-W52 --risk internal --derive-e --derive-d --derive-tau --derive-tfb`：`status=insufficient-data`（exit 3，不伪造、不写有效 `metrics.json`）；`p=1.0`、`c=0.9488`、`d=3.03`（窗口跨度 0.4 天，非可比仅趋势），`e/tau/tfb/f=null`；`loopValue.rate=0.6863`（closed=51, asseted=35）；`escapeDerivation` 报 70 条 `noPhase`（历史/工具字段口径，不拿 `stage` 顶替，`e=null`）。
 - `事后复盘.py --task-id S23-0.6.0-agent-knowledge-2026-12-27 --level M`：exit 0，`blocking=false`；全台账 70 条，未关 19（minor 14、nit 5、blocker/major 0），已关闭 51（major 5、minor 38、nit 8）；本轮 5 条问题全部通过 `关闭问题.py --resolution` 关闭并同步 `issues.json`；复盘报告 `.csiv/复盘报告.md` 与指纹存档 `.csiv/复盘报告-S23-0_6_0-agent-knowledge-2026-12-27-273fe2f9.md`。
 - `自我迭代.py`：生成提案（未 `--apply`），留待用户决定是否统一落地；未修改 CSIV Skill。
-- RELEASE：待发布回填（提交、tag `v0.6.0`、GitHub 外发、`moon publish` 与发布后回写提交；详见 `specs/023/verification.md`）。
+- RELEASE：主提交 `4f39e168696eb8ea43967a968dd62b91458ea131`、tag `v0.6.0`（`f9ddd11008be18d1a5267f05a8cfaf885767a236` → `4f39e16`）；GitHub Git Data API 外发（36 blobs，tree `5156f61a27bb2b90f448285d2778877624594235`）与 `origin/main` 同步完成；`moon publish` exit 0、`Server status: 200 OK`；发布后回写提交见 `git log`（详见 `specs/023/verification.md`）。
 
 ## 7. 结论
 
