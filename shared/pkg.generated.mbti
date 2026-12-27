@@ -29,7 +29,7 @@ pub const DEFAULT_REMOTE_TASK_LEASE_MS : Int32 = 30000
 
 pub const DEFAULT_REMOTE_TASK_MAX_ATTEMPTS : Int32 = 3
 
-pub const OPFORGE_VERSION : String = "0.4.0"
+pub const OPFORGE_VERSION : String = "0.5.0"
 
 pub const REMOTE_TASK_LEASE_MS_MAX : Int32 = 3600000
 
@@ -245,6 +245,7 @@ pub(all) struct GeneratedOperator {
   descriptor : OperatorDescriptor
   template : String
   script_name : String
+  output_name : String
   script : String
   script_path : String
 }
@@ -352,6 +353,7 @@ pub(all) struct OpGenRequest {
   tags : Array[String]?
   status : OperatorStatus?
   script_name : String?
+  output_name : String?
   program : String?
   params : Array[OpGenParamDecl]
   timestamp_ms : Int64?

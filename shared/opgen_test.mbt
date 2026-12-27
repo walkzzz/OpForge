@@ -226,6 +226,7 @@ test "generate_operator builds descriptor script and process command" {
     Err(error) => abort("generate failed: \{error.message}")
   }
   assert_eq(generated.template, "text.affix")
+  assert_eq(generated.output_name, "output.txt")
   assert_eq(generated.script_name, "gen_affix_demo.py")
   assert_eq(generated.script_path, "/tmp/scripts/gen_affix_demo.py")
   let descriptor = generated.descriptor
@@ -269,8 +270,104 @@ test "generate_operator builds descriptor script and process command" {
   assert_true(script.contains("parser.add_argument('--suffix', default=']')"))
   assert_true(script.contains("result = args.prefix + text + args.suffix"))
   assert_true(script.contains("OPFORGE_INPUT_DIR"))
-  assert_true(script.contains("output.txt"))
+  assert_true(
+    script.contains(
+      "with open(os.path.join(output_dir, 'output.txt'), 'w', encoding='utf-8') as handle:",
+    ),
+  )
   assert_true(script.contains("gen.affix_demo@1.0.0"))
+}
+
+///|
+test "generate operator honors explicit output name deterministically" {
+  let request : @shared.OpGenRequest = {
+    ..affix_demo_request(),
+    output_name: Some("affix.txt"),
+  }
+  let first = match @shared.generate_operator(request, "/tmp/gen") {
+    Ok(value) => value
+    Err(error) => abort("explicit output generate failed: \{error.message}")
+  }
+  let second = match @shared.generate_operator(request, "/tmp/gen") {
+    Ok(value) => value
+    Err(_) => abort("second explicit output generate failed")
+  }
+  assert_eq(first, second)
+  assert_eq(first.output_name, "affix.txt")
+  assert_true(
+    first.script.contains(
+      "with open(os.path.join(output_dir, 'affix.txt'), 'w', encoding='utf-8') as handle:",
+    ),
+  )
+  assert_true(first.script.contains("writes affix.txt in OPFORGE_OUTPUT_DIR"))
+  assert_true(
+    !first.script.contains("open(os.path.join(output_dir, 'output.txt')"),
+  )
+  assert_true(!first.script.contains("writes output.txt"))
+  let parsed : @shared.GeneratedOperator = @json.from_json(
+    @json.parse(first.to_json().stringify()),
+  )
+  assert_eq(parsed.output_name, "affix.txt")
+  assert_eq(parsed, first)
+  let parsed_request : @shared.OpGenRequest = @json.from_json(
+    @json.parse(request.to_json().stringify()),
+  )
+  assert_eq(parsed_request.output_name, Some("affix.txt"))
+  assert_eq(parsed_request, request)
+}
+
+///|
+test "generate operator rejects invalid output names" {
+  let base = affix_demo_request()
+  let invalid : Array[String] = [
+    "", "   ", ".hidden", "a/b.txt", "a\\b.txt", "a..b.txt", "bad name.txt", "bad{name}.txt",
+    "tab\tname.txt", "..", ".",
+  ]
+  for name in invalid {
+    let result = @shared.generate_operator(
+      { ..base, output_name: Some(name), },
+      "/tmp/gen",
+    )
+    let error = match result {
+      Err(error) => error
+      Ok(_) => abort("expected invalid output_name rejection: \{name}")
+    }
+    assert_true(error.message.contains("output_name"))
+  }
+  let long = StringBuilder()
+  for i = 0; i < 130; i = i + 1 {
+    long.write_string("a")
+  }
+  let too_long = long.to_string() + ".txt"
+  let error = match
+    @shared.generate_operator(
+      { ..base, output_name: Some(too_long), },
+      "/tmp/gen",
+    ) {
+    Err(error) => error
+    Ok(_) => abort("expected too-long output_name rejection")
+  }
+  assert_true(error.message.contains("output_name"))
+}
+
+///|
+test "opgen_request_from_json accepts optional output_name" {
+  let plain = @json.parse(
+    "{\"template\":\"text.affix\",\"id\":\"gen.affix\",\"name\":\"Affix\",\"version\":\"1.0.0\"}",
+  )
+  let parsed_plain = match @shared.opgen_request_from_json(plain) {
+    Some(value) => value
+    None => abort("plain spec decode failed")
+  }
+  assert_eq(parsed_plain.output_name, None)
+  let named = @json.parse(
+    "{\"template\":\"text.affix\",\"id\":\"gen.affix\",\"name\":\"Affix\",\"version\":\"1.0.0\",\"output_name\":\"affix.txt\"}",
+  )
+  let parsed_named = match @shared.opgen_request_from_json(named) {
+    Some(value) => value
+    None => abort("named spec decode failed")
+  }
+  assert_eq(parsed_named.output_name, Some("affix.txt"))
 }
 
 ///|

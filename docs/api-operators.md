@@ -21,7 +21,7 @@
 | `POST` | `/api/v1/operators/{id}/versions/{ver}/activate` | 激活草稿 | `200 OK` |
 | `POST` | `/api/v1/operators/{id}/versions/{ver}/deprecate` | 废弃 active 版本 | `200 OK` |
 | `DELETE` | `/api/v1/operators/{id}/versions/{ver}` | 删除草稿 | `200 OK` |
-| `POST` | `/api/v1/operators/generate` | 模板生成算子（v0.3.3）：预览 `200` / 注册 `201` | `200 OK` / `201 Created` |
+| `POST` | `/api/v1/operators/generate` | 模板生成算子（v0.3.3；v0.5.0 支持可选 `output_name`）：预览 `200` / 注册 `201` | `200 OK` / `201 Created` |
 | `POST` | `/api/v1/operators/batch` | 原子批量注册（v0.3.3） | `201 Created` |
 
 既有接口保持不变：`GET /api/v1/health`、`GET /`、`GET /frontend.js`；未知路由返回 `404` 与 `ApiErrorEnvelope`（`{"error":{"code","message"}}`）。

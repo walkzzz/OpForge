@@ -122,4 +122,4 @@ opforge run get <run_id>
 
 ## 8. 生成的外部算子（v0.3.3）
 
-Sprint 18 起，模板生成的外部算子（`opforge operator generate` / `POST /api/v1/operators/generate`）遵循本节同一进程边界协议：生成脚本从 `OPFORGE_INPUT_DIR` 读首个普通文件、写 `OPFORGE_OUTPUT_DIR/output.txt`，参数经 `process_command.args` 的 `{param.<name>}` 占位符传入，程序缺省 `python`。与手写外部算子的差异仅在来源（模板+参数 schema 推导）与脚本固定输出名 `output.txt`；因此两个生成算子不能直接串联（流水线要求输出数据名全局唯一），需要可自定义输出名的下游步骤接力。详见 [operator-generation.md](operator-generation.md)。
+Sprint 18 起，模板生成的外部算子（`opforge operator generate` / `POST /api/v1/operators/generate`）遵循本节同一进程边界协议：生成脚本从 `OPFORGE_INPUT_DIR` 读首个普通文件、写 `OPFORGE_OUTPUT_DIR/<output_name>`（默认 `output.txt`，v0.5.0 起可配置），参数经 `process_command.args` 的 `{param.<name>}` 占位符传入，程序缺省 `python`。v0.5.0 起两个生成算子可通过不同 `output_name` 直接串联（流水线要求输出数据名全局唯一），未配置输出名的旧生成算子行为不变。详见 [operator-generation.md](operator-generation.md)。

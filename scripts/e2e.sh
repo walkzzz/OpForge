@@ -578,12 +578,11 @@ wait "$BACKEND2_PID" 2>/dev/null || true
 BACKEND2_PID=""
 
 # 4) generated operators in pipelines over external input "hello".
-# Controlled AC7 amendment (issue #47): two generated operators cannot be
-# chained directly because the DSL requires pipeline-global unique output data
-# names while every generated script writes the fixed name `output.txt`.
-# Chain coverage therefore runs generated affix -> builtin text.length (the
-# generated output is consumed by a downstream step and its value propagates),
-# plus a standalone generated case pipeline asserting the transformation.
+# Default-output compatibility regression (default script writes `output.txt`,
+# as in 0.3.3). 0.5.0 adds configurable output names; the direct-chaining
+# scenario below covers `gen.chain_affix -> gen.chain_case`. This legacy
+# scenario keeps covering generated affix -> builtin text.length plus a
+# standalone generated case pipeline.
 mkdir -p "$DATA/inputs"
 printf 'hello' >"$DATA/inputs/input.txt"
 cat >"$DATA/gen-pipeline.json" <<'EOF'
@@ -649,6 +648,81 @@ grep -q '"status":"Succeeded"' "$DATA/gen-case-run.json"
 GEN_CASE="$DATA/runs/run-e2e-gen-case/steps/case/output/output.txt"
 [ -f "$GEN_CASE" ] || { echo "missing generated case output.txt" >&2; exit 1; }
 [ "$(cat "$GEN_CASE")" = "HELLO" ] || { echo "unexpected generated case output: $(cat "$GEN_CASE")" >&2; exit 1; }
+
+echo "==> generated operator direct chaining (0.5.0)"
+# 0.5.0: two generated operators declare distinct output names so the DSL's
+# pipeline-global unique output rule is satisfied and they can be chained
+# directly (upstream affix -> downstream case).
+cat >"$DATA/spec-chain-affix.json" <<EOF
+{
+  "template": "text.affix",
+  "id": "gen.chain_affix",
+  "name": "Chained Affix",
+  "version": "1.0.0",
+  "program": "$PYTHON",
+  "output_name": "affix.txt",
+  "params": [
+    {"name": "prefix", "default_value": ["StringValue", "["]},
+    {"name": "suffix", "default_value": ["StringValue", "]"]}
+  ]
+}
+EOF
+cat >"$DATA/spec-chain-case.json" <<EOF
+{
+  "template": "text.case",
+  "id": "gen.chain_case",
+  "name": "Chained Case",
+  "version": "1.0.0",
+  "program": "$PYTHON",
+  "output_name": "case.txt"
+}
+EOF
+"$CLI" --server "$BASE" operator generate --file "$DATA/spec-chain-affix.json" --register --json >"$DATA/gen-chain-affix.json"
+grep -q '"output_name":"affix.txt"' "$DATA/gen-chain-affix.json"
+"$CLI" --server "$BASE" operator generate --file "$DATA/spec-chain-case.json" --register --json >"$DATA/gen-chain-case.json"
+grep -q '"output_name":"case.txt"' "$DATA/gen-chain-case.json"
+grep -q "'affix.txt'" "$DATA/generated/gen_chain_affix.py"
+grep -q "'case.txt'" "$DATA/generated/gen_chain_case.py"
+cat >"$DATA/gen-chain-pipeline.json" <<'EOF'
+{
+  "schema_version": "1.0",
+  "id": "pipeline-gen-direct-chain",
+  "name": "Generated Direct Chain",
+  "description": "Two generated operators chained directly using distinct output names",
+  "steps": [
+    {
+      "id": "affix",
+      "operator_ref": {"id": "gen.chain_affix", "version": "1.0.0"},
+      "params": {},
+      "inputs": [{"name": "input.txt"}],
+      "outputs": [{"name": "affix.txt"}]
+    },
+    {
+      "id": "case",
+      "operator_ref": {"id": "gen.chain_case", "version": "1.0.0"},
+      "params": {},
+      "inputs": [{"name": "affix.txt"}],
+      "outputs": [{"name": "case.txt"}]
+    }
+  ],
+  "edges": [
+    {"from_step": "affix", "to_step": "case"}
+  ]
+}
+EOF
+"$CLI" --server "$BASE" pipeline validate --file "$DATA/gen-chain-pipeline.json" --json >"$DATA/gen-chain-validate.json"
+grep -q '"valid":true' "$DATA/gen-chain-validate.json"
+"$CLI" --server "$BASE" pipeline save --file "$DATA/gen-chain-pipeline.json" --json >/dev/null
+"$CLI" --server "$BASE" run start --pipeline-id pipeline-gen-direct-chain --run-id run-e2e-gen-chain --json >"$DATA/gen-chain-run.json"
+grep -q '"status":"Succeeded"' "$DATA/gen-chain-run.json"
+GEN_CHAIN_AFFIX="$DATA/runs/run-e2e-gen-chain/steps/affix/output/affix.txt"
+GEN_CHAIN_CASE="$DATA/runs/run-e2e-gen-chain/steps/case/output/case.txt"
+[ -f "$GEN_CHAIN_AFFIX" ] || { echo "missing generated direct chain affix.txt" >&2; exit 1; }
+[ -f "$GEN_CHAIN_CASE" ] || { echo "missing generated direct chain case.txt" >&2; exit 1; }
+[ ! -f "$DATA/runs/run-e2e-gen-chain/steps/affix/output/output.txt" ] || { echo "unexpected default output.txt in named generated step" >&2; exit 1; }
+[ "$(cat "$GEN_CHAIN_AFFIX")" = "[hello]" ] || { echo "unexpected direct chain affix output: $(cat "$GEN_CHAIN_AFFIX")" >&2; exit 1; }
+[ "$(cat "$GEN_CHAIN_CASE")" = "[HELLO]" ] || { echo "unexpected direct chain case output: $(cat "$GEN_CHAIN_CASE")" >&2; exit 1; }
+echo "gen chain ok: $(cat "$GEN_CHAIN_CASE")"
 echo "==> cancelling a running pipeline"
 "$CLI" --server "$BASE" run start --pipeline-id pipeline-e2e-slow --run-id run-e2e-cancel --json >"$DATA/cancel-run.json" 2>"$DATA/cancel-run.err" &
 RUN_PID=$!

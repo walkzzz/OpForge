@@ -434,6 +434,7 @@ async test "operator generate API previews persists script and auto-registers" {
     assert_true(preview.ok)
     let generated = generated_data(preview)
     assert_eq(generated.template, "text.affix")
+    assert_eq(generated.output_name, "output.txt")
     assert_eq(generated.script_name, "gen_affix.py")
     assert_eq(generated.descriptor.id, "gen.affix")
     assert_eq(generated.descriptor.version, "1.0.0")
@@ -537,6 +538,68 @@ async test "operator generate API rejects invalid specs without writing scripts"
     let (h5, b5) = @http.get("\{base}/api/v1/operators/generate")
     assert_eq(h5.code, 405)
     assert_error_payload(b5.text(), @shared.ErrorCode::MethodNotAllowed)
+  })
+}
+
+///|
+async test "operator generate API supports configurable output name" {
+  let dir = @fs.tmpdir(prefix="opforge-gen-named-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  let store = @runtime.FileOperatorStore::empty(dir)
+  with_api_server(store, async fn(base) {
+    let spec : Json = {
+      "template": "text.case",
+      "id": "gen.named",
+      "name": "Generated Named",
+      "version": "1.0.0",
+      "output_name": "named.txt",
+      "auto_register": false,
+    }
+    let (header, body) = @http.post_text(
+      "\{base}/api/v1/operators/generate",
+      spec.stringify(),
+    )
+    assert_eq(header.code, 200)
+    let response = parse_generated_payload(body.text())
+    assert_true(response.ok)
+    let generated = generated_data(response)
+    assert_eq(generated.output_name, "named.txt")
+    assert_eq(generated.template, "text.case")
+    assert_true(
+      generated.script.contains(
+        "with open(os.path.join(output_dir, 'named.txt'), 'w', encoding='utf-8') as handle:",
+      ),
+    )
+    let script_path = @runtime.generated_script_path(dir, "gen_named.py")
+    assert_eq(generated.script_path, script_path)
+    assert_true(@fs.exists(script_path))
+    assert_eq(@fs.read_text(script_path), generated.script)
+  })
+}
+
+///|
+async test "operator generate API rejects invalid output name without writing script" {
+  let dir = @fs.tmpdir(prefix="opforge-gen-badname-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  let store = @runtime.FileOperatorStore::empty(dir)
+  with_api_server(store, async fn(base) {
+    for bad_name in ["../escape.txt", "sub/out.txt", ".hidden"] {
+      let spec : Json = {
+        "template": "text.case",
+        "id": "gen.badname",
+        "name": "Generated Bad Name",
+        "version": "1.0.0",
+        "output_name": bad_name,
+        "auto_register": true,
+      }
+      let (header, body) = @http.post_text(
+        "\{base}/api/v1/operators/generate",
+        spec.stringify(),
+      )
+      assert_eq(header.code, 400)
+      assert_error_payload(body.text(), @shared.ErrorCode::ValidationError)
+    }
+    assert_true(!@fs.exists(@runtime.generated_scripts_dir(dir)))
   })
 }
 

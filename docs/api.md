@@ -1,4 +1,4 @@
-# opforge REST API（v0.4.0）
+# opforge REST API（v0.5.0）
 
 本文档汇总 opforge 后端全部 HTTP 接口、状态码与错误码。协议模型见 [protocol.md](protocol.md)，算子字段细节见 [api-operators.md](api-operators.md)，流水线 DSL 见 [pipeline-dsl.md](pipeline-dsl.md)，执行与进程契约见 [execution.md](execution.md)，Worker 生命周期见 [workers.md](workers.md)，远程 Worker 协议见 [remote-worker-protocol.md](remote-worker-protocol.md)，安全边界见 [security.md](security.md)。
 
@@ -66,7 +66,7 @@ curl http://127.0.0.1:8080/api/v1/health
 | POST | `/api/v1/operators/{id}/versions/{ver}/activate` | 激活 | 200 `OperatorDescriptor` |
 | POST | `/api/v1/operators/{id}/versions/{ver}/deprecate` | 废弃 | 200 `OperatorDescriptor` |
 | DELETE | `/api/v1/operators/{id}/versions/{ver}` | 删除 | 200 `OperatorDescriptor` |
-| POST | `/api/v1/operators/generate` | 模板生成算子脚本与描述符；`auto_register=true` 经 RMW 注册 | 200（预览）/ 201（已注册）`GeneratedOperator` |
+| POST | `/api/v1/operators/generate` | 模板生成算子脚本与描述符（可选 `output_name`，缺省 `output.txt`）；`auto_register=true` 经 RMW 注册 | 200（预览）/ 201（已注册）`GeneratedOperator` |
 | POST | `/api/v1/operators/batch` | 原子批量注册（经 RMW） | 201 `Array[OperatorDescriptor]` |
 
 列表查询参数：`status`（`draft|active|deprecated`，大小写不敏感）、`category`、`modality`、`tag`、`keyword`、`page`、`page_size`。

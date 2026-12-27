@@ -1,14 +1,42 @@
 # Changelog
 
-本文件记录 opforge 的所有重要变更，格式遵循 Keep a Changelog，版本号遵循迭代计划（0.1.x 见 [roadmap.md](roadmap.md)，0.2.x 见 [roadmap-0.2.md](roadmap-0.2.md)，0.3.x 见 [roadmap-0.3.md](roadmap-0.3.md)，0.4.x 见 [roadmap-0.4.md](roadmap-0.4.md)）。
+本文件记录 opforge 的所有重要变更，格式遵循 Keep a Changelog，版本号遵循迭代计划（0.1.x 见 [roadmap.md](roadmap.md)，0.2.x 见 [roadmap-0.2.md](roadmap-0.2.md)，0.3.x 见 [roadmap-0.3.md](roadmap-0.3.md)，0.4.x 见 [roadmap-0.4.md](roadmap-0.4.md)，0.5.x 见 [roadmap-0.5.md](roadmap-0.5.md)）。
 
 ## [Unreleased]
 
 ### Planned
 
-- 0.4.x 后续候选：远程 Worker 鉴权/TLS、真实远程调度等（未承诺），见 `roadmap-0.4.md`
-- 生成算子串联所需的输出名重命名（S18 边界 #47），见 `docs/known-issues.md`
+- 0.5.x 后续候选：流水线级输出重命名/自动改名、更多算子模板等（未承诺），见 `roadmap-0.5.md`
+- 远程 Worker 鉴权/TLS、真实远程调度等（未承诺），见 `roadmap-0.4.md` 与 `docs/known-issues.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.5.0] - 0.5.x Sprint 22：生成算子输出名可配置与直接串联
+
+### Added
+
+- `shared/opgen.mbt`：模板生成算子输出名配置
+  - `OpGenRequest` 新增可选字段 `output_name : String?`（`OpGenRequest::new` 默认 `None`）；`OpGenRequest` JSON 解码接受可选 `output_name`，缺失按 `None` 处理
+  - `GeneratedOperator` 新增字段 `output_name : String`，返回解析后的最终输出文件名
+  - 新增 `resolve_output_name` 校验：`None` → `output.txt`；`Some` 必须 1..128 字符、仅 `[A-Za-z0-9._-]`、不以 `.` 开头且不含 `..`，非法值返回 `OpforgeError::validation`（消息含 `output_name` 与允许字符说明）
+  - `render_script` 按解析后的输出名生成写文件语句（`os.path.join(output_dir, <py_quote(output_name)>)`），默认输出名的脚本文本与旧版一致；脚本 docstring 改为 `writes <output_name> in OPFORGE_OUTPUT_DIR`
+- 测试：`shared/opgen_test.mbt` 扩展默认脚本断言并新增显式输出名确定性、非法输出名拒绝、JSON 可选 `output_name` 解码；`backend/operator_api_wbtest.mbt` 扩展预览断言并新增可配置输出名生成与非法输出名零落盘 HTTP 测试
+- `scripts/e2e.sh`：新增「generated operator direct chaining (0.5.0)」场景（`gen.chain_affix` 输出 `affix.txt` → `gen.chain_case` 输入 `affix.txt` 输出 `case.txt`，流水线 Succeeded，产物 `[hello]` / `[HELLO]`，无默认 `output.txt`）
+- 文档：新增 `roadmap-0.5.md`、`specs/022-sprint-0.5.0-opgen-output-name/`、`sprints-0.5/sprint-0.5.0.md`、`docs/quality/sprint-0.5.0.md`；`docs/operator-generation.md` 更新为 v0.5.0；设计过程概要补全 0.5.0
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`、`cmd/main/main_wbtest.mbt`：版本提升至 `0.5.0`
+- `docs/operator-generation.md`、`docs/external-adapter.md`、`docs/known-issues.md`、`docs/api.md`、`docs/api-operators.md`、`docs/architecture.md`、`docs/sdd.md`、`README.mbt.md`：同步 0.5.0 输出名配置、串联能力、版本与边界
+
+### Compatibility
+
+- 公开接口仅 additive（`.mbti` diff 见 `specs/022-sprint-0.5.0-opgen-output-name/verification.md`）：`OpGenRequest.output_name : String?`、`GeneratedOperator.output_name : String`
+- 旧请求（无 `output_name`）生成的脚本文本、默认 `output.txt` 行为、既有 http/CLI 输出格式与旧流水线零回归；不改流水线 DSL、执行引擎、`SCHEMA_VERSION` 仍 `1.0`
+
+### Known boundaries
+
+- 流水线级输出重命名与自动改名仍不在范围；未设置 `output_name` 的两个生成算子仍因全局唯一输出名不能直接串联，需要显式配置不同输出名或接可自定义输出名的下游步骤。
+- `output_name` 仅允许扁平文件名（禁止路径分隔符/`..`/占位符），不支持子目录输出。
 
 ## [0.4.0] - 0.4.x Sprint 21：远程任务租约、超时回收与取消
 
