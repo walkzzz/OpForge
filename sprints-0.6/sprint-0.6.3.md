@@ -42,7 +42,8 @@
 
 ## 发布
 
-（发布后回填主提交、tag 与远端同步结果。）
+- 主提交 `560a28818bd9621d9b55ceedb2c37558c844fb5b`；本地 annotated tag `v0.6.3`（`980b5c6316bae8788d25f534fba3d67b68ab8d61` → `560a288`）。
+- GitHub Git Data API 外发：43 blobs、tree `6cce3caafd912146e96442c6b37e6fa432367705` 与本地 tree/commit 一致，`main` `1dcb5ff` → `560a288`，tag `v0.6.3` 创建指向 `560a288`；`moon publish` exit 0、`Server status: 200 OK`（详见 `specs/026-sprint-0.6.3-model-adapter-hybrid-retrieval/verification.md` RELEASE）。
 
 ## 已知边界
 

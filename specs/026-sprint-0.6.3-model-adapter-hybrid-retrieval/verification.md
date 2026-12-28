@@ -75,4 +75,7 @@
 
 ## RELEASE
 
-（发布后回填主提交、tag 对象、远端同步与 `moon publish` 结果。）
+- 主提交：`560a28818bd9621d9b55ceedb2c37558c844fb5b`（`Sprint 26 (v0.6.3): optional model adapter and hybrid retrieval`，父提交 `1dcb5ff2f9075535230ed2fe8a49159b09564907`）。
+- 本地 annotated tag：`v0.6.3`（tag 对象 `980b5c6316bae8788d25f534fba3d67b68ab8d61` → 提交 `560a28818bd9621d9b55ceedb2c37558c844fb5b`）。
+- GitHub 远端同步（Git Data API，`.csiv/s26-push.sh` / `.csiv/github-push-api-s26.py` / `.csiv/s26-push-out.txt`）：上传 43 个 blob；tree `6cce3caafd912146e96442c6b37e6fa432367705` 与本地一致；commit 与本地一致；`main` `1dcb5ff` → `560a288`；远端 tag `v0.6.3` 创建指向 `560a288`。
+- `moon publish`（`.csiv/s26-publish.sh` / `.csiv/s26-publish-out.txt`）：exit 0；`walkzzz-opforge-0.6.3.zip` 打包与解包校验 `Check passed`；`Server status: 200 OK`。
