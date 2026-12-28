@@ -73,4 +73,7 @@
 
 ## RELEASE
 
-发布动作完成后在此回写主提交、tag `v0.6.2`、GitHub 远端同步与 `moon publish` 状态（证据保存在 `.csiv/`）。
+- 主提交：`3729b332b9c5c26673dc68dbab5cab1266b7d6f6`（`Sprint 25 (v0.6.2): agent workflow and gateway alignment`，父提交 `506d70c16099d089a81e1d168be7a5e1a0f706d7`）。
+- 本地 annotated tag：`v0.6.2`（tag 对象 `7789fb78646eb010cea2d65c2651af59bdc87f6f` → 提交 `3729b33`）。
+- GitHub 远端同步（Git Data API，`.csiv/s25-push.sh` / `.csiv/github-push-api-s25.py` / `.csiv/s25-push-out.txt`）：上传 42 个 blob；tree `34b7e125ec9a81f995b365f2dcf2c155c46c01f3` 与本地一致；commit 与本地一致；`main` `506d70c` → `3729b33`；远端 tag `v0.6.2` 指向 `3729b33`；`git fetch origin` 后本地 `origin/main` = `3729b33`。
+- `moon publish`（`.csiv/s25-publish.sh` / `.csiv/s25-publish-out.txt`）：exit 0；`walkzzz-opforge-0.6.2.zip` 打包与解包校验 `Check passed`；`Server status: 200 OK`。

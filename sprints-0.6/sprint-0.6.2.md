@@ -46,7 +46,8 @@
 
 ## 发布
 
-主提交、tag `v0.6.2`、GitHub 远端同步与 `moon publish` 状态记录于 `specs/025-sprint-0.6.2-agent-workflow-gateway/verification.md` 的 RELEASE 小节及 `.csiv/` 发布证据。
+- 主提交 `3729b332b9c5c26673dc68dbab5cab1266b7d6f6`；本地 annotated tag `v0.6.2`（`7789fb78646eb010cea2d65c2651af59bdc87f6f` → `3729b33`）。
+- GitHub Git Data API 外发：42 blobs、tree/commit 与本地一致，`main` `506d70c` → `3729b33`，tag `v0.6.2` 创建指向 `3729b33`，`origin/main` 同步；`moon publish` exit 0、`Server status: 200 OK`（详见 `specs/025-sprint-0.6.2-agent-workflow-gateway/verification.md` RELEASE）。
 
 ## 已知边界
 
