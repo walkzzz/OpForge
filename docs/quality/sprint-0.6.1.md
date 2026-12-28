@@ -92,7 +92,7 @@
 - `度量.py --input .csiv/s24-obs.json --write --week 2026-W53 --risk internal --derive-e --derive-d --derive-tau --derive-tfb`：`status=insufficient-data`（exit 3，不伪造、不写有效 `metrics.json`）；`p=1.0`、`c=0.9440`、`d=3.17`（窗口 1.0 天，非可比仅趋势），`e/tau/tfb/f=null`；`loopValue.rate=0.6842`（closed=57, asseted=39）；`escapeDerivation` 报 76 条 `noPhase`（历史/工具字段口径，不拿 `stage` 顶替，`e=null`）。
 - `事后复盘.py --task-id S24-0.6.1-mcp-resources-prompts-2026-12-28 --level M`：exit 0，`blocking=false`；全台账 76 条，未关 19（minor 14、nit 5，blocker/major 0），已关闭 57（major 5、minor 44、nit 8）；本轮 6 条问题全部关闭并同步 `issues.json`；报告 `.csiv/复盘报告.md` 与指纹存档。
 - `自我迭代.py`：生成 10 条提案（未 `--apply`），留待用户决定；未修改 CSIV Skill。
-- RELEASE：待发布收口后回写（见 `specs/024/verification.md` 的 RELEASE 结果）。
+- RELEASE：主提交 `84d5339fb2379ffb588d6199e7e42dea799ca585`、本地 annotated tag `v0.6.1`（`4e485a38971e16bf30ac285d7bcc2c8a61e19cab` → `84d5339`）；GitHub Git Data API 外发（33 blobs，tree `8e040bde25a074294b77286663f8fd28d270d9e2` 与本地一致，commit 逐字节一致；`main` → `84d5339`，tag `v0.6.1` 创建指向 `84d5339`）与 `origin/main` 同步完成；`moon publish` exit 0、`Server status: 200 OK`；发布后回写提交见 `git log`（详见 `specs/024/verification.md`）。
 
 ## 7. 结论
 

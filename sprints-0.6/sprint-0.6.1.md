@@ -38,7 +38,7 @@
 
 ## 发布
 
-- 待发布收口后回写（主提交、tag `v0.6.1`、GitHub 外发、`origin/main` 同步、`moon publish`）。
+- 主提交 `84d5339fb2379ffb588d6199e7e42dea799ca585`，本地 annotated tag `v0.6.1`（`4e485a38971e16bf30ac285d7bcc2c8a61e19cab` → `84d5339`）；GitHub Git Data API 外发（33 blobs，tree/commit 与本地一致，`main` → `84d5339`，tag `v0.6.1` 创建指向 `84d5339`）并经 `origin/main` 同步；`moon publish` exit 0、`Server status: 200 OK`（详见 `specs/024-sprint-0.6.1-mcp-resources-prompts/verification.md`）。
 
 ## 已知边界
 

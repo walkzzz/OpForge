@@ -83,7 +83,12 @@
 
 ## RELEASE 结果
 
-- 待发布收口后回写：主提交、tag `v0.6.1`、GitHub 外发、`origin/main` 同步、`moon publish` 与发布后回写提交。
+- 主提交：`84d5339fb2379ffb588d6199e7e42dea799ca585`（`Sprint 24 (v0.6.1): MCP resources and prompts`）。
+- 标签：本地 annotated tag `v0.6.1`（对象 `4e485a38971e16bf30ac285d7bcc2c8a61e19cab` → commit `84d5339fb2379ffb588d6199e7e42dea799ca585`）。
+- GitHub 外发：Git Data API；远端 `main` 基线 `e0e1205fa2f8d11e1699b277440d4ca0aa1e13dd` 与本地父提交一致；上传 33 blobs，tree `8e040bde25a074294b77286663f8fd28d270d9e2` 与本地一致，commit 与本地逐字节一致；`main` → `84d5339`，tag `v0.6.1` 创建指向 `84d5339`（`.csiv/s24-push-out.txt` / `.csiv/s24-push-rc.txt` = 0）。
+- 本地 `origin/main` 同步至 `84d5339fb2379ffb588d6199e7e42dea799ca585`（`.csiv/s24-sync-ref-out.txt`）。
+- `moon publish`：`publish exit=0`，包 `walkzzz-opforge-0.6.1.zip` 校验通过、解包 `moon check` 通过，`Server status: 200 OK`（`.csiv/s24-publish-out.txt` / `.csiv/s24-publish-rc.txt`）。
+- 发布后回写提交：`S24 补：verification/tasks/收口状态回写（发布后收口）`（hash 见 `git log`）。
 
 ## 结论
 

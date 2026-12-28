@@ -22,4 +22,4 @@
 - [x] T06 全量门禁、覆盖率、复杂度、cΔ、e2e
 - [x] T07 定向变异并恢复复绿
 - [x] T08 CSIV 台账/复盘/度量/成熟度
-- [ ] T09 提交、tag、GitHub 外发、`moon publish`、发布后回写
+- [x] T09 提交、tag、GitHub 外发、`moon publish`、发布后回写
