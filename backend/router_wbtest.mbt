@@ -450,10 +450,28 @@ test "knowledge routes resolve collection search and item methods" {
     is MethodNotAllowed(_),
   )
   assert_true(
+    resolve_route("GET", "/api/v1/knowledge/page") is ListKnowledgePage,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/page?page=2") is ListKnowledgePage,
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/page") is MethodNotAllowed(_),
+  )
+  assert_true(
     resolve_route("GET", "/api/v1/knowledge/kb-1") is GetKnowledge("kb-1"),
   )
   assert_true(
-    resolve_route("DELETE", "/api/v1/knowledge/kb-1") is MethodNotAllowed(_),
+    resolve_route("DELETE", "/api/v1/knowledge/kb-1") is DeleteKnowledge("kb-1"),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/knowledge/page") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/knowledge/kb-1/extra") is NotFound(_),
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/kb-1") is MethodNotAllowed(_),
   )
   assert_true(
     resolve_route("GET", "/api/v1/knowledge/kb-1/extra") is NotFound(_),

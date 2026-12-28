@@ -224,18 +224,22 @@ curl "http://127.0.0.1:8080/api/v1/analytics/compositions?min_support=2"
 
 统计口径（support/occurrences、DAG 简单路径、确定性排序与截断）见 [composition-mining.md](composition-mining.md)。
 
-## 8. 知识库 API（0.6.2 起，0.6.3 增补 grounded answer/混合检索）
+## 8. 知识库 API（0.6.2 起；0.6.3 增补 grounded answer/混合检索；0.7.0 增补分页/标签过滤与删除）
 
 | 方法 | 路径 | 说明 | 成功 |
 | --- | --- | --- | --- |
-| GET | `/api/v1/knowledge` | 列出全部知识文档（id 升序，跳过损坏项） | 200 `Array[KnowledgeDocument]` |
+| GET | `/api/v1/knowledge` | 列出全部知识文档（id 升序，跳过损坏项；保持旧行为） | 200 `Array[KnowledgeDocument]` |
+| GET | `/api/v1/knowledge/page` | 分页/标签过滤列表；查询参数 `page`（默认 1，1..100000）、`page_size`（默认 20，1..100）、`tag`（可选精确匹配 1..64 字符） | 200 `KnowledgeListPage` |
 | POST | `/api/v1/knowledge` | 入库或更新知识文档（请求体同 `KnowledgeIngestRequest`） | 200 `KnowledgeDocument` |
 | POST | `/api/v1/knowledge/search` | 本地词法 RAG 检索，请求体 `{"query":"...","limit":5}` | 200 `KnowledgeSearchResult` |
 | POST | `/api/v1/knowledge/answer` | Grounded answer，请求体 `{"question":"...","limit":5}`（question 1..1000 字符） | 200 `KnowledgeAnswer` |
 | POST | `/api/v1/knowledge/hybrid-search` | 词法+本地 embedding 混合检索，请求体 `{"query":"...","limit":5,"alpha":0.5}`（alpha 0..1） | 200 `KnowledgeSearchResult` |
 | GET | `/api/v1/knowledge/{id}` | 读取单个知识文档全文 | 200 `KnowledgeDocument` |
+| DELETE | `/api/v1/knowledge/{id}` | 删除单个知识文档并返回被删文档 | 200 `KnowledgeDocument`（不存在 404 `NOT_FOUND`） |
 
-知识 API 与 MCP `knowledge_ingest/search/answer/hybrid_search/list/get` 复用同一 `@runtime` 实现和存储路径；字段校验、NOT_FOUND / VALIDATION_ERROR 语义一致。仅 POST 的路径（如 `GET /api/v1/knowledge/search|answer|hybrid-search`）返回 `405 METHOD_NOT_ALLOWED`。
+知识 API 与 MCP `knowledge_ingest/search/answer/hybrid_search/list/get/delete` 复用同一 `@runtime` 实现和存储路径；字段校验、NOT_FOUND / VALIDATION_ERROR 语义一致。仅 POST 的路径（如 `GET /api/v1/knowledge/search|answer|hybrid-search`）与非 GET 的 `/api/v1/knowledge/page` 返回 `405 METHOD_NOT_ALLOWED`；`page` 为知识路由保留字，不作文档 id。
+
+`KnowledgeListPage` 字段：`documents[]`（当前页 `KnowledgeDocument`）、`total`（标签过滤后的匹配总数）、`page`、`page_size`、`has_more`；先按 `tag` 精确过滤再按 id 升序切页。非法 page/page_size/tag 或非整数参数返回 `400 VALIDATION_ERROR`。删除后文档不再出现在列表、分页、search/hybrid-search/answer 引用与 MCP Resources 中；重复删除返回 `404 NOT_FOUND`；已保存流水线/运行记录不回溯修改。
 
 `KnowledgeAnswer` 字段：`question`、`answer`、`provider`、`model`（可空）、`citations[]`（`KnowledgeSearchHit`）、`warnings[]`。未配置外部 LLM 时 `provider="local-extractive"`，不发起外部请求；显式配置 `OPFORGE_LLM_PROVIDER=openai-compatible`、`OPFORGE_LLM_BASE_URL`、`OPFORGE_LLM_MODEL`（可选 `OPFORGE_LLM_API_KEY`）时调用 `<base_url>/chat/completions`，失败返回 `INTERNAL_ERROR`，不静默降级。混合检索 `score = 词法分 + alpha * 4.0 * dense`，`alpha=0` 退化为纯词法，既有 `/search` 行为不变。
 
@@ -244,7 +248,9 @@ curl -X POST http://127.0.0.1:8080/api/v1/knowledge \
   -H "Content-Type: application/json" \
   -d '{"id":"kb-demo","title":"Demo","content":"OpForge knowledge body"}'
 curl http://127.0.0.1:8080/api/v1/knowledge
+curl "http://127.0.0.1:8080/api/v1/knowledge/page?page=1&page_size=20&tag=text"
 curl http://127.0.0.1:8080/api/v1/knowledge/kb-demo
+curl -X DELETE http://127.0.0.1:8080/api/v1/knowledge/kb-demo
 curl -X POST http://127.0.0.1:8080/api/v1/knowledge/search \
   -H "Content-Type: application/json" \
   -d '{"query":"knowledge body","limit":3}'

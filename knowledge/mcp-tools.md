@@ -1,4 +1,4 @@
-# OpForge MCP 工具与资源参考（16 个工具 + Resources/Prompts）
+# OpForge MCP 工具与资源参考（17 个工具 + Resources/Prompts）
 
 OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get` 与 `ping`。当前协议版本优先 `2025-06-18`，兼容 `2025-03-26` 与 `2024-11-05`。`initialize` 的 `capabilities` 同时声明 `tools`、`resources` 与 `prompts`。
 
@@ -16,7 +16,7 @@ OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`�
 | `worker_list` | 列出 Worker 及派生存活状态 | 无 |
 | `worker_heartbeat` | 刷新 Worker 心跳使其恢复 active | `worker_id` |
 
-## 知识库工具（6 个，v0.6.0 起；v0.6.3 新增 grounded answer 与混合检索）
+## 知识库工具（7 个，v0.6.0 起；v0.6.3 新增 grounded answer 与混合检索；v0.7.0 本地知识治理）
 
 | 工具 | 作用 | 参数 |
 | --- | --- | --- |
@@ -24,8 +24,9 @@ OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`�
 | `knowledge_search` | 检索知识库并返回带引用片段 | 必填 `query`（≤1000 字符、非空）；可选 `limit`（1..20，默认 5） |
 | `knowledge_answer` | 基于本地知识证据返回 grounded answer 与引用 | 必填 `question`（1..1000 字符、非空）；可选 `limit`（1..20，默认 5）。未配置外部 LLM 时 `provider=local-extractive` |
 | `knowledge_hybrid_search` | 词法分 + 本地 hashed embedding 相似度融合检索 | 必填 `query`（1..1000 字符、非空）；可选 `limit`（1..20，默认 5）、`alpha`（0..1，默认 0.5，`0` 为纯词法） |
-| `knowledge_list` | 按 id 排序列出全部知识文档 | 无 |
+| `knowledge_list` | 按 id 排序分页/按标签过滤列出知识文档 | 均可选 `page`（1..100000，默认 1）、`page_size`（1..100，默认 20）、`tag`（1..64 字符精确过滤）；无参数返回旧数组，带任一参数返回 `KnowledgeListPage` |
 | `knowledge_get` | 读取单个知识文档全文与元数据 | `id` |
+| `knowledge_delete` | 删除单个知识文档并返回被删文档 | 必填 `id`；不存在返回 `NOT_FOUND` |
 
 ## 工作流工具（1 个，v0.6.2 新增）
 
@@ -53,5 +54,6 @@ OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`�
 - `knowledge_answer` 返回 `question`、`answer`、`provider`、`model`（可空）、`citations[]`、`warnings[]`；无命中或未配置 LLM 时回退本地确定性回答并写入 `warnings`。外部 OpenAI-compatible 适配器仅在显式配置 `OPFORGE_LLM_PROVIDER=openai-compatible`、`OPFORGE_LLM_BASE_URL`、`OPFORGE_LLM_MODEL`（可选 `OPFORGE_LLM_API_KEY`）时启用，错误不静默降级。
 - `knowledge_hybrid_search` 返回同 `KnowledgeSearchResult`；融合分 `score = 词法分 + alpha * 4.0 * dense`，其中 `dense = 2*dot(a,b)/(||a||²+||b||²)` 来自确定性 64 维 hashed embedding（词 token 权重 1.0 + ASCII 长度≥4 的 3-gram 权重 0.5）。原 `knowledge_search` 词法行为不变。
 - 回答时引用命中片段，并可用 `knowledge_get` 或 `resources/read` 读取全文核对上下文。
+- `knowledge_delete` 在数据目录锁内删除 `knowledge/<id>.json` 并返回被删文档；删除后该文档不再出现在列表、检索、混合检索、回答引用与 `opforge://knowledge/<id>` 资源中，重复删除返回 `NOT_FOUND`。旧 `knowledge_list` 无参数行为保持不变。
 - 本版本统一 MCP `resources/list|read`、`prompts/list|get` 仅支持上述能力：无 Resource 订阅通知/分页，Prompts 不接受参数，也无 Sampling/Elicitation 或 HTTP/SSE。
 - `suggest_pipeline` 与 HTTP `POST /api/v1/pipelines/suggest`、CLI `pipeline suggest` 共用同一运行时实现；知识库也可通过 `GET/POST /api/v1/knowledge`、`POST /api/v1/knowledge/search|answer|hybrid-search`、`GET /api/v1/knowledge/{id}` 及 `opforge knowledge ...` 管理。草案不自动保存。

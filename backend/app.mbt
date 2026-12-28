@@ -266,10 +266,12 @@ async fn handle_api_route(
     | CancelRemoteTask(_) => handle_remote_task_route(route, conn, store)
     IngestKnowledge
     | ListKnowledge
+    | ListKnowledgePage
     | SearchKnowledge
     | AnswerKnowledge
     | HybridSearchKnowledge
-    | GetKnowledge(_) => handle_knowledge_route(route, conn, store)
+    | GetKnowledge(_)
+    | DeleteKnowledge(_) => handle_knowledge_route(route, raw_path, conn, store)
     MineCompositions => handle_composition_mining(store, raw_path)
     _ => internal_error_response()
   }

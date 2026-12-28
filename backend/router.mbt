@@ -50,10 +50,12 @@ pub enum Route {
   SuggestPipeline
   IngestKnowledge
   ListKnowledge
+  ListKnowledgePage
   SearchKnowledge
   AnswerKnowledge
   HybridSearchKnowledge
   GetKnowledge(String)
+  DeleteKnowledge(String)
   CreatePipeline
   ListPipelines
   GetPipeline(String)
@@ -379,6 +381,20 @@ fn resolve_analytics_route(
 }
 
 ///|
+fn is_knowledge_reserved_id(id : String) -> Bool {
+  id == "search" || id == "answer" || id == "hybrid-search" || id == "page"
+}
+
+///|
+fn resolve_knowledge_item_route(http_method : String, id : String) -> Route? {
+  match http_method {
+    "GET" => Some(GetKnowledge(id))
+    "DELETE" => Some(DeleteKnowledge(id))
+    _ => None
+  }
+}
+
+///|
 fn resolve_knowledge_route(
   http_method : String,
   segments : Array[String],
@@ -389,6 +405,12 @@ fn resolve_knowledge_route(
         "GET" => Some(ListKnowledge)
         "POST" => Some(IngestKnowledge)
         _ => None
+      }
+    ["api", "v1", "knowledge", "page"] =>
+      if http_method == "GET" {
+        Some(ListKnowledgePage)
+      } else {
+        None
       }
     ["api", "v1", "knowledge", "search"] =>
       if http_method == "POST" {
@@ -401,12 +423,10 @@ fn resolve_knowledge_route(
     ["api", "v1", "knowledge", "hybrid-search"] =>
       post_only_route(http_method, HybridSearchKnowledge)
     ["api", "v1", "knowledge", id] =>
-      if id == "search" || id == "answer" || id == "hybrid-search" {
+      if is_knowledge_reserved_id(id) {
         None
-      } else if http_method == "GET" {
-        Some(GetKnowledge(id))
       } else {
-        None
+        resolve_knowledge_item_route(http_method, id)
       }
     _ => None
   }

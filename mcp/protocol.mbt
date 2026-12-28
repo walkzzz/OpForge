@@ -178,7 +178,7 @@ pub fn initialize_result(params : Json?) -> Json {
       "prompts": { "listChanged": false },
     },
     "serverInfo": { "name": "opforge", "version": @shared.OPFORGE_VERSION },
-    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, ingest or search the local knowledge base, answer questions grounded in knowledge citations, run hybrid lexical/embedding retrieval, list and read knowledge resources, and retrieve the OpForge Agent Skill and Rules prompts.",
+    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, ingest, search, answer, paginate or delete local knowledge documents, run hybrid lexical/embedding retrieval, list and read knowledge resources, and retrieve the OpForge Agent Skill and Rules prompts.",
   }
 }
 
@@ -519,10 +519,26 @@ fn knowledge_hybrid_search_tool() -> Json {
 
 ///|
 fn knowledge_list_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    (
+      "page",
+      integer_property("Page number starting at 1 (default 1, max 100000)", 1),
+    ),
+    (
+      "page_size",
+      integer_property("Documents per page (default 20, max 100)", 1),
+    ),
+    (
+      "tag",
+      string_property(
+        "Exact tag filter applied before pagination (1..64 chars)",
+      ),
+    ),
+  ])
   tool_definition(
     "knowledge_list",
-    "List stored knowledge documents sorted by id.",
-    schema_object(Map([]), []),
+    "List stored knowledge documents sorted by id. Without page/page_size/tag the legacy array is returned; with any option a paginated KnowledgeListPage envelope is returned.",
+    schema_object(properties, []),
   )
 }
 
@@ -534,6 +550,18 @@ fn knowledge_get_tool() -> Json {
   tool_definition(
     "knowledge_get",
     "Get one stored knowledge document including its full content and metadata.",
+    schema_object(properties, ["id"]),
+  )
+}
+
+///|
+fn knowledge_delete_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    ("id", string_property("Knowledge document id to delete")),
+  ])
+  tool_definition(
+    "knowledge_delete",
+    "Delete one stored knowledge document and return the removed document. Missing ids return NOT_FOUND.",
     schema_object(properties, ["id"]),
   )
 }
@@ -591,6 +619,7 @@ pub fn tool_definitions() -> Array[Json] {
     knowledge_hybrid_search_tool(),
     knowledge_list_tool(),
     knowledge_get_tool(),
+    knowledge_delete_tool(),
     suggest_pipeline_tool(),
   ]
 }
@@ -614,6 +643,7 @@ pub fn is_known_tool(name : String) -> Bool {
     | "knowledge_hybrid_search"
     | "knowledge_list"
     | "knowledge_get"
+    | "knowledge_delete"
     | "suggest_pipeline" => true
     _ => false
   }

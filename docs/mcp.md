@@ -1,4 +1,4 @@
-# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具，v0.6.1 增补 Resources/Prompts，v0.6.2 增补工作流建议，v0.6.3 增补 grounded answer/混合检索）
+# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具，v0.6.1 增补 Resources/Prompts，v0.6.2 增补工作流建议，v0.6.3 增补 grounded answer/混合检索，v0.7.0 增补知识库分页/标签过滤与删除）
 
 opforge 提供标准 MCP（Model Context Protocol）服务端，通过 **JSON-RPC 2.0 over stdio** 暴露算子查询、流水线校验、异步运行、状态/日志查询、取消、Worker 状态、本地知识库/RAG/grounded answer/混合检索工具，以及知识 Resources 与 Skill/Rules Prompts，供大模型/Agent 与标准 MCP 客户端调用。
 
@@ -49,7 +49,7 @@ Windows 路径请使用 `mcp.exe` 绝对路径；无 `--data-dir` 参数时使�
 | `initialize` | 返回协商后的 `protocolVersion`（支持 `2025-06-18`/`2025-03-26`/`2024-11-05`，未知回落 `2025-06-18`）、`capabilities.{tools,resources,prompts}`、`serverInfo {name:"opforge", version}`、`instructions` |
 | `notifications/initialized` | 通知，无响应 |
 | `ping` | 返回 `{}` |
-| `tools/list` | 返回 16 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
+| `tools/list` | 返回 17 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
 | `tools/call` | 调用工具，返回 `{content:[{type:"text", text}], isError}` |
 | `resources/list` | 返回持久化知识资源与随包 `knowledge/*.md` 资源（见 §5） |
 | `resources/read` | 按 URI 读取知识资源原文并返回 `{contents:[{uri,mimeType,text}]}`（见 §5） |
@@ -158,9 +158,9 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 {"query":"knowledge search","hits":[{"document_id":"kb-1","title":"OpForge MCP","source":"knowledge/mcp.md","chunk_index":0,"score":3.5,"snippet":"..."}],"total_documents":1,"total_chunks":2}
 ```
 
-### 4.12 `knowledge_list`（0.6.0）
+### 4.12 `knowledge_list`（0.6.0；0.7.0 增补分页/标签过滤）
 
-参数：无（`{}`，拒绝未知字段）。返回按 id 升序的 `Array[KnowledgeDocument]`。损坏文档会跳过并向 stderr 输出诊断，不阻塞其余文档。
+参数：均可选 `page`（整数，1..100000，默认 1）、`page_size`（整数，1..100，默认 20）、`tag`（非空 1..64 字符，按文档 tags 精确过滤后再分页）；拒绝未知字段与错误类型。三者均缺省时保持旧行为返回按 id 升序的 `Array[KnowledgeDocument]`；任一存在时返回 `KnowledgeListPage` 对象：`{documents,total,page,page_size,has_more}`，其中 `total` 为过滤后的匹配总数。非法 page/page_size/tag 返回 `isError` `VALIDATION_ERROR`。损坏文档仍跳过并向 stderr 输出诊断，不阻塞其余文档。
 
 ### 4.13 `knowledge_get`（0.6.0）
 
@@ -189,6 +189,10 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 
 行为：与 `POST /api/v1/knowledge/hybrid-search` 共用 `@runtime.search_knowledge_hybrid`。返回 `KnowledgeSearchResult`；每条 hit 的 `score` 为 `词法分 + alpha * 4.0 * dense`，其中 `dense = 2*dot(a,b)/(||a||²+||b||²)`，向量来自确定性 64 维 hashed embedding（词 token 权重 1.0 + ASCII 长度≥4 的 3-gram 权重 0.5）。排序按融合分降序、`document_id`/`chunk_index` 升序决胜。既有 `knowledge_search` 行为不变。
 
+### 4.17 `knowledge_delete`（0.7.0）
+
+参数：`id`（必填，知识文档 id；拒绝未知/重复参数）。行为：与 `DELETE /api/v1/knowledge/{id}` 共用 `@runtime.delete_knowledge_document`，在数据目录锁内加载并删除 `<data_dir>/knowledge/<id>.json`，成功返回被删除的 `KnowledgeDocument`；不存在返回 `isError` `NOT_FOUND`，非法 id 返回 `VALIDATION_ERROR`。删除后文档不再出现在 `knowledge_list`、`knowledge_search`、`knowledge_hybrid_search`、`knowledge_answer` 引用与 `opforge://knowledge/<id>` 资源中；已保存流水线/运行记录不回溯修改。
+
 ## 5. Resources 与 Prompts（0.6.1）
 
 `initialize` 在 `capabilities` 中声明：
@@ -215,7 +219,7 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 ```
 
 ```json
-{"jsonrpc":"2.0","id":10,"result":{"resources":[{"uri":"opforge://knowledge/kb-demo","name":"knowledge:kb-demo","title":"Demo","description":"OpForge local knowledge document","mimeType":"text/plain"},{"uri":"opforge://knowledge/file/mcp-tools.md","name":"knowledge-file:mcp-tools.md","title":"OpForge MCP 工具与资源参考（16 个工具 + Resources/Prompts）","description":"Shipped OpForge knowledge document","mimeType":"text/markdown"}]}}
+{"jsonrpc":"2.0","id":10,"result":{"resources":[{"uri":"opforge://knowledge/kb-demo","name":"knowledge:kb-demo","title":"Demo","description":"OpForge local knowledge document","mimeType":"text/plain"},{"uri":"opforge://knowledge/file/mcp-tools.md","name":"knowledge-file:mcp-tools.md","title":"OpForge MCP 工具与资源参考（17 个工具 + Resources/Prompts）","description":"Shipped OpForge knowledge document","mimeType":"text/markdown"}]}}
 ```
 
 ### 5.2 `resources/read`
@@ -285,14 +289,14 @@ printf '%s\n' \
 
 - 共享 `operators.json`、`workers.json`、`pipelines/<id>.json`、`runs/<run_id>/...`、`inputs/` 与 `knowledge/<id>.json`。
 - HTTP/CLI 注册的算子、Worker、保存的流水线与运行记录，MCP 重启加载后可见且结果一致（`list_operators`/`worker_list`/`validate_pipeline`/`get_run`/`get_run_logs`）。Worker 注册表每次调用读盘，心跳/摘除跨进程即时可见。
-- 知识库每次 `knowledge_list/knowledge_search/knowledge_get` 读盘，跨进程写入后可直接读取；写入经数据目录锁与临时文件+原子替换。
+- 知识库每次 `knowledge_list/knowledge_search/knowledge_get` 读盘，跨进程写入后可直接读取；写入与删除经数据目录锁，写入采用临时文件+原子替换。
 - 注意：算子列表为启动时内存快照，跨进程写入后需重启 MCP 才能看到新算子；请避免多进程同时写同一数据目录（沿用既有风险约定）。
 
 ## 8. 限制与故障排查
 
 - 仅 stdio 传输；已实现 Resources（仅 `resources/list|read`）与 Prompts（仅 `prompts/list|get`），未实现 Resource 订阅/变更通知、分页 cursor、`resources/templates/list`、二进制 Blob、提示词参数模板与 Sampling/Elicitation。
 - `resources/list` 每次调用实时扫描 `<data_dir>/knowledge/` 与 `<agent_root>/knowledge/`；跨进程入库后无需重启即可见，但依赖正确的 `OPFORGE_AGENT_ROOT`/cwd 才能看到随包知识与提示词。
-- RAG 为本地词法检索（英文小写词 + 中文单字/二元组 + 标题/标签加权），不使用外部 Embedding/向量库/LLM；无删除知识文档工具与后台索引缓存。
+- RAG 为本地词法检索（英文小写词 + 中文单字/二元组 + 标题/标签加权），不使用外部 Embedding/向量库/LLM；0.7.0 已提供分页/标签过滤与删除，但仍无批量删除/清空、更新历史、全文过滤与后台索引缓存。
 - 不暴露算子生成/批量注册端点（`POST /api/v1/operators/generate`、`/batch`，v0.3.3）：MCP 保持只读算子查询契约，仅新增知识库写入工具 `knowledge_ingest`；生成/批量写入请走 REST 或 CLI（见 [operator-generation.md](operator-generation.md)）。
 - 客户端关闭 stdin（EOF）时服务退出，未完成的后台运行会被取消；请保持会话开启直到轮询到终态。
 - 工具输入拒绝未知字段与错误类型；请参考 `tools/list` 返回的 `inputSchema`；资源与提示词参数错误分别返回 `-32602`/`-32002`/`-32603`。

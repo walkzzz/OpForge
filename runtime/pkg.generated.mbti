@@ -35,6 +35,8 @@ pub async fn create_remote_task(String, @shared.RemoteTaskRequest, Int64) -> Res
 
 pub fn data_lock_path(String) -> String
 
+pub async fn delete_knowledge_document(String, String) -> Result[@shared.KnowledgeDocument, @shared.OpforgeError]
+
 pub async fn delete_pipeline(String, String) -> Result[@shared.PipelineDefinition, @shared.OpforgeError]
 
 pub async fn[T : @core.OperatorStore] execute_pipeline_run(T, String, @shared.PipelineDefinition, @shared.ExecutionPlan, String, RunOptions) -> Result[@shared.RunRecord, @shared.OpforgeError]
@@ -74,6 +76,8 @@ pub fn knowledge_dir_path(String) -> String
 pub fn knowledge_file_path(String, String) -> String
 
 pub async fn list_knowledge_documents(String) -> Result[Array[@shared.KnowledgeDocument], @shared.OpforgeError]
+
+pub async fn list_knowledge_page(String, @shared.KnowledgeListOptions) -> Result[@shared.KnowledgeListPage, @shared.OpforgeError]
 
 pub async fn list_pipelines(String) -> Result[Array[@shared.PipelineDefinition], @shared.OpforgeError]
 

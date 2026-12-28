@@ -1,6 +1,6 @@
 ---
 name: opforge
-description: Use OpForge MCP tools to discover operators, suggest draft pipelines from targets with evidence, validate and run pipelines, inspect logs, retrieve citation-grounded knowledge from the local OpForge knowledge base, answer questions with citations, run hybrid lexical/embedding retrieval, read knowledge resources, and load the OpForge Skill/Rules prompts. Use when the user asks about OpForge operators, pipelines, operator generation, MCP integration, knowledge resources, grounded answers, or needs RAG evidence from OpForge documentation.
+description: Use OpForge MCP tools to discover operators, suggest draft pipelines from targets with evidence, validate and run pipelines, inspect logs, retrieve citation-grounded knowledge from the local OpForge knowledge base, answer questions with citations, run hybrid lexical/embedding retrieval, paginate or delete knowledge documents, read knowledge resources, and load the OpForge Skill/Rules prompts. Use when the user asks about OpForge operators, pipelines, operator generation, MCP integration, knowledge resources, grounded answers, or needs RAG evidence from OpForge documentation.
 ---
 
 # OpForge Agent Skill
@@ -16,12 +16,12 @@ description: Use OpForge MCP tools to discover operators, suggest draft pipeline
 
 1. 构建 MCP 服务：在 OpForge 仓库执行 `moon build mcp --target native`。
 2. 将 [mcp.json](mcp.json) 中的可执行文件路径替换为实际绝对路径，把 `--data-dir` 指向 OpForge 数据目录，并设置 `cwd` 与 `OPFORGE_AGENT_ROOT` 为 OpForge 仓库根（或启动服务时当前目录为仓库根）。
-3. 启动后确认 `tools/list` 返回 16 个工具（9 个平台工具 + `knowledge_ingest`、`knowledge_search`、`knowledge_answer`、`knowledge_hybrid_search`、`knowledge_list`、`knowledge_get` + `suggest_pipeline`），`resources/list` 返回知识资源，`prompts/list` 返回 `opforge-skill` 与 `opforge-rules`。
+3. 启动后确认 `tools/list` 返回 17 个工具（9 个平台工具 + `knowledge_ingest`、`knowledge_search`、`knowledge_answer`、`knowledge_hybrid_search`、`knowledge_list`、`knowledge_get`、`knowledge_delete` + `suggest_pipeline`），`resources/list` 返回知识资源，`prompts/list` 返回 `opforge-skill` 与 `opforge-rules`。
 
 ## 工具面
 
 - 平台工具：`list_operators`、`get_operator`、`validate_pipeline`、`run_pipeline`、`get_run`、`get_run_logs`、`cancel_run`、`worker_list`、`worker_heartbeat`。
-- 知识工具：`knowledge_ingest`、`knowledge_search`、`knowledge_answer`、`knowledge_hybrid_search`、`knowledge_list`、`knowledge_get`。
+- 知识工具：`knowledge_ingest`、`knowledge_search`、`knowledge_answer`、`knowledge_hybrid_search`、`knowledge_list`（可选 `page`/`page_size`/`tag`）、`knowledge_get`、`knowledge_delete`。
 - 工作流工具：`suggest_pipeline`（目标 → 算子/组合/RAG 证据 → 草案流水线）。
 
 ## Resources 与 Prompts（v0.6.1）
@@ -34,12 +34,12 @@ description: Use OpForge MCP tools to discover operators, suggest draft pipeline
 
 ## 标准工作流
 
-1. **先检索知识**：涉及 OpForge 文档、边界或用法时，先调用 `knowledge_search`（`query`，可选 `limit` 1..20，默认 5）；需要带引用的直接回答时调用 `knowledge_answer`（`question`，可选 `limit`），需要词法+本地 embedding 融合召回时调用 `knowledge_hybrid_search`（`query`、可选 `limit`/`alpha` 0..1）；需要某篇知识全文时可调用 `knowledge_get`，或对 `resources/list` 中的 URI 调用 `resources/read`。
+1. **先检索知识**：涉及 OpForge 文档、边界或用法时，先调用 `knowledge_search`（`query`，可选 `limit` 1..20，默认 5）；需要带引用的直接回答时调用 `knowledge_answer`（`question`，可选 `limit`），需要词法+本地 embedding 融合召回时调用 `knowledge_hybrid_search`（`query`、可选 `limit`/`alpha` 0..1）；需要某篇知识全文时可调用 `knowledge_get`，或对 `resources/list` 中的 URI 调用 `resources/read`；需要分页或按标签过滤时调用 `knowledge_list`（无参数保持旧数组，带 `page`/`page_size`/`tag` 返回分页对象）。
 2. **核对引用**：回答中引用命中的 `document_id`、`chunk_index`、`source` 与 `snippet`，不要虚构未命中的内容；需要全文时调用 `knowledge_get` 或读取对应 resource。
 3. **核对算子**：用 `list_operators` 找候选，再用 `get_operator` 读取参数 Schema，禁止猜测参数名或默认值。
 4. **先校验后运行**：需要草案时先调用 `suggest_pipeline` 并核对证据，再对返回的 `pipeline` 调用 `validate_pipeline`；校验无误后再调用 `run_pipeline`，记录返回的 `run_id`。
 5. **轮询与收尾**：用 `get_run` 轮询到终态，失败时用 `get_run_logs` 定位；需要中止时调用 `cancel_run`。
-6. **知识入库**：用户提供文档或需要补充语料时，调用 `knowledge_ingest`（`title`、`content`，可选 `id`、`source`、`tags`），或使用 HTTP/CLI 知识管理入口；重复 ID 会更新并保留创建时间。
+6. **知识入库与清理**：用户提供文档或需要补充语料时，调用 `knowledge_ingest`（`title`、`content`，可选 `id`、`source`、`tags`），或使用 HTTP/CLI 知识管理入口；重复 ID 会更新并保留创建时间。需要移除文档时调用 `knowledge_delete`（`id`，缺失返回 `NOT_FOUND`）；删除后该文档不再出现在检索、回答引用与 Resources 中，执行前确认目标 id。
 
 ## 示例：生成算子直接串联
 

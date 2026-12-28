@@ -214,3 +214,96 @@ async test "knowledge store covers validation schema and io failures" {
     }
   })
 }
+
+///|
+async test "knowledge paginated list and delete lifecycle" {
+  with_knowledge_temp_dir(async fn(dir) {
+    let request_a : @shared.KnowledgeIngestRequest = {
+      id: Some("kb-a"),
+      title: "Lifecycle",
+      source: None,
+      tags: Some(["agent"]),
+      content: "alpha lifecycle content",
+    }
+    let request_b : @shared.KnowledgeIngestRequest = {
+      id: Some("kb-b"),
+      title: "Lifecycle",
+      source: None,
+      tags: Some(["ops"]),
+      content: "beta lifecycle content",
+    }
+    let request_c : @shared.KnowledgeIngestRequest = {
+      id: Some("kb-c"),
+      title: "Lifecycle",
+      source: None,
+      tags: Some(["agent"]),
+      content: "gamma lifecycle content",
+    }
+    for request in [request_a, request_b, request_c] {
+      match ingest_knowledge_document(dir, request, 10L) {
+        Ok(_) => ()
+        Err(error) => abort("ingest failed: \{error.message}")
+      }
+    }
+
+    let options_one = match
+      @shared.validate_knowledge_list_options(Some(1), Some(2), None) {
+      Ok(options) => options
+      Err(error) => abort("options failed: \{error.message}")
+    }
+    let page_one = match list_knowledge_page(dir, options_one) {
+      Ok(page) => page
+      Err(error) => abort("page one failed: \{error.message}")
+    }
+    assert_eq(page_one.total, 3)
+    assert_eq(page_one.page, 1)
+    assert_eq(page_one.page_size, 2)
+    assert_eq(page_one.has_more, true)
+    assert_eq(page_one.documents.length(), 2)
+    assert_eq(page_one.documents[0].id, "kb-a")
+    assert_eq(page_one.documents[1].id, "kb-b")
+
+    let agent_options = match
+      @shared.validate_knowledge_list_options(Some(2), Some(1), Some("agent")) {
+      Ok(options) => options
+      Err(error) => abort("options failed: \{error.message}")
+    }
+    let agent_page = match list_knowledge_page(dir, agent_options) {
+      Ok(page) => page
+      Err(error) => abort("agent page failed: \{error.message}")
+    }
+    assert_eq(agent_page.total, 2)
+    assert_eq(agent_page.documents.length(), 1)
+    assert_eq(agent_page.documents[0].id, "kb-c")
+    assert_eq(agent_page.has_more, false)
+
+    let deleted = match delete_knowledge_document(dir, "kb-a") {
+      Ok(document) => document
+      Err(error) => abort("delete failed: \{error.message}")
+    }
+    assert_eq(deleted.id, "kb-a")
+    let exists_after = @fs.exists(knowledge_file_path(dir, "kb-a")) catch {
+      _ => true
+    }
+    assert_true(!exists_after)
+    let listed = match list_knowledge_documents(dir) {
+      Ok(documents) => documents
+      Err(error) => abort("list failed: \{error.message}")
+    }
+    assert_eq(listed.length(), 2)
+    let searched = match search_knowledge(dir, "alpha", 5) {
+      Ok(result) => result
+      Err(error) => abort("search failed: \{error.message}")
+    }
+    assert_eq(searched.total_documents, 2)
+    assert_eq(searched.hits.length(), 0)
+    match delete_knowledge_document(dir, "kb-a") {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::NotFound)
+      Ok(_) => abort("expected repeated delete not found")
+    }
+    match delete_knowledge_document(dir, "../escape") {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Ok(_) => abort("expected invalid delete id validation")
+    }
+  })
+}

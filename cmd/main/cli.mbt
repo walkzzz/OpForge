@@ -83,7 +83,9 @@ pub enum CliOperation {
   KnowledgeAnswer(@shared.KnowledgeAnswerRequest)
   KnowledgeHybridSearch(@shared.KnowledgeHybridSearchRequest)
   KnowledgeList
+  KnowledgeListPage(@shared.KnowledgeListOptions)
   KnowledgeGet(String)
+  KnowledgeDelete(String)
 }
 
 ///|
@@ -361,8 +363,15 @@ fn knowledge_command() -> @argparse.Command {
         ),
       ],
     ),
-    @argparse.Command("list", about="List stored knowledge documents"),
+    @argparse.Command("list", about="List stored knowledge documents", options=[
+      cli_option("page", "page", "Page number starting at 1"),
+      cli_option("page_size", "page-size", "Documents per page (1..100)"),
+      cli_option("tag", "tag", "Exact tag filter"),
+    ]),
     @argparse.Command("get", about="Get one stored knowledge document", positionals=[
+      cli_positional("id", "Knowledge document id"),
+    ]),
+    @argparse.Command("delete", about="Delete one stored knowledge document", positionals=[
       cli_positional("id", "Knowledge document id"),
     ]),
   ])
@@ -987,6 +996,35 @@ fn parse_knowledge_hybrid_search(
 }
 
 ///|
+fn parse_knowledge_list(
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  let page = match parse_optional_int(leaf, "page", "page") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  let page_size = match parse_optional_int(leaf, "page_size", "page-size") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  let tag = match value_of(leaf, "tag") {
+    None => None
+    Some(raw) =>
+      match trim_non_empty(Some(raw)) {
+        Some(value) => Some(value)
+        None => return Err("tag must not be empty")
+      }
+  }
+  if page is None && page_size is None && tag is None {
+    return Ok(KnowledgeList)
+  }
+  match @shared.validate_knowledge_list_options(page, page_size, tag) {
+    Err(error) => Err(error.message)
+    Ok(options) => Ok(KnowledgeListPage(options))
+  }
+}
+
+///|
 fn parse_knowledge_operation(
   subcommand : String,
   leaf : @argparse.Matches,
@@ -1000,11 +1038,16 @@ fn parse_knowledge_operation(
     "search" => parse_knowledge_search(leaf)
     "answer" => parse_knowledge_answer(leaf)
     "hybrid-search" => parse_knowledge_hybrid_search(leaf)
-    "list" => Ok(KnowledgeList)
+    "list" => parse_knowledge_list(leaf)
     "get" =>
       match parse_single_id(leaf) {
         Err(message) => Err(message)
         Ok(id) => Ok(KnowledgeGet(id))
+      }
+    "delete" =>
+      match parse_single_id(leaf) {
+        Err(message) => Err(message)
+        Ok(id) => Ok(KnowledgeDelete(id))
       }
     _ => Err("unknown knowledge command: \{subcommand}")
   }
@@ -1328,8 +1371,27 @@ fn build_knowledge_http_request(
         ),
       )
     KnowledgeList => Ok(CliHttpRequest::new("GET", "/api/v1/knowledge", ""))
+    KnowledgeListPage(options) => {
+      let query : Array[(String, String)] = [
+        ("page", "\{options.page}"),
+        ("page_size", "\{options.page_size}"),
+      ]
+      match options.tag {
+        Some(tag) => query.push(("tag", tag))
+        None => ()
+      }
+      Ok(
+        CliHttpRequest::new(
+          "GET",
+          query_path("/api/v1/knowledge/page", query),
+          "",
+        ),
+      )
+    }
     KnowledgeGet(id) =>
       Ok(CliHttpRequest::new("GET", "/api/v1/knowledge/\{id}", ""))
+    KnowledgeDelete(id) =>
+      Ok(CliHttpRequest::new("DELETE", "/api/v1/knowledge/\{id}", ""))
     _ => Err("not a knowledge operation")
   }
 }
@@ -1467,7 +1529,9 @@ pub fn build_http_request(
     | KnowledgeAnswer(_)
     | KnowledgeHybridSearch(_)
     | KnowledgeList
-    | KnowledgeGet(_) => build_knowledge_http_request(operation, file_body)
+    | KnowledgeListPage(_)
+    | KnowledgeGet(_)
+    | KnowledgeDelete(_) => build_knowledge_http_request(operation, file_body)
   }
 }
 
@@ -2051,6 +2115,34 @@ fn format_knowledge_list_body(body : String) -> String {
 }
 
 ///|
+fn format_knowledge_page_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.KnowledgeListPage]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(page) => {
+          let builder = StringBuilder()
+          builder.write_string(
+            "total: \{page.total} page: \{page.page} page_size: \{page.page_size} has_more: \{page.has_more}",
+          )
+          for document in page.documents {
+            builder.write_string(
+              "\n\{document.id} \{document.title} chunks=\{document.chunk_count}",
+            )
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
 fn format_knowledge_search_body(body : String) -> String {
   let response : @shared.ApiResponse[@shared.KnowledgeSearchResult]? = Some(
     @json.from_json(@json.parse(body)),
@@ -2122,9 +2214,10 @@ fn format_knowledge_answer_body(body : String) -> String {
 fn format_workflow_human(operation : CliOperation, body : String) -> String? {
   match operation {
     PipelineSuggest(_) => Some(format_pipeline_suggestion_body(body))
-    KnowledgeIngest(_) | KnowledgeGet(_) =>
+    KnowledgeIngest(_) | KnowledgeGet(_) | KnowledgeDelete(_) =>
       Some(format_knowledge_document_body(body))
     KnowledgeList => Some(format_knowledge_list_body(body))
+    KnowledgeListPage(_) => Some(format_knowledge_page_body(body))
     KnowledgeSearch(_) | KnowledgeHybridSearch(_) =>
       Some(format_knowledge_search_body(body))
     KnowledgeAnswer(_) => Some(format_knowledge_answer_body(body))

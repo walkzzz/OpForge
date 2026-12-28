@@ -1,15 +1,43 @@
 # Changelog
 
-本文件记录 opforge 的所有重要变更，格式遵循 Keep a Changelog，版本号遵循迭代计划（0.1.x 见 [roadmap.md](roadmap.md)，0.2.x 见 [roadmap-0.2.md](roadmap-0.2.md)，0.3.x 见 [roadmap-0.3.md](roadmap-0.3.md)，0.4.x 见 [roadmap-0.4.md](roadmap-0.4.md)，0.5.x 见 [roadmap-0.5.md](roadmap-0.5.md)，0.6.x 见 [roadmap-0.6.md](roadmap-0.6.md)）。
+本文件记录 opforge 的所有重要变更，格式遵循 Keep a Changelog，版本号遵循迭代计划（0.1.x 见 [roadmap.md](roadmap.md)，0.2.x 见 [roadmap-0.2.md](roadmap-0.2.md)，0.3.x 见 [roadmap-0.3.md](roadmap-0.3.md)，0.4.x 见 [roadmap-0.4.md](roadmap-0.4.md)，0.5.x 见 [roadmap-0.5.md](roadmap-0.5.md)，0.6.x 见 [roadmap-0.6.md](roadmap-0.6.md)，0.7.x 见 [roadmap-0.7.md](roadmap-0.7.md)）。
 
 ## [Unreleased]
 
 ### Planned
 
-- 0.6.x 后续候选：见 `roadmap-0.6.md`
+- 0.7.x 后续候选：见 `roadmap-0.7.md`
 - 0.5.x 后续候选：流水线级输出重命名/自动改名、更多算子模板等（未承诺），见 `roadmap-0.5.md`
 - 远程 Worker 鉴权/TLS、真实远程调度等（未承诺），见 `roadmap-0.4.md` 与 `docs/known-issues.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.7.0] - 0.7.x Sprint 27：知识库生命周期治理
+
+### Added
+
+- `shared/knowledge.mbt`：`KnowledgeListOptions` / `KnowledgeListPage` 模型、常量（默认页大小 20、最大页大小 100、最大页号 100000）、`validate_knowledge_list_options` 与纯函数 `paginate_knowledge_documents`（标签精确过滤后稳定切页）
+- 运行时：`list_knowledge_page` 与数据目录锁内 `delete_knowledge_document`（缺失 404、非法 id 校验、返回被删文档）
+- REST：`GET /api/v1/knowledge/page?page=&page_size=&tag=`（返回 `KnowledgeListPage`）与 `DELETE /api/v1/knowledge/{id}`（200 返回被删 `KnowledgeDocument`）；`page` 作为保留字不作文档 id；旧 `GET /api/v1/knowledge` 保持返回全部文档数组
+- MCP：`knowledge_list` 新增可选 `page`/`page_size`/`tag`（无参数仍返回旧数组，任一分页/过滤参数存在时返回 `KnowledgeListPage`）；新增第 17 个工具 `knowledge_delete(id)`，`tools/list` 返回 17 个工具（9 平台 + 7 知识 + `suggest_pipeline`）
+- CLI：`opforge knowledge list [--page N] [--page-size N] [--tag T]`（无选项保持旧路径/输出）与 `opforge knowledge delete <id>`
+- 测试与 e2e：分页/标签过滤/删除全分支单测与 REST/MCP/CLI 集成测试；`scripts/e2e.sh` 校验分页 HTTP/MCP 逐字段一致、删除后 GET/重复删除 404、检索清理与 MCP Resources 不可读
+- 文档与规格：`roadmap-0.7.md`、`specs/027-sprint-0.7.0-knowledge-lifecycle/`、`sprints-0.7/sprint-0.7.0.md`、`docs/quality/sprint-0.7.0.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.7.0`
+- `backend/{router,app,workflow_api}.mbt`、`mcp/{protocol,tools}.mbt`、`cmd/main/cli.mbt`：接入知识分页、标签过滤与删除
+- 活动文档与 Agent Skill/随包知识语料同步工具面 17 与知识治理契约
+
+### Compatibility
+
+- 公开接口仅 additive：无分页参数时 REST `GET /api/v1/knowledge` 与 MCP `knowledge_list` 的旧数组形状不变；`SCHEMA_VERSION="1.0"` 与知识持久化布局不变
+- 删除仅移除 `<data_dir>/knowledge/<id>.json`；已保存流水线/运行记录不回溯修改（RAG 证据为生成时快照）
+
+### Known boundaries
+
+- 无批量删除/清空、删除确认、知识更新历史/版本、全文过滤、后台索引缓存或倒排索引
+- 分页列表按 id 升序并在内存中过滤切片；`page` 保留为路由字，不可作为知识文档 id
 
 ## [0.6.3] - 0.6.x Sprint 26：可选模型适配与混合检索
 

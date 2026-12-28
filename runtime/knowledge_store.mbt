@@ -243,6 +243,59 @@ pub async fn ingest_knowledge_document(
 }
 
 ///|
+/// List one filtered/paginated slice of persisted knowledge documents.
+pub async fn list_knowledge_page(
+  data_dir : String,
+  options : @shared.KnowledgeListOptions,
+) -> Result[@shared.KnowledgeListPage, @shared.OpforgeError] {
+  let documents = match list_knowledge_documents(data_dir) {
+    Ok(documents) => documents
+    Err(error) => return Err(error)
+  }
+  Ok(@shared.paginate_knowledge_documents(documents, options))
+}
+
+///|
+async fn delete_knowledge_document_unlocked(
+  data_dir : String,
+  id : String,
+) -> Result[@shared.KnowledgeDocument, @shared.OpforgeError] {
+  let document = match load_knowledge_document(data_dir, id) {
+    Ok(document) => document
+    Err(error) => return Err(error)
+  }
+  let path = knowledge_file_path(data_dir, id)
+  @fs.remove(path, allow_missing=true) catch {
+    _ =>
+      return Err(
+        @shared.OpforgeError::internal(
+          "failed to delete knowledge document '\{id}'",
+        ),
+      )
+  }
+  Ok(document)
+}
+
+///|
+/// Delete one persisted knowledge document under the data-directory lock and
+/// return the removed document. Missing or invalid ids return structured errors.
+pub async fn delete_knowledge_document(
+  data_dir : String,
+  id : String,
+) -> Result[@shared.KnowledgeDocument, @shared.OpforgeError] {
+  if !@shared.is_valid_knowledge_id(id) {
+    return Err(
+      @shared.OpforgeError::validation(
+        "invalid knowledge id '\{id}': allowed characters are [A-Za-z0-9._-], must not start with '.' or contain '..', and must be 1..128 characters",
+      ),
+    )
+  }
+  with_data_lock(data_dir, () => {
+    delete_knowledge_document_unlocked(data_dir, id)
+  })
+}
+
+///|
 /// Search persisted knowledge documents through the local lexical RAG scorer.
 pub async fn search_knowledge(
   data_dir : String,

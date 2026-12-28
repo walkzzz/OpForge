@@ -1,6 +1,6 @@
-# OpForge Agent 能力交付（v0.6.3）
+# OpForge Agent 能力交付（v0.7.0）
 
-OpForge 0.6.3 在 0.6.0–0.6.2 的基础上新增可选模型适配与混合检索：**MCP + Skills + Rules + 知识库 + 本地 RAG + MCP Resources/Prompts + 目标驱动流水线草案建议 + 知识库 REST/CLI 管理入口 + grounded answer + 混合检索**。Agent 可通过 MCP stdio 或 HTTP/CLI 使用同一套算子、流水线、知识检索与建议能力；默认不需要额外模型密钥或外部服务，外部 LLM 适配器仅在显式配置时启用。
+OpForge 0.7.0 在 0.6.x 基础上新增知识库生命周期治理：**MCP + Skills + Rules + 知识库 + 本地 RAG + MCP Resources/Prompts + 目标驱动流水线草案建议 + 知识库 REST/CLI 管理入口 + grounded answer + 混合检索 + 分页/标签过滤 + 知识删除**。Agent 可通过 MCP stdio 或 HTTP/CLI 使用同一套算子、流水线、知识检索与建议能力；默认不需要额外模型密钥或外部服务，外部 LLM 适配器仅在显式配置时启用。
 
 ## 交付物
 
@@ -10,24 +10,31 @@ OpForge 0.6.3 在 0.6.0–0.6.2 的基础上新增可选模型适配与混合检
 | `skills/opforge/rules.md` | Agent 硬规则：工具真实优先、引用可追溯、先校验后运行、隐私与能力边界 |
 | `skills/opforge/mcp.json` | MCP 客户端配置示例（替换绝对路径、`cwd` 与数据目录） |
 | `knowledge/*.md` | 随仓库交付的知识库语料（概览、MCP 工具、算子/流水线、规则），同时作为 MCP Resources 暴露 |
-| `mcp/` | MCP stdio 服务：16 个工具（含 `suggest_pipeline`、`knowledge_answer`、`knowledge_hybrid_search`） + `resources/list|read` + `prompts/list|get` |
-| `shared/knowledge.mbt` | 知识文档模型、分块、分词、排序、snippet 与混合检索纯函数 |
+| `mcp/` | MCP stdio 服务：17 个工具（含 `suggest_pipeline`、`knowledge_answer`、`knowledge_hybrid_search`、`knowledge_delete`） + `resources/list|read` + `prompts/list|get` |
+| `shared/knowledge.mbt` | 知识文档模型、列表分页/标签过滤、分块、分词、排序、snippet 与混合检索纯函数 |
 | `shared/model.mbt` | grounded answer/混合检索请求模型、确定性本地 hashing embedding、相似度、抽取式回答与引用上下文 |
 | `shared/workflow.mbt` | 目标匹配、组合/RAG 证据聚合与确定性流水线草案纯函数 |
-| `runtime/knowledge_store.mbt` | 知识库持久化与词法检索（`<data_dir>/knowledge/<id>.json`） |
+| `runtime/knowledge_store.mbt` | 知识库持久化、分页读取、锁内删除与词法检索（`<data_dir>/knowledge/<id>.json`） |
 | `runtime/knowledge_model.mbt` | 可选 OpenAI-compatible LLM 适配、本地回退、grounded answer 与混合检索编排 |
 | `runtime/workflow.mbt` | 活跃算子/已保存流水线/RAG 证据编排，供 HTTP 与 MCP 共用 |
 | `roadmap-0.6.md` | 0.6.x Agent 能力路线（0.6.2 工作流与 REST/CLI、0.6.3 可选 LLM/混合检索） |
+| `roadmap-0.7.md` | 0.7.x 知识库治理与 Agent 运维路线（0.7.0 分页/标签过滤/删除） |
 
 ## 接入步骤
 
 1. 构建：`moon build mcp --target native`，产物为 `_build/native/debug/build/mcp/mcp.exe`（Windows）或 `_build/native/debug/build/mcp/mcp`。
 2. 配置：复制 `skills/opforge/mcp.json` 到客户端配置，修改 `command` 绝对路径、`cwd`、`OPFORGE_AGENT_ROOT` 与 `--data-dir` 数据目录。
-3. 启动后调用 `initialize`，确认 `capabilities` 同时包含 `tools`、`resources`、`prompts`；调用 `tools/list` 应看到 16 个工具，调用 `resources/list` 与 `prompts/list` 应看到知识资源与 `opforge-skill`/`opforge-rules`。
+3. 启动后调用 `initialize`，确认 `capabilities` 同时包含 `tools`、`resources`、`prompts`；调用 `tools/list` 应看到 17 个工具，调用 `resources/list` 与 `prompts/list` 应看到知识资源与 `opforge-skill`/`opforge-rules`。
 4. 把 `knowledge/` 下文档通过 `knowledge_ingest` 入库（可批量导入并自定义 `source` 与 `tags`），再用 `knowledge_search` 检索；需要引用回答时调用 `knowledge_answer`，需要词法+本地 embedding 融合召回时调用 `knowledge_hybrid_search`。随包 `knowledge/*.md` 无需入库即可通过 `resources/read` 读取。HTTP 后端与 CLI 也提供等价的 `/api/v1/knowledge` 与 `opforge knowledge ...` 管理入口。
 5. Agent 可直接 `prompts/get` 获取 Skill/Rules 原文作为会话约束，或用 `resources/read` 读取持久化知识全文。
 6. 需要从自然语言目标起草流水线时调用 `suggest_pipeline`（或 `pipeline suggest` / `POST /api/v1/pipelines/suggest`），检查返回证据后把 `pipeline` 先校验再运行。
 7. 需要生成式回答时显式配置 `OPFORGE_LLM_PROVIDER=openai-compatible`、`OPFORGE_LLM_BASE_URL`、`OPFORGE_LLM_MODEL`（可选 `OPFORGE_LLM_API_KEY`）；不配置则 `knowledge_answer` 自动返回本地抽取式答案。
+
+## 知识库生命周期治理（0.7.0）
+
+- **分页与标签过滤**：`knowledge_list` 可选 `page`（1..100000，默认 1）、`page_size`（1..100，默认 20）、`tag`（精确匹配文档 tags，1..64 字符）；无参数保持旧数组，带任一参数返回 `KnowledgeListPage {documents,total,page,page_size,has_more}`。REST 使用 `GET /api/v1/knowledge/page?page=&page_size=&tag=`，CLI 使用 `opforge knowledge list --page N --page-size N --tag T`；无选项的 CLI `knowledge list` 继续调用旧端点和旧格式。`page` 为知识路由保留字。
+- **删除**：`knowledge_delete` / `DELETE /api/v1/knowledge/{id}` / `opforge knowledge delete <id>` 在数据目录锁内删除 `knowledge/<id>.json` 并返回被删 `KnowledgeDocument`；缺失返回 `NOT_FOUND`，非法 id 返回 `VALIDATION_ERROR`。删除后文档从列表、分页、词法/混合检索、grounded answer 引用与 MCP Resource `opforge://knowledge/<id>` 中一致消失；已保存流水线/运行记录不回溯修改。
+- **兼容性**：旧 `GET /api/v1/knowledge`、无参 `knowledge_list`、既有 6 个知识工具与 9 个平台工具保持不变；工具面 17（9 平台 + 7 知识 + `suggest_pipeline`），`SCHEMA_VERSION="1.0"` 不变。
 
 ## 可选模型适配与混合检索（0.6.3）
 
@@ -67,14 +74,14 @@ OpForge 0.6.3 在 0.6.0–0.6.2 的基础上新增可选模型适配与混合检
 
 ## 校验与错误
 
-- 知识 ID：1..128 字符，仅 `[A-Za-z0-9._-]`，不以 `.` 开头，不含 `..`。
+- 知识 ID：1..128 字符，仅 `[A-Za-z0-9._-]`，不以 `.` 开头，不含 `..`；分页 `page` 1..100000、`page_size` 1..100、`tag` 1..64 字符（精确过滤）。
 - 标题 1..200 字符；正文 1..200000 字符；来源 ≤500 字符；标签最多 20 个、每个 1..64 字符。
 - 查询/question 非空且 ≤1000 字符；`limit` 取 1..20，默认 5；混合检索 `alpha` 取 0..1，默认 0.5。
 - 非法输入返回 `VALIDATION_ERROR`；不存在返回 `NOT_FOUND`；损坏文件返回 `INTERNAL_ERROR`。
 
 ## 当前边界
 
-- 知识管理入口已对齐 REST/CLI/MCP（0.6.2），grounded answer 与混合检索已接入 REST/MCP/CLI（0.6.3），但仍无删除接口、列表分页或后台索引；建议器只使用本地词法与已保存流水线证据，不调用 LLM，草案不自动落盘。
+- 知识管理入口已对齐 REST/CLI/MCP（0.6.2），grounded answer 与混合检索已接入 REST/MCP/CLI（0.6.3），分页/标签过滤与删除已接入 REST/MCP/CLI（0.7.0）；仍无批量删除/清空、更新历史、全文过滤或后台索引缓存；建议器只使用本地词法与已保存流水线证据，不调用 LLM，草案不自动落盘。
 - 外部 LLM 适配仅支持显式配置的 OpenAI-compatible `/chat/completions` HTTP 端点，无流式、工具调用、重试与多 Provider SDK；本地 embedding 为确定性 hashed 特征而非语义模型，无向量索引/ANN。
 - 仅 MCP stdio；Resources 不支持 `subscribe`/`listChanged` 通知与分页 cursor，Prompts 不支持参数化模板与 Sampling/Elicitation；HTTP/SSE 与 LLM 对话运行时仍不在本版本范围。
 - `resources/list` 每次扫描 `<agent_root>/knowledge/` 与 `<data_dir>/knowledge/`，无缓存；`OPFORGE_AGENT_ROOT`/`cwd` 不正确时随包资源与提示词不可用（持久化知识资源仍可用）。

@@ -98,7 +98,9 @@ pub enum CliOperation {
   KnowledgeAnswer(@shared.KnowledgeAnswerRequest)
   KnowledgeHybridSearch(@shared.KnowledgeHybridSearchRequest)
   KnowledgeList
+  KnowledgeListPage(@shared.KnowledgeListOptions)
   KnowledgeGet(String)
+  KnowledgeDelete(String)
 }
 
 #derive(Eq, @debug.Debug)

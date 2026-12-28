@@ -299,3 +299,155 @@ test "knowledge ordering covers identical and prefix id tie breaks" {
   assert_eq(result.hits[4].document_id, "doc-a")
   assert_eq(result.hits[5].document_id, "doc-b")
 }
+
+///|
+test "knowledge list options validate pagination and tag" {
+  match @shared.validate_knowledge_list_options(None, None, None) {
+    Ok(options) => {
+      assert_eq(options.page, 1)
+      assert_eq(options.page_size, @shared.DEFAULT_KNOWLEDGE_PAGE_SIZE)
+      assert_eq(options.tag, None)
+    }
+    Err(_) => assert_true(false)
+  }
+  match
+    @shared.validate_knowledge_list_options(Some(3), Some(7), Some(" agent ")) {
+    Ok(options) => {
+      assert_eq(options.page, 3)
+      assert_eq(options.page_size, 7)
+      assert_eq(options.tag, Some("agent"))
+    }
+    Err(_) => assert_true(false)
+  }
+  let bad_inputs : Array[(Int32?, Int32?, String?)] = [
+    (Some(0), None, None),
+    (Some(100001), None, None),
+    (None, Some(0), None),
+    (None, Some(101), None),
+    (None, None, Some("   ")),
+    (None, None, Some("x".repeat(65))),
+  ]
+  for input in bad_inputs {
+    match @shared.validate_knowledge_list_options(input.0, input.1, input.2) {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Ok(_) => assert_true(false)
+    }
+  }
+}
+
+///|
+test "knowledge pagination filters tags and slices deterministically" {
+  let make = fn(
+    id : String,
+    tags : Array[String],
+  ) -> @shared.KnowledgeDocument {
+    match
+      @shared.build_knowledge_document(
+        {
+          id: None,
+          title: "Page",
+          source: None,
+          tags: Some(tags),
+          content: "page content",
+        },
+        id,
+        0L,
+        0L,
+      ) {
+      Ok(document) => document
+      Err(error) => abort("build page doc failed: \{error.message}")
+    }
+  }
+  let documents = [
+    make("kb-1", ["agent", "rag"]),
+    make("kb-2", ["ops"]),
+    make("kb-3", ["agent"]),
+    make("kb-4", ["agent"]),
+    make("kb-5", ["ops"]),
+  ]
+  let filtered = match
+    @shared.validate_knowledge_list_options(Some(2), Some(2), Some("agent")) {
+    Ok(options) => options
+    Err(_) => abort("expected valid options")
+  }
+  let page = @shared.paginate_knowledge_documents(documents, filtered)
+  assert_eq(page.total, 3)
+  assert_eq(page.page, 2)
+  assert_eq(page.page_size, 2)
+  assert_eq(page.has_more, false)
+  assert_eq(page.documents.length(), 1)
+  assert_eq(page.documents[0].id, "kb-4")
+  let all = match @shared.validate_knowledge_list_options(Some(1), None, None) {
+    Ok(options) => options
+    Err(_) => abort("expected default page")
+  }
+  let first = @shared.paginate_knowledge_documents(documents, all)
+  assert_eq(first.total, 5)
+  assert_eq(first.documents.length(), 5)
+  assert_eq(first.has_more, false)
+  let beyond = match
+    @shared.validate_knowledge_list_options(Some(9), Some(2), Some("agent")) {
+    Ok(options) => options
+    Err(_) => abort("expected valid options")
+  }
+  let empty = @shared.paginate_knowledge_documents(documents, beyond)
+  assert_eq(empty.total, 3)
+  assert_eq(empty.documents.length(), 0)
+  assert_eq(empty.has_more, false)
+  let roundtrip : @shared.KnowledgeListPage = @json.from_json(
+    @json.parse(page.to_json().stringify()),
+  )
+  assert_eq(roundtrip, page)
+}
+
+///|
+test "knowledge pagination handles 25 tagged documents across pages" {
+  let documents : Array[@shared.KnowledgeDocument] = []
+  for index in 1..<=25 {
+    let id = "kb-\{index}"
+    let tags = if index % 2 == 1 { ["agent"] } else { ["ops"] }
+    match
+      @shared.build_knowledge_document(
+        {
+          id: None,
+          title: "Tagged",
+          source: None,
+          tags: Some(tags),
+          content: "tagged page content",
+        },
+        id,
+        0L,
+        0L,
+      ) {
+      Ok(document) => documents.push(document)
+      Err(error) => abort("build 25 doc failed: \{error.message}")
+    }
+  }
+  let page1_options = match
+    @shared.validate_knowledge_list_options(Some(1), Some(10), Some("agent")) {
+    Ok(options) => options
+    Err(_) => abort("expected valid page1 options")
+  }
+  let page1 = @shared.paginate_knowledge_documents(documents, page1_options)
+  assert_eq(page1.total, 13)
+  assert_eq(page1.page, 1)
+  assert_eq(page1.page_size, 10)
+  assert_eq(page1.has_more, true)
+  assert_eq(page1.documents.length(), 10)
+  assert_eq(page1.documents[0].id, "kb-1")
+  assert_eq(page1.documents[9].id, "kb-19")
+  let page2_options = match
+    @shared.validate_knowledge_list_options(Some(2), Some(10), Some("agent")) {
+    Ok(options) => options
+    Err(_) => abort("expected valid page2 options")
+  }
+  let page2 = @shared.paginate_knowledge_documents(documents, page2_options)
+  assert_eq(page2.total, 13)
+  assert_eq(page2.page, 2)
+  assert_eq(page2.page_size, 10)
+  assert_eq(page2.has_more, false)
+  assert_eq(page2.documents.length(), 3)
+  assert_eq(page2.documents[0].id, "kb-21")
+  assert_eq(page2.documents[1].id, "kb-23")
+  assert_eq(page2.documents[2].id, "kb-25")
+}

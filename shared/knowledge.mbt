@@ -141,6 +141,64 @@ pub extend KnowledgeSearchResult with @moonbitlang/core/json.FromJson::{
 }
 
 ///|
+/// Default number of knowledge documents returned per page.
+pub const DEFAULT_KNOWLEDGE_PAGE_SIZE : Int32 = 20
+
+///|
+/// Maximum configurable knowledge list page size.
+pub const MAX_KNOWLEDGE_PAGE_SIZE : Int32 = 100
+
+///|
+/// Maximum configurable knowledge list page number.
+pub const MAX_KNOWLEDGE_PAGE : Int32 = 100000
+
+///|
+/// Normalized options for paginated knowledge listing.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeListOptions {
+  page : Int32
+  page_size : Int32
+  tag : String?
+}
+
+///|
+pub extend KnowledgeListOptions with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeListOptions with Debug::{to_repr}
+
+///|
+pub extend KnowledgeListOptions with ToJson::{to_json}
+
+///|
+pub extend KnowledgeListOptions with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+/// One page of stored knowledge documents plus filtered total metadata.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeListPage {
+  documents : Array[KnowledgeDocument]
+  total : Int32
+  page : Int32
+  page_size : Int32
+  has_more : Bool
+}
+
+///|
+pub extend KnowledgeListPage with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeListPage with Debug::{to_repr}
+
+///|
+pub extend KnowledgeListPage with ToJson::{to_json}
+
+///|
+pub extend KnowledgeListPage with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
 fn is_knowledge_id_char(code : UInt16) -> Bool {
   (code >= 'a' && code <= 'z') ||
   (code >= 'A' && code <= 'Z') ||
@@ -164,6 +222,86 @@ pub fn is_valid_knowledge_id(value : String) -> Bool {
     }
   }
   true
+}
+
+///|
+/// Validate and normalize knowledge list paging/tag options.
+pub fn validate_knowledge_list_options(
+  page : Int32?,
+  page_size : Int32?,
+  tag : String?,
+) -> Result[KnowledgeListOptions, OpforgeError] {
+  let resolved_page = match page {
+    Some(value) => value
+    None => 1
+  }
+  if resolved_page < 1 || resolved_page > MAX_KNOWLEDGE_PAGE {
+    return Err(
+      OpforgeError::validation(
+        "knowledge list page must be 1..\{MAX_KNOWLEDGE_PAGE}",
+      ),
+    )
+  }
+  let resolved_page_size = match page_size {
+    Some(value) => value
+    None => DEFAULT_KNOWLEDGE_PAGE_SIZE
+  }
+  if resolved_page_size < 1 || resolved_page_size > MAX_KNOWLEDGE_PAGE_SIZE {
+    return Err(
+      OpforgeError::validation(
+        "knowledge list page_size must be 1..\{MAX_KNOWLEDGE_PAGE_SIZE}",
+      ),
+    )
+  }
+  let resolved_tag = match tag {
+    None => None
+    Some(raw) => {
+      let trimmed = raw.trim().to_owned()
+      if trimmed.is_empty() || trimmed.length() > 64 {
+        return Err(
+          OpforgeError::validation(
+            "knowledge list tag must be 1..64 non-empty characters",
+          ),
+        )
+      }
+      Some(trimmed)
+    }
+  }
+  Ok({ page: resolved_page, page_size: resolved_page_size, tag: resolved_tag, })
+}
+
+///|
+/// Filter documents by optional exact tag and slice one deterministic page.
+/// Input order is preserved; `total` counts all matching documents.
+pub fn paginate_knowledge_documents(
+  documents : Array[KnowledgeDocument],
+  options : KnowledgeListOptions,
+) -> KnowledgeListPage {
+  let matched : Array[KnowledgeDocument] = []
+  for document in documents {
+    let tag_matches = match options.tag {
+      Some(tag) => document.tags.contains(tag)
+      None => true
+    }
+    if tag_matches {
+      matched.push(document)
+    }
+  }
+  let total = matched.length()
+  let start = (options.page - 1) * options.page_size
+  let page_documents : Array[KnowledgeDocument] = []
+  let mut index = start
+  while index < total && page_documents.length() < options.page_size {
+    page_documents.push(matched[index])
+    index = index + 1
+  }
+  {
+    documents: page_documents,
+    total,
+    page: options.page,
+    page_size: options.page_size,
+    has_more: index < total,
+  }
 }
 
 ///|

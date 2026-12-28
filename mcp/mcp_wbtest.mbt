@@ -292,7 +292,7 @@ test "mcp protocol parsing and version negotiation" {
 ///|
 test "mcp tool definitions and param schema derivation" {
   let defs = tool_definitions()
-  assert_eq(defs.length(), 16)
+  assert_eq(defs.length(), 17)
   let names : Array[String] = []
   for def in defs {
     match def {
@@ -313,7 +313,7 @@ test "mcp tool definitions and param schema derivation" {
     "list_operators", "get_operator", "validate_pipeline", "run_pipeline", "get_run",
     "get_run_logs", "cancel_run", "worker_list", "worker_heartbeat", "knowledge_ingest",
     "knowledge_search", "knowledge_answer", "knowledge_hybrid_search", "knowledge_list",
-    "knowledge_get", "suggest_pipeline",
+    "knowledge_get", "knowledge_delete", "suggest_pipeline",
   ])
   for name in names {
     assert_true(is_known_tool(name))
@@ -489,7 +489,7 @@ async test "mcp server handshake listing and error mapping" {
         handle_rpc_line(group, store, mcp_rpc_line(3, "tools/list", None)),
       )
       match mcp_response_result(list_response) {
-        { "tools": Array(tools), .. } => assert_eq(tools.length(), 16)
+        { "tools": Array(tools), .. } => assert_eq(tools.length(), 17)
         _ => abort("missing tools list")
       }
       let unknown_method = mcp_parse_response(
@@ -1465,6 +1465,29 @@ async test "mcp knowledge ingest search list and get roundtrip" {
         }
         _ => abort("expected knowledge array")
       }
+      let paged = call_tool(group, store, "knowledge_list", {
+        "page": 1,
+        "page_size": 1,
+        "tag": "mcp",
+      })
+      assert_true(!paged.is_error)
+      match paged.payload {
+        {
+          "documents": Array(items),
+          "total": Number(total, ..),
+          "page": Number(page, ..),
+          "page_size": Number(page_size, ..),
+          "has_more": False,
+          ..
+        } => {
+          assert_eq(total.to_int(), 1)
+          assert_eq(page.to_int(), 1)
+          assert_eq(page_size.to_int(), 1)
+          assert_eq(items.length(), 1)
+          assert_true(items[0] is { "id": "kb-mcp", .. })
+        }
+        _ => abort("unexpected knowledge page: \{paged.payload.stringify()}")
+      }
       let got = call_tool(group, store, "knowledge_get", { "id": "kb-mcp" })
       assert_true(!got.is_error)
       assert_true(
@@ -1484,6 +1507,17 @@ async test "mcp knowledge ingest search list and get roundtrip" {
       }
       let bad_args = call_tool(group, store, "knowledge_list", { "x": 1 })
       assert_true(bad_args.is_error)
+      let bad_page = call_tool(group, store, "knowledge_list", { "page": 0 })
+      assert_true(bad_page.is_error)
+      assert_true(
+        bad_page.payload is { "error": { "code": "VALIDATION_ERROR", .. }, .. },
+      )
+      let bad_page_type = call_tool(group, store, "knowledge_list", {
+        "page_size": "many",
+      })
+      assert_true(bad_page_type.is_error)
+      let bad_tag = call_tool(group, store, "knowledge_list", { "tag": "   " })
+      assert_true(bad_tag.is_error)
       let bad_tags = call_tool(group, store, "knowledge_ingest", {
         "title": "Bad Tags",
         "tags": ["ok", 1],
@@ -1552,6 +1586,70 @@ async test "mcp knowledge ingest search list and get roundtrip" {
       assert_true(bad_get_missing.is_error)
       let bad_get_type = call_tool(group, store, "knowledge_get", { "id": 9 })
       assert_true(bad_get_type.is_error)
+      let bad_delete_extra = call_tool(group, store, "knowledge_delete", {
+        "id": "kb-mcp",
+        "extra": 1,
+      })
+      assert_true(bad_delete_extra.is_error)
+      let bad_delete_missing = call_tool(group, store, "knowledge_delete", {})
+      assert_true(bad_delete_missing.is_error)
+      let bad_delete_type = call_tool(group, store, "knowledge_delete", {
+        "id": 3,
+      })
+      assert_true(bad_delete_type.is_error)
+      let deleted = call_tool(group, store, "knowledge_delete", {
+        "id": "kb-mcp",
+      })
+      assert_true(!deleted.is_error)
+      assert_true(
+        deleted.payload
+        is { "id": "kb-mcp", "title": "OpForge MCP Knowledge", .. },
+      )
+      let deleted_exists = @fs.exists(
+        @runtime.knowledge_file_path(dir, "kb-mcp"),
+      ) catch {
+        _ => true
+      }
+      assert_true(!deleted_exists)
+      let after_delete_list = call_tool(group, store, "knowledge_list", {})
+      assert_true(!after_delete_list.is_error)
+      match after_delete_list.payload {
+        Array(items) => assert_eq(items.length(), 0)
+        _ => abort("expected empty knowledge array after delete")
+      }
+      let after_delete_search = call_tool(group, store, "knowledge_search", {
+        "query": "knowledge",
+      })
+      assert_true(!after_delete_search.is_error)
+      match after_delete_search.payload {
+        { "hits": Array(hits), "total_documents": Number(docs, ..), .. } => {
+          assert_eq(docs.to_int(), 0)
+          assert_eq(hits.length(), 0)
+        }
+        _ => abort("unexpected post-delete search payload")
+      }
+      let repeated_delete = call_tool(group, store, "knowledge_delete", {
+        "id": "kb-mcp",
+      })
+      assert_true(repeated_delete.is_error)
+      assert_true(
+        repeated_delete.payload is { "error": { "code": "NOT_FOUND", .. }, .. },
+      )
+      let resource_after_delete = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_rpc_line(
+            15,
+            "resources/read",
+            Some({ "uri": "opforge://knowledge/kb-mcp" }),
+          ),
+        ),
+      )
+      assert_eq(
+        mcp_response_error_code(resource_after_delete),
+        RPC_RESOURCE_NOT_FOUND,
+      )
     })
   })
 }

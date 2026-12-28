@@ -212,8 +212,60 @@ async fn handle_knowledge_hybrid_search(
 }
 
 ///|
+fn parse_knowledge_list_options(
+  raw_path : String,
+) -> Result[@shared.KnowledgeListOptions, @shared.OpforgeError] {
+  let params = parse_query_map(raw_path)
+  let page = match parse_pagination_value(params, "page", 1) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let page_size = match
+    parse_pagination_value(
+      params,
+      "page_size",
+      @shared.DEFAULT_KNOWLEDGE_PAGE_SIZE,
+    ) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  @shared.validate_knowledge_list_options(
+    Some(page),
+    Some(page_size),
+    optional_query_value(params, "tag"),
+  )
+}
+
+///|
+async fn handle_knowledge_page(
+  store : @runtime.FileOperatorStore,
+  raw_path : String,
+) -> HttpResponseSpec {
+  let options = match parse_knowledge_list_options(raw_path) {
+    Err(error) => return error_response(error)
+    Ok(options) => options
+  }
+  match @runtime.list_knowledge_page(store.data_dir(), options) {
+    Err(error) => error_response(error)
+    Ok(page) => success_response(200, "OK", page)
+  }
+}
+
+///|
+async fn handle_knowledge_delete(
+  store : @runtime.FileOperatorStore,
+  id : String,
+) -> HttpResponseSpec {
+  match @runtime.delete_knowledge_document(store.data_dir(), id) {
+    Err(error) => error_response(error)
+    Ok(document) => success_response(200, "OK", document)
+  }
+}
+
+///|
 async fn handle_knowledge_route(
   route : Route,
+  raw_path : String,
   conn : @http.ServerConnection,
   store : @runtime.FileOperatorStore,
 ) -> HttpResponseSpec {
@@ -224,6 +276,7 @@ async fn handle_knowledge_route(
         Ok(body) => handle_knowledge_ingest(store, body)
       }
     ListKnowledge => handle_knowledge_list(store)
+    ListKnowledgePage => handle_knowledge_page(store, raw_path)
     SearchKnowledge =>
       match read_request_body(conn) {
         Err(error) => error_response(error)
@@ -240,6 +293,7 @@ async fn handle_knowledge_route(
         Ok(body) => handle_knowledge_hybrid_search(store, body)
       }
     GetKnowledge(id) => handle_knowledge_get(store, id)
+    DeleteKnowledge(id) => handle_knowledge_delete(store, id)
     _ => internal_error_response()
   }
 }

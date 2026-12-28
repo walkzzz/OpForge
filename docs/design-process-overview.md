@@ -1,6 +1,6 @@
-# OpForge 各版本设计过程概要（0.1.0–0.6.3）
+# OpForge 各版本设计过程概要（0.1.0–0.7.0）
 
-- 覆盖范围：`v0.1.0` 基线至 `v0.6.3`（Sprint 26）全部已发布版本，共 28 个版本条目。
+- 覆盖范围：`v0.1.0` 基线至 `v0.7.0`（Sprint 27）全部已发布版本，共 29 个版本条目。
 - 文档目的：把散落在规格包 `plan.md`、Sprint 文档、`CHANGELOG.md` 与质量报告中的设计背景、设计过程、关键取舍和边界收拢到一处，便于追溯「为什么这样设计」以及各版本之间的演进关系。
 - 阅读边界：本文是**设计过程概要**，不是完整规格或实现文档；字段、契约、验收细节以对应规格包与正式文档为准。
 
@@ -38,6 +38,7 @@
 | `0.6.1` | Sprint 24 | MCP Resources & Prompts | 标准 MCP 客户端可发现知识资源与 Skill/Rules 提示词；能力协商 additive、URI 白名单与无参数提示词 | [plan](../specs/024-sprint-0.6.1-mcp-resources-prompts/plan.md) |
 | `0.6.2` | Sprint 25 | Agent 工作流与网关对齐 | 目标→算子/组合/RAG 证据→确定性流水线草案；知识 REST/CLI 与 MCP 共用运行时；HTTP/MCP 行为一致 | [plan](../specs/025-sprint-0.6.2-agent-workflow-gateway/plan.md) |
 | `0.6.3` | Sprint 26 | 可选模型适配与混合检索 | 显式配置的 OpenAI-compatible 适配层与本地抽取式回答；确定性 hashed embedding 混合检索；REST/MCP/CLI 一致 | [plan](../specs/026-sprint-0.6.3-model-adapter-hybrid-retrieval/plan.md) |
+| `0.7.0` | Sprint 27 | 知识库生命周期治理 | 知识列表分页/标签精确过滤与锁内删除；旧数组/旧 schema 兼容，删除后检索/回答/Resources 一致清理 | [plan](../specs/027-sprint-0.7.0-knowledge-lifecycle/plan.md) |
 
 ### 1.2 设计主线
 
@@ -240,7 +241,7 @@
 
 ---
 
-## 7. 0.6.x：Agent 知识库、RAG、Skill 与 MCP Resources/Prompts 交付
+## 7. Agent 能力与知识库治理交付（0.6.x–0.7.x）
 
 ### 0.6.0 Agent 知识库与 RAG 检索底座
 
@@ -269,6 +270,13 @@
 - **设计过程**：在 `shared/model.mbt` 定义 `KnowledgeAnswerRequest`/`KnowledgeAnswer`/`KnowledgeHybridSearchRequest` 及校验、确定性 64 维 hashed embedding、相似度、抽取式回答与引用上下文；在 `shared/knowledge.mbt` 新增 `search_knowledge_documents_hybrid`，融合词法分与 `alpha * 4.0 * dense`；在 `runtime/knowledge_model.mbt` 增加环境配置加载、OpenAI-compatible `/chat/completions` 请求构造与响应解析、无命中/未配置本地回退，以及 `answer_knowledge_question`/`search_knowledge_hybrid`。后端新增 `POST /api/v1/knowledge/answer` 与 `/hybrid-search`；MCP 新增 `knowledge_answer`、`knowledge_hybrid_search`（工具面 14→16）；CLI 新增 `knowledge answer|hybrid-search`。
 - **关键决策**：外部适配器只在 `OPFORGE_LLM_PROVIDER=openai-compatible` 且 `OPFORGE_LLM_BASE_URL`/`OPFORGE_LLM_MODEL` 合法时启用，未配置直接返回带 `warnings` 的 `local-extractive` 抽取式回答；外部请求/响应错误返回 `INTERNAL_ERROR`，不静默降级；混合检索独立成路由/工具，不改变既有 `knowledge_search`，`alpha=0` 可退化为纯词法；本地 embedding 只用确定性哈希特征（词 token + ASCII 3-gram），跨 target 可复现。
 - **边界与影响**：本地 embedding 非语义模型，无向量库/ANN/外部 Embedding 服务；外部 LLM 仅非流式 `/chat/completions`，无工具调用、重试与多 Provider SDK；既有知识检索、14 个既有工具（9 平台 + 4 知识 + `suggest_pipeline`）、REST/CLI 与 `SCHEMA_VERSION="1.0"` 保持兼容；新增接口、工具与 CLI 均为 additive。
+
+### 0.7.0 知识库生命周期治理
+
+- **问题与约束**：0.6.x 知识库只能整表读取和增改、无法删除单条文档，也缺少分页/标签过滤，语料增长后客户端需拉取全部文档且无法轮换过期条目；同时必须保持旧 `GET /api/v1/knowledge`、无参 `knowledge_list` 与 `SCHEMA_VERSION="1.0"` 行为不变，避免破坏已有 Agent/CLI。
+- **设计过程**：在 `shared/knowledge.mbt` 定义 `KnowledgeListOptions`/`KnowledgeListPage` 与边界校验、纯函数 `paginate_knowledge_documents`（先按 tag 精确过滤再稳定切片，返回 `total`/`has_more`）；在 `runtime/knowledge_store.mbt` 新增 `list_knowledge_page` 与数据目录锁内 `delete_knowledge_document`（校验 id、缺失 404、删除并返回被删文档）。后端新增 `GET /api/v1/knowledge/page` 与 `DELETE /api/v1/knowledge/{id}`，`page` 作为保留字；MCP `knowledge_list` 加可选 `page`/`page_size`/`tag`（无参数保持旧数组，任一存在返回分页对象），新增 `knowledge_delete`（工具面 16→17）；CLI 新增 `knowledge list --page/--page-size/--tag`（无选项保持旧路径/格式）与 `knowledge delete`。e2e 增加分页 HTTP/MCP 逐字段一致、删除后 GET/重复删除 404、检索清理与删除后 MCP Resource 返回 `-32002`。
+- **关键决策**：分页/过滤不改变旧端点响应类型，新增专用 `/page` 路由与「有参数才返回分页对象」的 MCP 契约以保持 additive；分页与删除均为确定性、离线、无索引缓存的内存/磁盘操作，删除沿用数据目录锁避免与并发写冲突；删除只影响后续读取，已保存流水线/运行中的 RAG 证据快照不回溯修改；删除后检索/回答/Resources 因每次读盘而自然一致，无需额外缓存失效机制。
+- **边界与影响**：提供单条删除与标签精确过滤分页，仍无批量删除/清空、删除确认、更新历史/版本、全文过滤、配额与后台索引缓存；`page` 保留为路由字。工具面 17（9 平台 + 7 知识 + `suggest_pipeline`）；旧 REST/CLI/MCP 无参数行为、既有 16 工具与 `SCHEMA_VERSION="1.0"` 保持兼容；新增接口/工具/CLI 均为 additive。
 
 ---
 
@@ -301,6 +309,7 @@
 | `0.6.1` | 标准 MCP 客户端只能调工具，知识/Skill/Rules 缺少能力发现与资源读取入口 | 新增 `resources/list|read` 与 `prompts/list|get`，能力协商 additive；URI 仅两类白名单、扁平安全文件名、无参数提示词；既有 13 工具与知识 schema 零回归 |
 | `0.6.2` | 知识库仅 MCP 可访问，且缺少从目标到可运行流水线的证据驱动入口 | 新增共享建议器与运行时编排、`POST /api/v1/pipelines/suggest`/MCP `suggest_pipeline`/CLI `pipeline suggest`，知识 REST/CLI 与 MCP 共用实现；e2e 贯通建议→校验→运行并校验 HTTP/MCP 逐字段一致 |
 | `0.6.3` | 知识能力只有词法检索与证据片段，缺少可拔插模型适配与融合召回，且需避免默认外部依赖 | 新增显式配置 LLM 适配层与本地 `local-extractive` 回退、确定性本地 hashed embedding 混合检索、REST/MCP/CLI 三形态及 HTTP/MCP 一致性 e2e；既有词法检索与 14 工具零回归 |
+| `0.7.0` | 知识库只能整表读取和增改，无单条删除/分页过滤，语料增长后无法治理 | 新增分页/标签过滤与锁内单条删除，新增 `/knowledge/page`、`DELETE /knowledge/{id}`、MCP `knowledge_delete` 与 CLI 选项；保留旧数组端点与 schema，e2e 校验分页一致与删除后检索/Resources 清理 |
 
 ### 8.3 维护规则
 

@@ -245,6 +245,88 @@ grep -q '"valid":true' "$DATA/suggest-validate.json"
 grep -q '"id":"run-suggest-e2e"' "$DATA/suggest-run.json"
 "$CLI" --server "$BASE" run get run-suggest-e2e | grep -q "status=succeeded"
 
+echo "==> knowledge pagination and deletion lifecycle (0.7.0)"
+cat >"$DATA/kb-life-1.json" <<'EOF'
+{
+  "id": "kb-life-1",
+  "title": "Lifecycle One",
+  "source": "docs/lifecycle.md",
+  "tags": ["lifecycle"],
+  "content": "lifecycle alpha queue"
+}
+EOF
+cat >"$DATA/kb-life-2.json" <<'EOF'
+{
+  "id": "kb-life-2",
+  "title": "Lifecycle Two",
+  "source": "docs/lifecycle.md",
+  "tags": ["lifecycle"],
+  "content": "deleted lifecycle beacon"
+}
+EOF
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-life-1.json" --json >/dev/null
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-life-2.json" --json >/dev/null
+"$CLI" --server "$BASE" knowledge list --page 1 --page-size 1 --tag lifecycle --json >"$DATA/kb-life-page1.json"
+python - "$DATA/kb-life-page1.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert data["total"] == 2, data
+assert data["page"] == 1 and data["page_size"] == 1 and data["has_more"] is True, data
+assert [d["id"] for d in data["documents"]] == ["kb-life-1"], data["documents"]
+print("knowledge page one ok:", data["total"])
+PY
+"$CLI" --server "$BASE" knowledge list --page 2 --page-size 1 --tag lifecycle --json >"$DATA/kb-life-page2.json"
+python - "$DATA/kb-life-page2.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert data["total"] == 2, data
+assert data["page"] == 2 and data["has_more"] is False, data
+assert [d["id"] for d in data["documents"]] == ["kb-life-2"], data["documents"]
+print("knowledge page two ok:", data["total"])
+PY
+"$CLI" --server "$BASE" knowledge list --page 2 --page-size 1 --tag lifecycle >"$DATA/kb-life-page2.txt"
+grep -Fq "total: 2 page: 2 page_size: 1 has_more: false" "$DATA/kb-life-page2.txt"
+if "$CLI" --server "$BASE" knowledge list --page 0 >"$DATA/kb-life-bad-page.txt" 2>&1; then
+  echo "expected invalid knowledge page to fail" >&2
+  exit 1
+fi
+grep -Fq "knowledge list page must be 1..100000" "$DATA/kb-life-bad-page.txt"
+"$CLI" --server "$BASE" knowledge delete kb-life-2 --json >"$DATA/kb-life-delete.json"
+grep -q '"id":"kb-life-2"' "$DATA/kb-life-delete.json"
+if "$CLI" --server "$BASE" knowledge get kb-life-2 --json >"$DATA/kb-life-get-deleted.txt" 2>&1; then
+  echo "expected deleted knowledge get to fail" >&2
+  exit 1
+fi
+grep -Fq "NOT_FOUND" "$DATA/kb-life-get-deleted.txt"
+if "$CLI" --server "$BASE" knowledge delete kb-life-2 --json >"$DATA/kb-life-delete-again.txt" 2>&1; then
+  echo "expected repeated knowledge delete to fail" >&2
+  exit 1
+fi
+grep -Fq "NOT_FOUND" "$DATA/kb-life-delete-again.txt"
+"$CLI" --server "$BASE" knowledge search "deleted lifecycle beacon" --limit 5 --json >"$DATA/kb-life-search-after.json"
+python - "$DATA/kb-life-search-after.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert all(hit["document_id"] != "kb-life-2" for hit in data["hits"]), data["hits"]
+print("deleted knowledge search cleanup ok:", len(data["hits"]))
+PY
+"$CLI" --server "$BASE" knowledge list --page 1 --page-size 10 --tag lifecycle --json >"$DATA/kb-life-after.json"
+python - "$DATA/kb-life-after.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert data["total"] == 1, data
+assert [d["id"] for d in data["documents"]] == ["kb-life-1"], data["documents"]
+print("knowledge delete list cleanup ok:", data["total"])
+PY
+
 echo "==> parallel run with bounded concurrency"
 cat >"$DATA/parallel-pipeline.json" <<'EOF'
 {
@@ -1167,6 +1249,69 @@ for call_id, rest_path, label in (
     assert rest_payload["data"] == mcp_data, (label, rest_payload["data"], mcp_data)
     print(f"http/mcp {label} consistency ok")
 PY
+
+# Knowledge lifecycle governance (0.7.0): pagination/tag parity, delete and resource cleanup.
+send_mcp '{"jsonrpc":"2.0","id":34,"method":"tools/call","params":{"name":"knowledge_list","arguments":{"page":1,"page_size":1,"tag":"e2e"}}}'
+wait_mcp_id 34
+grep -F '"id":34,' "$DATA/mcp.out" | grep -Fq 'has_more'
+grep -F '"id":34,' "$DATA/mcp.out" | grep -Fq 'kb-e2e'
+send_mcp '{"jsonrpc":"2.0","id":35,"method":"tools/call","params":{"name":"knowledge_list","arguments":{"page":0}}}'
+wait_mcp_id 35
+grep -F '"id":35,' "$DATA/mcp.out" | grep -Fq 'VALIDATION_ERROR'
+"$CLI" --server "$BASE" knowledge list --page 1 --page-size 1 --tag e2e --json >"$DATA/kb-page-consistency.json"
+python - "$DATA/mcp.out" "$DATA/kb-page-consistency.json" <<'PY'
+import json, sys
+responses = {}
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 34:
+            responses[34] = obj
+assert 34 in responses, "missing MCP response id 34"
+result = responses[34]["result"]
+assert not result.get("isError"), result
+mcp_data = json.loads(result["content"][0]["text"])
+rest_payload = json.load(open(sys.argv[2], encoding="utf-8"))
+assert rest_payload["ok"], rest_payload
+assert rest_payload["data"] == mcp_data, (rest_payload["data"], mcp_data)
+print("http/mcp knowledge_list consistency ok")
+PY
+send_mcp '{"jsonrpc":"2.0","id":36,"method":"tools/call","params":{"name":"knowledge_delete","arguments":{"id":"kb-e2e"}}}'
+wait_mcp_id 36
+grep -F '"id":36,' "$DATA/mcp.out" | grep -Fq 'kb-e2e'
+if grep -F '"id":36,' "$DATA/mcp.out" | grep -Fq '"isError":true'; then
+  echo "expected MCP knowledge_delete success" >&2
+  exit 1
+fi
+if "$CLI" --server "$BASE" knowledge get kb-e2e --json >"$DATA/kb-e2e-deleted.txt" 2>&1; then
+  echo "expected CLI to observe MCP knowledge delete" >&2
+  exit 1
+fi
+grep -Fq "NOT_FOUND" "$DATA/kb-e2e-deleted.txt"
+send_mcp '{"jsonrpc":"2.0","id":37,"method":"resources/read","params":{"uri":"opforge://knowledge/kb-e2e"}}'
+wait_mcp_id 37
+grep -F '"id":37,' "$DATA/mcp.out" | grep -Fq -- '-32002'
+send_mcp '{"jsonrpc":"2.0","id":38,"method":"tools/call","params":{"name":"knowledge_ingest","arguments":{"id":"kb-e2e-resource-cleanup","title":"Resource Cleanup","tags":["cleanup"],"content":"resource cleanup marker"}}}'
+wait_mcp_id 38
+grep -F '"id":38,' "$DATA/mcp.out" | grep -Fq 'kb-e2e-resource-cleanup'
+send_mcp '{"jsonrpc":"2.0","id":39,"method":"resources/read","params":{"uri":"opforge://knowledge/kb-e2e-resource-cleanup"}}'
+wait_mcp_id 39
+grep -F '"id":39,' "$DATA/mcp.out" | grep -Fq 'resource cleanup marker'
+send_mcp '{"jsonrpc":"2.0","id":40,"method":"tools/call","params":{"name":"knowledge_delete","arguments":{"id":"kb-e2e-resource-cleanup"}}}'
+wait_mcp_id 40
+if grep -F '"id":40,' "$DATA/mcp.out" | grep -Fq '"isError":true'; then
+  echo "expected cleanup delete success" >&2
+  exit 1
+fi
+send_mcp '{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"knowledge_list","arguments":{"page":1,"page_size":10,"tag":"cleanup"}}}'
+wait_mcp_id 41
+grep -F '"id":41,' "$DATA/mcp.out" | grep -Fq '"total\":0' || grep -F '"id":41,' "$DATA/mcp.out" | grep -Fq '"total":0'
 
 exec 3>&-
 wait "$MCP_PID" || true

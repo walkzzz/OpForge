@@ -1280,9 +1280,40 @@ test "cli knowledge commands parse build and format" {
     "limit must be an integer",
   )
   assert_eq(require_build(KnowledgeList, None).path, "/api/v1/knowledge")
+  let list_page_op = require_operation([
+    "knowledge", "list", "--page", "2", "--page-size", "1", "--tag", "agent",
+  ])
+  assert_eq(
+    list_page_op,
+    KnowledgeListPage({ page: 2, page_size: 1, tag: Some("agent"), }),
+  )
+  let list_page_req = require_build(list_page_op, None)
+  assert_eq(list_page_req.http_method, "GET")
+  assert_eq(
+    list_page_req.path,
+    "/api/v1/knowledge/page?page=2&page_size=1&tag=agent",
+  )
+  assert_eq(
+    expect_cli_failure(["knowledge", "list", "--page", "0"]),
+    "knowledge list page must be 1..100000",
+  )
+  assert_eq(
+    expect_cli_failure(["knowledge", "list", "--page-size", "many"]),
+    "page-size must be an integer",
+  )
+  assert_eq(
+    expect_cli_failure(["knowledge", "list", "--tag", " "]),
+    "tag must not be empty",
+  )
   let get_req = require_build(KnowledgeGet("kb-1"), None)
   assert_eq(get_req.http_method, "GET")
   assert_eq(get_req.path, "/api/v1/knowledge/kb-1")
+  let delete_op = require_operation(["knowledge", "delete", "kb-1"])
+  assert_eq(delete_op, KnowledgeDelete("kb-1"))
+  let delete_req = require_build(delete_op, None)
+  assert_eq(delete_req.http_method, "DELETE")
+  assert_eq(delete_req.path, "/api/v1/knowledge/kb-1")
+  assert_eq(delete_req.body, "")
   let doc : @shared.KnowledgeDocument = {
     schema_version: "1.0",
     id: "kb-1",
@@ -1302,6 +1333,28 @@ test "cli knowledge commands parse build and format" {
   let list_body = @json.ToJson::to_json(@shared.ApiResponse::success([doc])).stringify()
   assert_true(
     format_success_human(KnowledgeList, list_body).contains("total: 1"),
+  )
+  let page_model : @shared.KnowledgeListPage = {
+    documents: [doc],
+    total: 3,
+    page: 2,
+    page_size: 1,
+    has_more: true,
+  }
+  let page_body = @json.ToJson::to_json(
+    @shared.ApiResponse::success(page_model),
+  ).stringify()
+  let page_text = format_success_human(
+    KnowledgeListPage({ page: 2, page_size: 1, tag: Some("agent"), }),
+    page_body,
+  )
+  assert_true(
+    page_text.contains("total: 3 page: 2 page_size: 1 has_more: true"),
+  )
+  assert_true(page_text.contains("kb-1 Doc One chunks=1"))
+  assert_eq(
+    format_success_human(KnowledgeDelete("kb-1"), doc_body),
+    "knowledge kb-1: Doc One (chunks=1, updated_at_ms=2)",
   )
   let result : @shared.KnowledgeSearchResult = {
     query: "text",

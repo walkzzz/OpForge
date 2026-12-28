@@ -35,6 +35,16 @@ async test "workflow and knowledge REST gateway end to end" {
     )
     assert_eq(ingest_header.code, 200)
     assert_true(ingest_body.text().contains("\"id\":\"kb-api\""))
+    let (ingest_two_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge",
+      "{\"id\":\"kb-api-2\",\"title\":\"Agent Notes\",\"content\":\"agent lifecycle alpha\",\"tags\":[\"text\",\"agent\"]}",
+    )
+    assert_eq(ingest_two_header.code, 200)
+    let (ingest_three_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge",
+      "{\"id\":\"kb-api-3\",\"title\":\"Delete Me\",\"content\":\"deleted lifecycle marker\",\"tags\":[\"agent\"]}",
+    )
+    assert_eq(ingest_three_header.code, 200)
     let (list_header, list_body) = @http.get("\{base}/api/v1/knowledge")
     assert_eq(list_header.code, 200)
     assert_true(list_body.text().contains("kb-api"))
@@ -156,5 +166,90 @@ async test "workflow and knowledge REST gateway end to end" {
       "\{base}/api/v1/knowledge/hybrid-search",
     )
     assert_eq(hybrid_get_header.code, 405)
+    let (page_header, page_body) = @http.get(
+      "\{base}/api/v1/knowledge/page?page=1&page_size=2",
+    )
+    assert_eq(page_header.code, 200)
+    let parsed_page : @shared.ApiResponse[@shared.KnowledgeListPage] = @json.from_json(
+      @json.parse(page_body.text()),
+    )
+    match parsed_page.data {
+      Some(page) => {
+        assert_eq(page.total, 3)
+        assert_eq(page.page, 1)
+        assert_eq(page.page_size, 2)
+        assert_eq(page.has_more, true)
+        assert_eq(page.documents.length(), 2)
+        assert_eq(page.documents[0].id, "kb-api")
+        assert_eq(page.documents[1].id, "kb-api-2")
+      }
+      None => abort("expected knowledge page")
+    }
+    let (tag_header, tag_body) = @http.get(
+      "\{base}/api/v1/knowledge/page?page=1&page_size=1&tag=agent",
+    )
+    assert_eq(tag_header.code, 200)
+    let parsed_tag : @shared.ApiResponse[@shared.KnowledgeListPage] = @json.from_json(
+      @json.parse(tag_body.text()),
+    )
+    match parsed_tag.data {
+      Some(page) => {
+        assert_eq(page.total, 2)
+        assert_eq(page.has_more, true)
+        assert_eq(page.documents.length(), 1)
+        assert_eq(page.documents[0].id, "kb-api-2")
+      }
+      None => abort("expected tagged knowledge page")
+    }
+    let (bad_page_header, bad_page_body) = @http.get(
+      "\{base}/api/v1/knowledge/page?page=0",
+    )
+    assert_eq(bad_page_header.code, 400)
+    assert_true(bad_page_body.text().contains("VALIDATION_ERROR"))
+    let (bad_page_size_header, _) = @http.get(
+      "\{base}/api/v1/knowledge/page?page_size=101",
+    )
+    assert_eq(bad_page_size_header.code, 400)
+    let (bad_page_int_header, _) = @http.get(
+      "\{base}/api/v1/knowledge/page?page=abc",
+    )
+    assert_eq(bad_page_int_header.code, 400)
+    let long_tag = "x".repeat(65)
+    let long_url = "\{base}/api/v1/knowledge/page?tag=\{long_tag}"
+    let (bad_tag_header, _) = @http.get(long_url)
+    assert_eq(bad_tag_header.code, 400)
+    let (page_post_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge/page",
+      "{}",
+    )
+    assert_eq(page_post_header.code, 405)
+    let delete_url = "\{base}/api/v1/knowledge/kb-api-3"
+    let (delete_header, delete_body) = @http.request_text(
+      @http.RequestMethod::Delete,
+      delete_url,
+      "",
+    )
+    assert_eq(delete_header.code, 200)
+    assert_true(delete_body.text().contains("\"id\":\"kb-api-3\""))
+    let (get_deleted_header, _) = @http.get(delete_url)
+    assert_eq(get_deleted_header.code, 404)
+    let (delete_again_header, delete_again_body) = @http.request_text(
+      @http.RequestMethod::Delete,
+      delete_url,
+      "",
+    )
+    assert_eq(delete_again_header.code, 404)
+    assert_true(delete_again_body.text().contains("NOT_FOUND"))
+    let (deleted_search_header, deleted_search_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/search",
+      "{\"query\":\"deleted lifecycle marker\"}",
+    )
+    assert_eq(deleted_search_header.code, 200)
+    assert_true(!deleted_search_body.text().contains("kb-api-3"))
+    let (after_delete_page_header, after_delete_page_body) = @http.get(
+      "\{base}/api/v1/knowledge/page?page=1&page_size=10",
+    )
+    assert_eq(after_delete_page_header.code, 200)
+    assert_true(!after_delete_page_body.text().contains("kb-api-3"))
   })
 }

@@ -267,7 +267,7 @@ fn tool_list_operators(
     Err(message) => return tool_validation(message)
     Ok(value) => value
   }
-  let tag = match opt_trimmed_string_field(obj, "tag") {
+  let tag = match opt_string_field(obj, "tag") {
     Err(message) => return tool_validation(message)
     Ok(value) => value
   }
@@ -712,12 +712,55 @@ async fn tool_knowledge_list(
   store : @runtime.FileOperatorStore,
   obj : Map[String, Json],
 ) -> ToolOutcome {
-  match ensure_allowed_arguments(obj, []) {
+  match ensure_allowed_arguments(obj, ["page", "page_size", "tag"]) {
     Err(message) => return tool_validation(message)
     Ok(_) => ()
   }
-  match @runtime.list_knowledge_documents(store.data_dir()) {
-    Ok(documents) => tool_ok(@json.ToJson::to_json(documents))
+  let page = match opt_int_field(obj, "page") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let page_size = match opt_int_field(obj, "page_size") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let tag = match opt_string_field(obj, "tag") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  if page is Some(_) || page_size is Some(_) || tag is Some(_) {
+    let options = match
+      @shared.validate_knowledge_list_options(page, page_size, tag) {
+      Err(error) => return tool_of_error(error)
+      Ok(options) => options
+    }
+    match @runtime.list_knowledge_page(store.data_dir(), options) {
+      Ok(result) => tool_ok(@json.ToJson::to_json(result))
+      Err(error) => tool_of_error(error)
+    }
+  } else {
+    match @runtime.list_knowledge_documents(store.data_dir()) {
+      Ok(documents) => tool_ok(@json.ToJson::to_json(documents))
+      Err(error) => tool_of_error(error)
+    }
+  }
+}
+
+///|
+async fn tool_knowledge_delete(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["id"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let id = match required_trimmed_string_field(obj, "id") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  match @runtime.delete_knowledge_document(store.data_dir(), id) {
+    Ok(document) => tool_ok(@json.ToJson::to_json(document))
     Err(error) => tool_of_error(error)
   }
 }
@@ -799,6 +842,7 @@ async fn call_extended_tool(
     "knowledge_hybrid_search" => Some(tool_knowledge_hybrid_search(store, obj))
     "knowledge_list" => Some(tool_knowledge_list(store, obj))
     "knowledge_get" => Some(tool_knowledge_get(store, obj))
+    "knowledge_delete" => Some(tool_knowledge_delete(store, obj))
     "suggest_pipeline" => Some(tool_suggest_pipeline(store, obj))
     _ => None
   }
