@@ -2,6 +2,8 @@
 
 基线：v0.6.3（`560a2881`）。0.6.x 已交付知识库/RAG、MCP Resources/Prompts、工作流建议、可选 LLM 适配与混合检索；0.7.x 聚焦知识库生命周期治理与后续 Agent 运维闭环。
 
+状态：Sprint 27 已于 2026-12-28 交付（v0.7.0，主提交 `dca4bb7`；[规格](specs/027-sprint-0.7.0-knowledge-lifecycle/spec.md)、[验证](specs/027-sprint-0.7.0-knowledge-lifecycle/verification.md)、[质量报告](docs/quality/sprint-0.7.0.md)）。
+
 | Sprint | 版本 | 主题 | 核心交付 | 退出标志 |
 | --- | --- | --- | --- | --- |
 | 27 | 0.7.0 | 知识库生命周期治理 | 知识列表分页/标签过滤（`KnowledgeListOptions`/`KnowledgeListPage`、`GET /api/v1/knowledge/page`、MCP `knowledge_list` 可选分页参数、CLI `knowledge list --page/--page-size/--tag`）；知识删除（`DELETE /api/v1/knowledge/{id}`、MCP `knowledge_delete`、CLI `knowledge delete`）；删除后列表/检索/回答/资源一致移除 | 分页与删除可经 REST/MCP/CLI 闭环；旧 `GET /api/v1/knowledge` 行为不变；删除文档不再出现在检索/回答/Resources；全门禁绿 |

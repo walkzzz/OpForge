@@ -42,7 +42,8 @@
 
 ## 发布
 
-- 主提交、本地 tag `v0.7.0`、GitHub 远端同步与 `moon publish` 结果待发布后回写到 `specs/027-sprint-0.7.0-knowledge-lifecycle/verification.md` RELEASE。
+- 主提交 `dca4bb76b44a4f9e082023f7c29a00f828b7403e`；本地 annotated tag `v0.7.0`（`b68e32deae5c05f2f24a6cacc3940c47264e4cf1` → `dca4bb7`）。
+- GitHub Git Data API 外发：42 blobs、tree `195918dd077711dca3d8979cc4709230bbaa7679` 与本地 tree/commit 一致，`main` `91d735d` → `dca4bb7`，远端 tag `v0.7.0` 指向 `dca4bb7`；`moon publish` exit 0、`Server status: 200 OK`（详见 `specs/027-sprint-0.7.0-knowledge-lifecycle/verification.md` RELEASE）。
 
 ## 已知边界
 

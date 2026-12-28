@@ -72,7 +72,7 @@
 
 ## RELEASE
 
-- 主提交：待发布后回写（计划提交信息 `Sprint 27 (v0.7.0): knowledge lifecycle governance`，父提交 `91d735d3ddbd5dbdc618789ea7d8a53a60cef495`）。
-- 本地 annotated tag：`v0.7.0`（发布后回写对象与提交）。
-- GitHub 远端同步（Git Data API）：待发布后回写。
-- `moon publish`：待发布后回写。
+- 主提交：`dca4bb76b44a4f9e082023f7c29a00f828b7403e`（`Sprint 27 (v0.7.0): knowledge lifecycle governance`，父提交 `91d735d3ddbd5dbdc618789ea7d8a53a60cef495`）。
+- 本地 annotated tag：`v0.7.0`（tag 对象 `b68e32deae5c05f2f24a6cacc3940c47264e4cf1` → 提交 `dca4bb76b44a4f9e082023f7c29a00f828b7403e`）。
+- GitHub 远端同步（Git Data API，`.csiv/s27-push.sh` / `.csiv/github-push-api-s27.py`）：初始发布上传 42 个 blob，tree `195918dd077711dca3d8979cc4709230bbaa7679` 与本地一致，commit 与本地一致，`main` `91d735d` → `dca4bb7`，远端 tag `v0.7.0` 创建指向 `dca4bb7`；发布后回写 followup 见 `.csiv/state.json`（`.csiv/s27-push-out.txt`）。
+- `moon publish`（`.csiv/s27-publish.sh` / `.csiv/s27-publish-out.txt`）：exit 0；`walkzzz-opforge-0.7.0.zip` 打包与解包校验 `Check passed`；`Server status: 200 OK`。
