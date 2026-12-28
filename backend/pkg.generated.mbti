@@ -67,6 +67,8 @@ pub enum Route {
   IngestKnowledge
   ListKnowledge
   SearchKnowledge
+  AnswerKnowledge
+  HybridSearchKnowledge
   GetKnowledge(String)
   CreatePipeline
   ListPipelines

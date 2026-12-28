@@ -224,16 +224,20 @@ curl "http://127.0.0.1:8080/api/v1/analytics/compositions?min_support=2"
 
 统计口径（support/occurrences、DAG 简单路径、确定性排序与截断）见 [composition-mining.md](composition-mining.md)。
 
-## 8. 知识库 API（0.6.2）
+## 8. 知识库 API（0.6.2 起，0.6.3 增补 grounded answer/混合检索）
 
 | 方法 | 路径 | 说明 | 成功 |
 | --- | --- | --- | --- |
 | GET | `/api/v1/knowledge` | 列出全部知识文档（id 升序，跳过损坏项） | 200 `Array[KnowledgeDocument]` |
 | POST | `/api/v1/knowledge` | 入库或更新知识文档（请求体同 `KnowledgeIngestRequest`） | 200 `KnowledgeDocument` |
 | POST | `/api/v1/knowledge/search` | 本地词法 RAG 检索，请求体 `{"query":"...","limit":5}` | 200 `KnowledgeSearchResult` |
+| POST | `/api/v1/knowledge/answer` | Grounded answer，请求体 `{"question":"...","limit":5}`（question 1..1000 字符） | 200 `KnowledgeAnswer` |
+| POST | `/api/v1/knowledge/hybrid-search` | 词法+本地 embedding 混合检索，请求体 `{"query":"...","limit":5,"alpha":0.5}`（alpha 0..1） | 200 `KnowledgeSearchResult` |
 | GET | `/api/v1/knowledge/{id}` | 读取单个知识文档全文 | 200 `KnowledgeDocument` |
 
-知识 API 与 MCP `knowledge_ingest/search/list/get` 复用同一 `@runtime` 实现和存储路径；字段校验、NOT_FOUND / VALIDATION_ERROR 语义一致。仅 POST 的路径（如 `GET /api/v1/knowledge/search`）返回 `405 METHOD_NOT_ALLOWED`。
+知识 API 与 MCP `knowledge_ingest/search/answer/hybrid_search/list/get` 复用同一 `@runtime` 实现和存储路径；字段校验、NOT_FOUND / VALIDATION_ERROR 语义一致。仅 POST 的路径（如 `GET /api/v1/knowledge/search|answer|hybrid-search`）返回 `405 METHOD_NOT_ALLOWED`。
+
+`KnowledgeAnswer` 字段：`question`、`answer`、`provider`、`model`（可空）、`citations[]`（`KnowledgeSearchHit`）、`warnings[]`。未配置外部 LLM 时 `provider="local-extractive"`，不发起外部请求；显式配置 `OPFORGE_LLM_PROVIDER=openai-compatible`、`OPFORGE_LLM_BASE_URL`、`OPFORGE_LLM_MODEL`（可选 `OPFORGE_LLM_API_KEY`）时调用 `<base_url>/chat/completions`，失败返回 `INTERNAL_ERROR`，不静默降级。混合检索 `score = 词法分 + alpha * 4.0 * dense`，`alpha=0` 退化为纯词法，既有 `/search` 行为不变。
 
 ```bash
 curl -X POST http://127.0.0.1:8080/api/v1/knowledge \
@@ -244,6 +248,12 @@ curl http://127.0.0.1:8080/api/v1/knowledge/kb-demo
 curl -X POST http://127.0.0.1:8080/api/v1/knowledge/search \
   -H "Content-Type: application/json" \
   -d '{"query":"knowledge body","limit":3}'
+curl -X POST http://127.0.0.1:8080/api/v1/knowledge/answer \
+  -H "Content-Type: application/json" \
+  -d '{"question":"knowledge body","limit":3}'
+curl -X POST http://127.0.0.1:8080/api/v1/knowledge/hybrid-search \
+  -H "Content-Type: application/json" \
+  -d '{"query":"knowledge body","limit":3,"alpha":0.5}'
 ```
 
 ## 9. 远程 Worker 协议 API（0.4.0，回环 + 租约/回收/取消）
@@ -281,6 +291,10 @@ curl -X POST http://127.0.0.1:8080/api/v1/knowledge/search \
 | `OPFORGE_ALLOWED_PROGRAMS` | 未设置 | 进程算子程序白名单（逗号分隔 basename，大小写不敏感、容忍 `.exe`） |
 | `OPFORGE_LOG_LEVEL` | `info` | stderr 结构化日志最低级别（`debug`/`info`/`warn`/`warning`/`error`，大小写不敏感） |
 | `OPFORGE_SERVER` | `http://127.0.0.1:8080` | CLI 默认服务端地址 |
+| `OPFORGE_LLM_PROVIDER` | 未设置（本地） | 设为 `openai-compatible` 时显式启用外部 LLM 适配器；`none`/`local`/`local-extractive` 或空保持本地抽取式回答 |
+| `OPFORGE_LLM_BASE_URL` | 未设置 | OpenAI-compatible 服务基址（需 `http://` 或 `https://`），调用 `<base_url>/chat/completions` |
+| `OPFORGE_LLM_MODEL` | 未设置 | 外部 LLM 模型名 |
+| `OPFORGE_LLM_API_KEY` | 未设置 | 可选 Bearer token；设置后附加 `Authorization: Bearer <key>` |
 
 ## 12. CLI 对应关系
 
@@ -302,6 +316,8 @@ CLI 通过 `--server <url>`（或 `OPFORGE_SERVER`）访问上述 API，`--json`
 | `opforge pipeline suggest --target <text>` | `POST /api/v1/pipelines/suggest`（可选 `--pipeline-id`、`--name`、`--max-operators`、`--max-evidence`） |
 | `opforge knowledge ingest --file <request.json>` | `POST /api/v1/knowledge` |
 | `opforge knowledge search <query> [--limit N]` | `POST /api/v1/knowledge/search` |
+| `opforge knowledge answer <question> [--limit N]` | `POST /api/v1/knowledge/answer` |
+| `opforge knowledge hybrid-search <query> [--limit N] [--alpha A]` | `POST /api/v1/knowledge/hybrid-search` |
 | `opforge knowledge list|get <id>` | `GET /api/v1/knowledge[/{id}]` |
 | `opforge run start` | `POST /api/v1/runs`（支持 `--worker-id <id>` 透传 `worker_id`） |
 | `opforge run list|get|logs|cancel` | 对应运行接口（`run logs` 支持 `--offset`、`--step`） |

@@ -264,8 +264,12 @@ async fn handle_api_route(
     | ReclaimRemoteTasks
     | RenewRemoteTask(_)
     | CancelRemoteTask(_) => handle_remote_task_route(route, conn, store)
-    IngestKnowledge | ListKnowledge | SearchKnowledge | GetKnowledge(_) =>
-      handle_knowledge_route(route, conn, store)
+    IngestKnowledge
+    | ListKnowledge
+    | SearchKnowledge
+    | AnswerKnowledge
+    | HybridSearchKnowledge
+    | GetKnowledge(_) => handle_knowledge_route(route, conn, store)
     MineCompositions => handle_composition_mining(store, raw_path)
     _ => internal_error_response()
   }

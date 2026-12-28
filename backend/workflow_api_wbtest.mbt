@@ -75,6 +75,39 @@ async test "workflow and knowledge REST gateway end to end" {
       "{}",
     )
     assert_eq(bad_search_model_header.code, 400)
+    let (answer_header, answer_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/answer",
+      "{\"question\":\"character length\",\"limit\":2}",
+    )
+    assert_eq(answer_header.code, 200)
+    assert_true(answer_body.text().contains("\"provider\":"))
+    assert_true(answer_body.text().contains("\"citations\":["))
+    let (bad_answer_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge/answer",
+      "{\"question\":\"   \"}",
+    )
+    assert_eq(bad_answer_header.code, 400)
+    let (bad_answer_model_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge/answer",
+      "{}",
+    )
+    assert_eq(bad_answer_model_header.code, 400)
+    let (hybrid_header, hybrid_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/hybrid-search",
+      "{\"query\":\"character length\",\"limit\":2,\"alpha\":0.3}",
+    )
+    assert_eq(hybrid_header.code, 200)
+    assert_true(hybrid_body.text().contains("\"hits\":["))
+    let (bad_hybrid_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge/hybrid-search",
+      "{\"query\":\"character length\",\"alpha\":2.0}",
+    )
+    assert_eq(bad_hybrid_header.code, 400)
+    let (bad_hybrid_model_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge/hybrid-search",
+      "{}",
+    )
+    assert_eq(bad_hybrid_model_header.code, 400)
     let (suggest_header, suggest_body) = @http.post_text(
       "\{base}/api/v1/pipelines/suggest",
       "{\"target\":\"character length\",\"pipeline_id\":\"draft-api\",\"max_operators\":2,\"max_evidence\":3}",
@@ -117,5 +150,11 @@ async test "workflow and knowledge REST gateway end to end" {
     assert_eq(suggest_get_header.code, 405)
     let (search_get_header, _) = @http.get("\{base}/api/v1/knowledge/search")
     assert_eq(search_get_header.code, 405)
+    let (answer_get_header, _) = @http.get("\{base}/api/v1/knowledge/answer")
+    assert_eq(answer_get_header.code, 405)
+    let (hybrid_get_header, _) = @http.get(
+      "\{base}/api/v1/knowledge/hybrid-search",
+    )
+    assert_eq(hybrid_get_header.code, 405)
   })
 }

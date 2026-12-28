@@ -17,6 +17,8 @@ pub async fn acquire_data_lock(String, timeout_ms? : Int32) -> Result[DataLock, 
 
 pub async fn admit_worker(String, String, Int64) -> Result[Unit, @shared.OpforgeError]
 
+pub async fn answer_knowledge_question(String, @shared.KnowledgeAnswerRequest) -> Result[@shared.KnowledgeAnswer, @shared.OpforgeError]
+
 pub async fn append_step_log(String, String, String, String) -> Unit
 
 pub fn apply_migrations(@json.Json, String, String, Array[SchemaMigration]) -> Result[@json.Json, @shared.OpforgeError]
@@ -154,6 +156,8 @@ pub async fn save_run_record(String, @shared.RunRecord) -> Result[Unit, @shared.
 pub async fn save_workers(String, Array[@shared.WorkerDescriptor]) -> Result[Unit, @shared.OpforgeError]
 
 pub async fn search_knowledge(String, String, Int32) -> Result[@shared.KnowledgeSearchResult, @shared.OpforgeError]
+
+pub async fn search_knowledge_hybrid(String, @shared.KnowledgeHybridSearchRequest) -> Result[@shared.KnowledgeSearchResult, @shared.OpforgeError]
 
 pub async fn seed_example_operators(FileOperatorStore) -> Result[Int32, @shared.OpforgeError]
 

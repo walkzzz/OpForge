@@ -149,6 +149,18 @@ fn opt_int_field(
 }
 
 ///|
+fn opt_double_field(
+  obj : Map[String, Json],
+  key : String,
+) -> Result[Double?, String] {
+  match obj.get(key) {
+    None | Some(Null) => Ok(None)
+    Some(Number(value, ..)) => Ok(Some(value))
+    Some(_) => Err("argument '\{key}' must be a number")
+  }
+}
+
+///|
 fn opt_object_field(
   obj : Map[String, Json],
   key : String,
@@ -644,6 +656,58 @@ async fn tool_knowledge_search(
 }
 
 ///|
+async fn tool_knowledge_answer(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["question", "limit"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let question = match required_trimmed_string_field(obj, "question") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let limit = match opt_int_field(obj, "limit") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let request : @shared.KnowledgeAnswerRequest = { question, limit, }
+  match @runtime.answer_knowledge_question(store.data_dir(), request) {
+    Ok(answer) => tool_ok(@json.ToJson::to_json(answer))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+async fn tool_knowledge_hybrid_search(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["query", "limit", "alpha"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let query = match required_trimmed_string_field(obj, "query") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let limit = match opt_int_field(obj, "limit") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let alpha = match opt_double_field(obj, "alpha") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let request : @shared.KnowledgeHybridSearchRequest = { query, limit, alpha, }
+  match @runtime.search_knowledge_hybrid(store.data_dir(), request) {
+    Ok(result) => tool_ok(@json.ToJson::to_json(result))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
 async fn tool_knowledge_list(
   store : @runtime.FileOperatorStore,
   obj : Map[String, Json],
@@ -731,6 +795,8 @@ async fn call_extended_tool(
   match name {
     "knowledge_ingest" => Some(tool_knowledge_ingest(store, obj))
     "knowledge_search" => Some(tool_knowledge_search(store, obj))
+    "knowledge_answer" => Some(tool_knowledge_answer(store, obj))
+    "knowledge_hybrid_search" => Some(tool_knowledge_hybrid_search(store, obj))
     "knowledge_list" => Some(tool_knowledge_list(store, obj))
     "knowledge_get" => Some(tool_knowledge_get(store, obj))
     "suggest_pipeline" => Some(tool_suggest_pipeline(store, obj))

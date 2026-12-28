@@ -136,6 +136,82 @@ async fn handle_knowledge_search(
 }
 
 ///|
+fn decode_knowledge_answer_request(
+  text : String,
+) -> Result[@shared.KnowledgeAnswerRequest, @shared.OpforgeError] {
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let parsed : @shared.KnowledgeAnswerRequest? = Some(@json.from_json(json)) catch {
+    _ => None
+  }
+  match parsed {
+    Some(request) => Ok(request)
+    None =>
+      Err(
+        @shared.OpforgeError::validation(
+          "request body is not a valid knowledge answer request",
+        ),
+      )
+  }
+}
+
+///|
+fn decode_knowledge_hybrid_request(
+  text : String,
+) -> Result[@shared.KnowledgeHybridSearchRequest, @shared.OpforgeError] {
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let parsed : @shared.KnowledgeHybridSearchRequest? = Some(
+    @json.from_json(json),
+  ) catch {
+    _ => None
+  }
+  match parsed {
+    Some(request) => Ok(request)
+    None =>
+      Err(
+        @shared.OpforgeError::validation(
+          "request body is not a valid knowledge hybrid search request",
+        ),
+      )
+  }
+}
+
+///|
+async fn handle_knowledge_answer(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let request = match decode_knowledge_answer_request(body) {
+    Err(error) => return error_response(error)
+    Ok(request) => request
+  }
+  match @runtime.answer_knowledge_question(store.data_dir(), request) {
+    Err(error) => error_response(error)
+    Ok(answer) => success_response(200, "OK", answer)
+  }
+}
+
+///|
+async fn handle_knowledge_hybrid_search(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let request = match decode_knowledge_hybrid_request(body) {
+    Err(error) => return error_response(error)
+    Ok(request) => request
+  }
+  match @runtime.search_knowledge_hybrid(store.data_dir(), request) {
+    Err(error) => error_response(error)
+    Ok(result) => success_response(200, "OK", result)
+  }
+}
+
+///|
 async fn handle_knowledge_route(
   route : Route,
   conn : @http.ServerConnection,
@@ -152,6 +228,16 @@ async fn handle_knowledge_route(
       match read_request_body(conn) {
         Err(error) => error_response(error)
         Ok(body) => handle_knowledge_search(store, body)
+      }
+    AnswerKnowledge =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_knowledge_answer(store, body)
+      }
+    HybridSearchKnowledge =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_knowledge_hybrid_search(store, body)
       }
     GetKnowledge(id) => handle_knowledge_get(store, id)
     _ => internal_error_response()

@@ -550,3 +550,90 @@ pub fn search_knowledge_documents(
     total_chunks,
   }
 }
+
+///|
+fn score_hybrid_chunk(
+  query_tokens : Array[String],
+  query_embedding : Array[Double],
+  chunk : String,
+  chunk_tokens : Array[String],
+  title_tokens : Array[String],
+  tag_tokens : Array[String],
+  alpha : Double,
+) -> Double {
+  let lexical = score_knowledge_chunk(
+    query_tokens, chunk_tokens, title_tokens, tag_tokens,
+  )
+  if alpha <= 0.0 {
+    return lexical
+  }
+  let dense = knowledge_vector_similarity(
+    query_embedding,
+    embed_knowledge_text(chunk),
+  )
+  lexical + alpha * 4.0 * dense
+}
+
+///|
+/// Hybrid retrieval blending lexical scoring with the deterministic local
+/// hashed embedding. `alpha` in [0, 1] controls dense weight (0 = lexical).
+pub fn search_knowledge_documents_hybrid(
+  documents : Array[KnowledgeDocument],
+  query : String,
+  limit : Int32,
+  alpha : Double,
+) -> KnowledgeSearchResult {
+  let query_text = query.trim().to_owned()
+  let query_tokens = unique_knowledge_tokens(
+    tokenize_knowledge_text(query_text),
+  )
+  let query_embedding = embed_knowledge_text(query_text)
+  let hits : Array[KnowledgeSearchHit] = []
+  let mut total_chunks = 0
+  for document in documents {
+    let chunks = split_knowledge_chunks(document.content)
+    total_chunks = total_chunks + chunks.length()
+    if query_tokens.is_empty() && alpha <= 0.0 {
+      continue
+    }
+    let title_tokens = tokenize_knowledge_text(document.title)
+    let tag_tokens = knowledge_tag_tokens(document.tags)
+    for index, chunk in chunks {
+      let chunk_tokens = tokenize_knowledge_text(chunk)
+      let score = score_hybrid_chunk(
+        query_tokens, query_embedding, chunk, chunk_tokens, title_tokens, tag_tokens,
+        alpha,
+      )
+      if score > 0.0 {
+        hits.push({
+          document_id: document.id,
+          title: document.title,
+          source: document.source,
+          chunk_index: index,
+          score,
+          snippet: make_knowledge_snippet(chunk),
+        })
+      }
+    }
+  }
+  hits.sort_by(compare_knowledge_hits)
+  let max_hits = if limit <= 0 {
+    DEFAULT_KNOWLEDGE_SEARCH_LIMIT
+  } else if limit > MAX_KNOWLEDGE_SEARCH_LIMIT {
+    MAX_KNOWLEDGE_SEARCH_LIMIT
+  } else {
+    limit
+  }
+  let limited : Array[KnowledgeSearchHit] = []
+  let mut index = 0
+  while index < hits.length() && index < max_hits {
+    limited.push(hits[index])
+    index = index + 1
+  }
+  {
+    query: query_text,
+    hits: limited,
+    total_documents: documents.length(),
+    total_chunks,
+  }
+}

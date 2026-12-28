@@ -1,6 +1,6 @@
-# OpForge 各版本设计过程概要（0.1.0–0.6.2）
+# OpForge 各版本设计过程概要（0.1.0–0.6.3）
 
-- 覆盖范围：`v0.1.0` 基线至 `v0.6.2`（Sprint 25）全部已发布版本，共 27 个版本条目。
+- 覆盖范围：`v0.1.0` 基线至 `v0.6.3`（Sprint 26）全部已发布版本，共 28 个版本条目。
 - 文档目的：把散落在规格包 `plan.md`、Sprint 文档、`CHANGELOG.md` 与质量报告中的设计背景、设计过程、关键取舍和边界收拢到一处，便于追溯「为什么这样设计」以及各版本之间的演进关系。
 - 阅读边界：本文是**设计过程概要**，不是完整规格或实现文档；字段、契约、验收细节以对应规格包与正式文档为准。
 
@@ -37,6 +37,7 @@
 | `0.6.0` | Sprint 23 | Agent 知识库与 RAG 检索底座 | 本地知识库持久化、确定性词法 RAG、MCP 知识工具、Skill/Rules/知识库交付包 | [plan](../specs/023-sprint-0.6.0-agent-knowledge/plan.md) |
 | `0.6.1` | Sprint 24 | MCP Resources & Prompts | 标准 MCP 客户端可发现知识资源与 Skill/Rules 提示词；能力协商 additive、URI 白名单与无参数提示词 | [plan](../specs/024-sprint-0.6.1-mcp-resources-prompts/plan.md) |
 | `0.6.2` | Sprint 25 | Agent 工作流与网关对齐 | 目标→算子/组合/RAG 证据→确定性流水线草案；知识 REST/CLI 与 MCP 共用运行时；HTTP/MCP 行为一致 | [plan](../specs/025-sprint-0.6.2-agent-workflow-gateway/plan.md) |
+| `0.6.3` | Sprint 26 | 可选模型适配与混合检索 | 显式配置的 OpenAI-compatible 适配层与本地抽取式回答；确定性 hashed embedding 混合检索；REST/MCP/CLI 一致 | [plan](../specs/026-sprint-0.6.3-model-adapter-hybrid-retrieval/plan.md) |
 
 ### 1.2 设计主线
 
@@ -262,6 +263,13 @@
 - **关键决策**：建议器保持只读，草案不自动保存，必须经 `validate_pipeline` / `pipeline validate` 后再运行；证据分为算子匹配、组合挖掘与 RAG 三类并在缺失时给出 `warnings`；组合仅采纳全部活跃且与目标相关的有序组合；HTTP、MCP、CLI 复用同一运行时入口，e2e 直接比对 HTTP 与 MCP 返回 `data` 逐字段相等；知识 REST/CLI 复用 MCP 同一 `@runtime` 实现与存储，保证字段校验和错误语义一致。
 - **边界与影响**：推荐是本地启发式而非语义规划，合成参数是保守合法值，运行前需人工审阅；不提供 LLM、Embedding、自动保存草案、知识删除/分页/后台索引；既有 13 个 MCP 工具、Resources/Prompts、全部算子/流水线与运行 API、`SCHEMA_VERSION="1.0"` 保持兼容；新增 REST/CLI/MCP 接口均为 additive。
 
+### 0.6.3 可选模型适配与混合检索
+
+- **问题与约束**：0.6.2 的知识能力只有词法检索，既不能基于证据直接回答，也无法在不引入默认外部依赖的前提下尝试语义召回；同时 LLM 适配必须显式启用、可拔插，未配置密钥时纯本地行为与旧 API 不能变化。
+- **设计过程**：在 `shared/model.mbt` 定义 `KnowledgeAnswerRequest`/`KnowledgeAnswer`/`KnowledgeHybridSearchRequest` 及校验、确定性 64 维 hashed embedding、相似度、抽取式回答与引用上下文；在 `shared/knowledge.mbt` 新增 `search_knowledge_documents_hybrid`，融合词法分与 `alpha * 4.0 * dense`；在 `runtime/knowledge_model.mbt` 增加环境配置加载、OpenAI-compatible `/chat/completions` 请求构造与响应解析、无命中/未配置本地回退，以及 `answer_knowledge_question`/`search_knowledge_hybrid`。后端新增 `POST /api/v1/knowledge/answer` 与 `/hybrid-search`；MCP 新增 `knowledge_answer`、`knowledge_hybrid_search`（工具面 14→16）；CLI 新增 `knowledge answer|hybrid-search`。
+- **关键决策**：外部适配器只在 `OPFORGE_LLM_PROVIDER=openai-compatible` 且 `OPFORGE_LLM_BASE_URL`/`OPFORGE_LLM_MODEL` 合法时启用，未配置直接返回带 `warnings` 的 `local-extractive` 抽取式回答；外部请求/响应错误返回 `INTERNAL_ERROR`，不静默降级；混合检索独立成路由/工具，不改变既有 `knowledge_search`，`alpha=0` 可退化为纯词法；本地 embedding 只用确定性哈希特征（词 token + ASCII 3-gram），跨 target 可复现。
+- **边界与影响**：本地 embedding 非语义模型，无向量库/ANN/外部 Embedding 服务；外部 LLM 仅非流式 `/chat/completions`，无工具调用、重试与多 Provider SDK；既有知识检索、14 个既有工具（9 平台 + 4 知识 + `suggest_pipeline`）、REST/CLI 与 `SCHEMA_VERSION="1.0"` 保持兼容；新增接口、工具与 CLI 均为 additive。
+
 ---
 
 ## 8. 跨版本设计方法与受控修订
@@ -292,6 +300,7 @@
 | `0.6.0` | Agent 能力交付需要知识与引用证据，但项目坚持无外部依赖与原生 MoonBit | 新增本地知识库与确定性词法 RAG、MCP 四工具、Skill/Rules/知识库交付包；不引入向量库/Embedding/LLM，既有 9 工具零回归 |
 | `0.6.1` | 标准 MCP 客户端只能调工具，知识/Skill/Rules 缺少能力发现与资源读取入口 | 新增 `resources/list|read` 与 `prompts/list|get`，能力协商 additive；URI 仅两类白名单、扁平安全文件名、无参数提示词；既有 13 工具与知识 schema 零回归 |
 | `0.6.2` | 知识库仅 MCP 可访问，且缺少从目标到可运行流水线的证据驱动入口 | 新增共享建议器与运行时编排、`POST /api/v1/pipelines/suggest`/MCP `suggest_pipeline`/CLI `pipeline suggest`，知识 REST/CLI 与 MCP 共用实现；e2e 贯通建议→校验→运行并校验 HTTP/MCP 逐字段一致 |
+| `0.6.3` | 知识能力只有词法检索与证据片段，缺少可拔插模型适配与融合召回，且需避免默认外部依赖 | 新增显式配置 LLM 适配层与本地 `local-extractive` 回退、确定性本地 hashed embedding 混合检索、REST/MCP/CLI 三形态及 HTTP/MCP 一致性 e2e；既有词法检索与 14 工具零回归 |
 
 ### 8.3 维护规则
 

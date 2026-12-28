@@ -292,7 +292,7 @@ test "mcp protocol parsing and version negotiation" {
 ///|
 test "mcp tool definitions and param schema derivation" {
   let defs = tool_definitions()
-  assert_eq(defs.length(), 14)
+  assert_eq(defs.length(), 16)
   let names : Array[String] = []
   for def in defs {
     match def {
@@ -312,7 +312,8 @@ test "mcp tool definitions and param schema derivation" {
   assert_eq(names, [
     "list_operators", "get_operator", "validate_pipeline", "run_pipeline", "get_run",
     "get_run_logs", "cancel_run", "worker_list", "worker_heartbeat", "knowledge_ingest",
-    "knowledge_search", "knowledge_list", "knowledge_get", "suggest_pipeline",
+    "knowledge_search", "knowledge_answer", "knowledge_hybrid_search", "knowledge_list",
+    "knowledge_get", "suggest_pipeline",
   ])
   for name in names {
     assert_true(is_known_tool(name))
@@ -488,7 +489,7 @@ async test "mcp server handshake listing and error mapping" {
         handle_rpc_line(group, store, mcp_rpc_line(3, "tools/list", None)),
       )
       match mcp_response_result(list_response) {
-        { "tools": Array(tools), .. } => assert_eq(tools.length(), 14)
+        { "tools": Array(tools), .. } => assert_eq(tools.length(), 16)
         _ => abort("missing tools list")
       }
       let unknown_method = mcp_parse_response(
@@ -2033,6 +2034,73 @@ async test "mcp suggest_pipeline reuses shared workflow suggestion" {
         "max_operators": 9,
       })
       assert_true(bad_bound.is_error)
+    })
+  })
+}
+
+///|
+async test "mcp knowledge answer and hybrid search roundtrip" {
+  with_mcp_store(async fn(store, _dir) {
+    @async.with_task_group(group => {
+      let ingested = call_tool(group, store, "knowledge_ingest", {
+        "id": "kb-model",
+        "title": "Hybrid Retrieval",
+        "source": "knowledge/hybrid.md",
+        "content": "Hybrid retrieval combines lexical scoring with dense vectors.\n\nGrounded answers cite matching chunks.",
+      })
+      assert_true(!ingested.is_error)
+      let answered = call_tool(group, store, "knowledge_answer", {
+        "question": "hybrid retrieval lexical dense",
+        "limit": 2,
+      })
+      assert_true(!answered.is_error)
+      match answered.payload {
+        {
+          "question": "hybrid retrieval lexical dense",
+          "answer": String(answer),
+          "provider": String(provider),
+          "citations": Array(citations),
+          "warnings": Array(_),
+          ..
+        } => {
+          assert_true(!answer.is_empty())
+          assert_true(!provider.is_empty())
+          assert_true(citations.length() >= 1)
+        }
+        _ => abort("unexpected answer payload: \{answered.payload.stringify()}")
+      }
+      let bad_answer = call_tool(group, store, "knowledge_answer", {
+        "question": "   ",
+      })
+      assert_true(bad_answer.is_error)
+      let hybrid = call_tool(group, store, "knowledge_hybrid_search", {
+        "query": "lexical dense",
+        "limit": 2,
+        "alpha": 0.25,
+      })
+      assert_true(!hybrid.is_error)
+      match hybrid.payload {
+        { "hits": Array(hits), "total_documents": Number(docs, ..), .. } => {
+          assert_eq(docs.to_int(), 1)
+          assert_true(hits.length() >= 1)
+        }
+        _ => abort("unexpected hybrid payload: \{hybrid.payload.stringify()}")
+      }
+      let bad_alpha = call_tool(group, store, "knowledge_hybrid_search", {
+        "query": "lexical",
+        "alpha": 1.5,
+      })
+      assert_true(bad_alpha.is_error)
+      let bad_alpha_type = call_tool(group, store, "knowledge_hybrid_search", {
+        "query": "lexical",
+        "alpha": "wide",
+      })
+      assert_true(bad_alpha_type.is_error)
+      let bad_hybrid_args = call_tool(group, store, "knowledge_hybrid_search", {
+        "query": "lexical",
+        "unknown": 1,
+      })
+      assert_true(bad_hybrid_args.is_error)
     })
   })
 }

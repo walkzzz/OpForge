@@ -95,6 +95,8 @@ pub enum CliOperation {
   AnalyticsCompositions(CompositionOptions)
   KnowledgeIngest(String)
   KnowledgeSearch(@shared.KnowledgeSearchRequest)
+  KnowledgeAnswer(@shared.KnowledgeAnswerRequest)
+  KnowledgeHybridSearch(@shared.KnowledgeHybridSearchRequest)
   KnowledgeList
   KnowledgeGet(String)
 }

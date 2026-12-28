@@ -436,6 +436,20 @@ test "knowledge routes resolve collection search and item methods" {
     resolve_route("GET", "/api/v1/knowledge/search") is MethodNotAllowed(_),
   )
   assert_true(
+    resolve_route("POST", "/api/v1/knowledge/answer") is AnswerKnowledge,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/answer") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/hybrid-search")
+    is HybridSearchKnowledge,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/hybrid-search")
+    is MethodNotAllowed(_),
+  )
+  assert_true(
     resolve_route("GET", "/api/v1/knowledge/kb-1") is GetKnowledge("kb-1"),
   )
   assert_true(

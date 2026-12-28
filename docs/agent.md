@@ -1,6 +1,6 @@
-# OpForge Agent 能力交付（v0.6.2）
+# OpForge Agent 能力交付（v0.6.3）
 
-OpForge 0.6.2 在 0.6.0/0.6.1 的基础上补齐 Agent 工作流与网关对齐：**MCP + Skills + Rules + 知识库 + 本地 RAG + MCP Resources/Prompts + 目标驱动流水线草案建议 + 知识库 REST/CLI 管理入口**。Agent 可通过 MCP stdio 或 HTTP/CLI 使用同一套算子、流水线、知识检索与建议能力，不需要额外模型密钥或外部服务。
+OpForge 0.6.3 在 0.6.0–0.6.2 的基础上新增可选模型适配与混合检索：**MCP + Skills + Rules + 知识库 + 本地 RAG + MCP Resources/Prompts + 目标驱动流水线草案建议 + 知识库 REST/CLI 管理入口 + grounded answer + 混合检索**。Agent 可通过 MCP stdio 或 HTTP/CLI 使用同一套算子、流水线、知识检索与建议能力；默认不需要额外模型密钥或外部服务，外部 LLM 适配器仅在显式配置时启用。
 
 ## 交付物
 
@@ -10,10 +10,12 @@ OpForge 0.6.2 在 0.6.0/0.6.1 的基础上补齐 Agent 工作流与网关对齐�
 | `skills/opforge/rules.md` | Agent 硬规则：工具真实优先、引用可追溯、先校验后运行、隐私与能力边界 |
 | `skills/opforge/mcp.json` | MCP 客户端配置示例（替换绝对路径、`cwd` 与数据目录） |
 | `knowledge/*.md` | 随仓库交付的知识库语料（概览、MCP 工具、算子/流水线、规则），同时作为 MCP Resources 暴露 |
-| `mcp/` | MCP stdio 服务：14 个工具（含 `suggest_pipeline`） + `resources/list|read` + `prompts/list|get` |
-| `shared/knowledge.mbt` | 知识文档模型、分块、分词、排序与 snippet 纯函数 |
+| `mcp/` | MCP stdio 服务：16 个工具（含 `suggest_pipeline`、`knowledge_answer`、`knowledge_hybrid_search`） + `resources/list|read` + `prompts/list|get` |
+| `shared/knowledge.mbt` | 知识文档模型、分块、分词、排序、snippet 与混合检索纯函数 |
+| `shared/model.mbt` | grounded answer/混合检索请求模型、确定性本地 hashing embedding、相似度、抽取式回答与引用上下文 |
 | `shared/workflow.mbt` | 目标匹配、组合/RAG 证据聚合与确定性流水线草案纯函数 |
-| `runtime/knowledge_store.mbt` | 知识库持久化与检索（`<data_dir>/knowledge/<id>.json`） |
+| `runtime/knowledge_store.mbt` | 知识库持久化与词法检索（`<data_dir>/knowledge/<id>.json`） |
+| `runtime/knowledge_model.mbt` | 可选 OpenAI-compatible LLM 适配、本地回退、grounded answer 与混合检索编排 |
 | `runtime/workflow.mbt` | 活跃算子/已保存流水线/RAG 证据编排，供 HTTP 与 MCP 共用 |
 | `roadmap-0.6.md` | 0.6.x Agent 能力路线（0.6.2 工作流与 REST/CLI、0.6.3 可选 LLM/混合检索） |
 
@@ -21,10 +23,18 @@ OpForge 0.6.2 在 0.6.0/0.6.1 的基础上补齐 Agent 工作流与网关对齐�
 
 1. 构建：`moon build mcp --target native`，产物为 `_build/native/debug/build/mcp/mcp.exe`（Windows）或 `_build/native/debug/build/mcp/mcp`。
 2. 配置：复制 `skills/opforge/mcp.json` 到客户端配置，修改 `command` 绝对路径、`cwd`、`OPFORGE_AGENT_ROOT` 与 `--data-dir` 数据目录。
-3. 启动后调用 `initialize`，确认 `capabilities` 同时包含 `tools`、`resources`、`prompts`；调用 `tools/list` 应看到 14 个工具，调用 `resources/list` 与 `prompts/list` 应看到知识资源与 `opforge-skill`/`opforge-rules`。
-4. 把 `knowledge/` 下文档通过 `knowledge_ingest` 入库（可批量导入并自定义 `source` 与 `tags`），再用 `knowledge_search` 检索；随包 `knowledge/*.md` 无需入库即可通过 `resources/read` 读取。HTTP 后端与 CLI 也提供等价的 `/api/v1/knowledge` 与 `opforge knowledge ...` 管理入口。
+3. 启动后调用 `initialize`，确认 `capabilities` 同时包含 `tools`、`resources`、`prompts`；调用 `tools/list` 应看到 16 个工具，调用 `resources/list` 与 `prompts/list` 应看到知识资源与 `opforge-skill`/`opforge-rules`。
+4. 把 `knowledge/` 下文档通过 `knowledge_ingest` 入库（可批量导入并自定义 `source` 与 `tags`），再用 `knowledge_search` 检索；需要引用回答时调用 `knowledge_answer`，需要词法+本地 embedding 融合召回时调用 `knowledge_hybrid_search`。随包 `knowledge/*.md` 无需入库即可通过 `resources/read` 读取。HTTP 后端与 CLI 也提供等价的 `/api/v1/knowledge` 与 `opforge knowledge ...` 管理入口。
 5. Agent 可直接 `prompts/get` 获取 Skill/Rules 原文作为会话约束，或用 `resources/read` 读取持久化知识全文。
 6. 需要从自然语言目标起草流水线时调用 `suggest_pipeline`（或 `pipeline suggest` / `POST /api/v1/pipelines/suggest`），检查返回证据后把 `pipeline` 先校验再运行。
+7. 需要生成式回答时显式配置 `OPFORGE_LLM_PROVIDER=openai-compatible`、`OPFORGE_LLM_BASE_URL`、`OPFORGE_LLM_MODEL`（可选 `OPFORGE_LLM_API_KEY`）；不配置则 `knowledge_answer` 自动返回本地抽取式答案。
+
+## 可选模型适配与混合检索（0.6.3）
+
+- **grounded answer**：`knowledge_answer` / `POST /api/v1/knowledge/answer` / `opforge knowledge answer <question>`，输入 `question`（1..1000 字符）与可选 `limit`（1..20，默认 5），返回 `question`、`answer`、`provider`、`model`、`citations[]`、`warnings[]`。无命中时返回固定本地回答与 `warnings`；未配置外部 LLM 时返回 `provider="local-extractive"` 与抽取式引用回答。
+- **外部适配器（显式启用）**：仅当 `OPFORGE_LLM_PROVIDER=openai-compatible` 时读取 `OPFORGE_LLM_BASE_URL`（需 `http://` 或 `https://`）、`OPFORGE_LLM_MODEL` 与可选 `OPFORGE_LLM_API_KEY`，向 `<base_url>/chat/completions` 发送 system/user 消息（温度 0、max_tokens 512），从 `choices[0].message.content` 取回答。未知 provider、缺失配置或请求/响应错误返回结构化错误，不静默降级。
+- **混合检索**：`knowledge_hybrid_search` / `POST /api/v1/knowledge/hybrid-search` / `opforge knowledge hybrid-search <query> [--limit N] [--alpha A]`，`alpha` 取 0..1（默认 0.5）；融合分 = 词法分 + `alpha * 4.0 * dense`，其中 dense 为确定性 64 维 hashed embedding 的余弦归一相似度（词 token 权重 1.0 + ASCII 长度≥4 的 3-gram 权重 0.5）。`alpha=0` 退化为纯词法；原 `knowledge_search` 保持不变。
+- **一致性**：REST、MCP 与 CLI 共用 `@runtime.answer_knowledge_question` / `@runtime.search_knowledge_hybrid`，e2e 校验 HTTP 与 MCP 返回 `data` 逐字段一致。
 
 ## 工作流建议与网关对齐（0.6.2）
 
@@ -53,18 +63,19 @@ OpForge 0.6.2 在 0.6.0/0.6.1 的基础上补齐 Agent 工作流与网关对齐�
 - **分词**：英文数字转小写按词切分；中文按单字与相邻二元组切分。
 - **打分**：正文命中每次 +1.0（重复命中 +0.25），标题命中 +2.0（重复 +0.5），标签命中 +1.5（重复 +0.25）；按分数降序、`document_id`/`chunk_index` 升序决胜，确定性可复现。
 - **结果**：`knowledge_search` 返回 `query`、`hits[]`、`total_documents`、`total_chunks`；每条 hit 带 `document_id`、`title`、`source`、`chunk_index`、`score`、`snippet`。
-- **边界**：纯本地词法检索，不使用 Embedding/向量库/LLM，离线可用；语义召回有限，后续 0.6.3 可扩展混合检索。
+- **边界**：`knowledge_search` 保持纯本地词法检索，离线可用；0.6.3 提供独立的 `knowledge_hybrid_search` 叠加确定性 hashed embedding 相似度，仍不使用外部 Embedding 服务或向量库；grounded answer 在未显式配置 LLM 时只做抽取式引用，不做生成式推理。
 
 ## 校验与错误
 
 - 知识 ID：1..128 字符，仅 `[A-Za-z0-9._-]`，不以 `.` 开头，不含 `..`。
 - 标题 1..200 字符；正文 1..200000 字符；来源 ≤500 字符；标签最多 20 个、每个 1..64 字符。
-- 查询非空且 ≤1000 字符；`limit` 取 1..20，默认 5。
+- 查询/question 非空且 ≤1000 字符；`limit` 取 1..20，默认 5；混合检索 `alpha` 取 0..1，默认 0.5。
 - 非法输入返回 `VALIDATION_ERROR`；不存在返回 `NOT_FOUND`；损坏文件返回 `INTERNAL_ERROR`。
 
 ## 当前边界
 
-- 知识管理入口已对齐 REST/CLI/MCP（0.6.2），但仍无删除接口、列表分页或后台索引；建议器只使用本地词法与已保存流水线证据，不调用 LLM，草案不自动落盘。
+- 知识管理入口已对齐 REST/CLI/MCP（0.6.2），grounded answer 与混合检索已接入 REST/MCP/CLI（0.6.3），但仍无删除接口、列表分页或后台索引；建议器只使用本地词法与已保存流水线证据，不调用 LLM，草案不自动落盘。
+- 外部 LLM 适配仅支持显式配置的 OpenAI-compatible `/chat/completions` HTTP 端点，无流式、工具调用、重试与多 Provider SDK；本地 embedding 为确定性 hashed 特征而非语义模型，无向量索引/ANN。
 - 仅 MCP stdio；Resources 不支持 `subscribe`/`listChanged` 通知与分页 cursor，Prompts 不支持参数化模板与 Sampling/Elicitation；HTTP/SSE 与 LLM 对话运行时仍不在本版本范围。
 - `resources/list` 每次扫描 `<agent_root>/knowledge/` 与 `<data_dir>/knowledge/`，无缓存；`OPFORGE_AGENT_ROOT`/`cwd` 不正确时随包资源与提示词不可用（持久化知识资源仍可用）。
 - 知识库与既有 `SCHEMA_VERSION="1.0"` 数据共用数据目录但存放于独立子目录；升级不影响旧算子、流水线与运行数据，不改变知识 `schema_version="1.0"`。

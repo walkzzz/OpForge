@@ -177,6 +177,45 @@ grep -q '"document_id":"kb-rest"' "$DATA/kb-rest-search.json"
 "$CLI" --server "$BASE" knowledge search "character length" --limit 2 >"$DATA/kb-rest-search.txt"
 grep -Fq "kb-rest#" "$DATA/kb-rest-search.txt"
 
+echo "==> grounded knowledge answers and hybrid retrieval (0.6.3)"
+"$CLI" --server "$BASE" knowledge answer "character length" --limit 2 --json >"$DATA/kb-answer.json"
+python - "$DATA/kb-answer.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert data["question"] == "character length", data
+assert data["answer"], data
+assert "[1]" in data["answer"], data
+assert data["provider"], data
+assert data["citations"], data
+assert data["citations"][0]["document_id"] in ("kb-rest", "kb-e2e"), data["citations"]
+assert data["warnings"], data
+print("local grounded answer ok:", data["provider"], len(data["citations"]))
+PY
+"$CLI" --server "$BASE" knowledge answer "character length" --limit 2 >"$DATA/kb-answer.txt"
+grep -Fq "answer: " "$DATA/kb-answer.txt"
+grep -Fq "citations: " "$DATA/kb-answer.txt"
+"$CLI" --server "$BASE" knowledge hybrid-search "character length" --limit 2 --alpha 0.3 --json >"$DATA/kb-hybrid.json"
+python - "$DATA/kb-hybrid.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert data["query"] == "character length", data
+assert data["total_documents"] >= 1, data
+assert data["hits"], data
+assert data["hits"][0]["document_id"] in ("kb-rest", "kb-e2e"), data["hits"]
+print("hybrid search ok:", len(data["hits"]))
+PY
+"$CLI" --server "$BASE" knowledge hybrid-search "character length" --limit 2 --alpha 0.3 >"$DATA/kb-hybrid.txt"
+grep -Fq "hits: " "$DATA/kb-hybrid.txt"
+if "$CLI" --server "$BASE" knowledge hybrid-search "character length" --alpha 2.0 >"$DATA/kb-hybrid-bad.txt" 2>&1; then
+  echo "expected invalid alpha to fail" >&2
+  exit 1
+fi
+grep -Fq "VALIDATION_ERROR" "$DATA/kb-hybrid-bad.txt"
+
 "$CLI" --server "$BASE" pipeline suggest --target "character length" --pipeline-id suggested-e2e --max-operators 2 --max-evidence 3 --json >"$DATA/suggest.json"
 python - "$DATA/suggest.json" "$DATA/suggested-pipeline.json" <<'PY'
 import json, sys
@@ -1081,6 +1120,52 @@ http_payload = json.load(open(sys.argv[2], encoding="utf-8"))
 assert http_payload["ok"], http_payload
 assert http_payload["data"] == mcp_data, (http_payload["data"], mcp_data)
 print("http/mcp suggestion consistency ok:", mcp_data["pipeline"]["id"])
+PY
+
+# Optional model adapter and hybrid retrieval (0.6.3): grounded answer + hybrid search parity.
+send_mcp '{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"knowledge_answer","arguments":{"question":"character length","limit":2}}}'
+wait_mcp_id 30
+grep -F '"id":30,' "$DATA/mcp.out" | grep -Fq 'local-extractive'
+grep -F '"id":30,' "$DATA/mcp.out" | grep -Fq '[1]'
+grep -F '"id":30,' "$DATA/mcp.out" | grep -Fq 'kb-rest'
+send_mcp '{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"knowledge_hybrid_search","arguments":{"query":"character length","limit":2,"alpha":0.3}}}'
+wait_mcp_id 31
+grep -F '"id":31,' "$DATA/mcp.out" | grep -Fq 'hits'
+grep -F '"id":31,' "$DATA/mcp.out" | grep -Fq 'kb-rest'
+send_mcp '{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"knowledge_answer","arguments":{"question":"   "}}}'
+wait_mcp_id 32
+grep -F '"id":32,' "$DATA/mcp.out" | grep -Fq 'VALIDATION_ERROR'
+send_mcp '{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"knowledge_hybrid_search","arguments":{"query":"character length","alpha":2.0}}}'
+wait_mcp_id 33
+grep -F '"id":33,' "$DATA/mcp.out" | grep -Fq 'VALIDATION_ERROR'
+"$CLI" --server "$BASE" knowledge answer "character length" --limit 2 --json >"$DATA/kb-answer-consistency.json"
+"$CLI" --server "$BASE" knowledge hybrid-search "character length" --limit 2 --alpha 0.3 --json >"$DATA/kb-hybrid-consistency.json"
+python - "$DATA/mcp.out" "$DATA/kb-answer-consistency.json" "$DATA/kb-hybrid-consistency.json" <<'PY'
+import json, sys
+responses = {}
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") in (30, 31):
+            responses[obj["id"]] = obj
+for call_id, rest_path, label in (
+    (30, sys.argv[2], "knowledge_answer"),
+    (31, sys.argv[3], "knowledge_hybrid_search"),
+):
+    assert call_id in responses, f"missing MCP response id {call_id}"
+    result = responses[call_id]["result"]
+    assert not result.get("isError"), result
+    mcp_data = json.loads(result["content"][0]["text"])
+    rest_payload = json.load(open(rest_path, encoding="utf-8"))
+    assert rest_payload["ok"], rest_payload
+    assert rest_payload["data"] == mcp_data, (label, rest_payload["data"], mcp_data)
+    print(f"http/mcp {label} consistency ok")
 PY
 
 exec 3>&-

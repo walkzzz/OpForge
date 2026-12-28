@@ -8,15 +8,16 @@ OpForge 是纯 MoonBit 的通用数据处理算子与流水线编排平台，提
 - **流水线（Pipeline）**：由步骤（`StepSpec`）、边（`edges`）与数据引用（`DataRef`）组成；`linear` 构造单链流水线。
 - **运行（Run）**：异步提交后返回 `run_id`，通过状态轮询与日志读取观察终态；支持取消、超时、重试与并行步骤。
 - **模板生成算子**：`text.affix`、`text.case`、`text.repeat`、`text.replace`；v0.5.0 起支持可选 `output_name`（默认 `output.txt`），可让两个生成算子以不同输出名直接串联。
-- **MCP 服务**：通过 stdio 暴露能力给外部 Agent；v0.6.0 起包含 9 个平台工具与 4 个知识库工具，v0.6.1 起追加 `resources/list|read`（知识资源）与 `prompts/list|get`（Skill/Rules 提示词），v0.6.2 起追加 `suggest_pipeline` 并把知识库管理对齐到 REST/CLI。
+- **MCP 服务**：通过 stdio 暴露能力给外部 Agent；v0.6.0 起包含 9 个平台工具与知识库工具，v0.6.1 起追加 `resources/list|read`（知识资源）与 `prompts/list|get`（Skill/Rules 提示词），v0.6.2 起追加 `suggest_pipeline` 并把知识库管理对齐到 REST/CLI，v0.6.3 起追加 `knowledge_answer` 与 `knowledge_hybrid_search`（共 16 个工具）。
 
-## Agent 能力包（v0.6.2）
+## Agent 能力包（v0.6.3）
 
 - **Skill**：`skills/opforge/SKILL.md` 描述何时以及如何调用 MCP 工具、资源与提示词。
 - **Rules**：`skills/opforge/rules.md` 定义工具真实优先、引用可追溯、先校验后运行、数据隐私与能力边界。
 - **知识库**：`knowledge/*.md` 是随仓库交付的语料；运行时通过 `knowledge_ingest` 写入数据目录，并可作为 MCP Resources 读取。
-- **RAG**：`knowledge_search` 对分块后的文档做本地词法排序并返回 `document_id`、`chunk_index`、`source`、`score` 与 `snippet`。
-- **MCP**：14 个工具 + `resources/list|read` + `prompts/list|get`；持久化资源 URI 为 `opforge://knowledge/<id>`，随包资源 URI 为 `opforge://knowledge/file/<filename>`。
+- **RAG**：`knowledge_search` 对分块后的文档做本地词法排序并返回 `document_id`、`chunk_index`、`source`、`score` 与 `snippet`；`knowledge_hybrid_search` 叠加确定性本地 hashed embedding 相似度（`alpha` 可调，`0` 为纯词法）。
+- **Grounded answer（v0.6.3）**：`knowledge_answer` / `POST /api/v1/knowledge/answer` / `opforge knowledge answer` 返回带引用的回答；默认 `provider=local-extractive`，仅显式配置 OpenAI-compatible 环境变量时调用外部 LLM。
+- **MCP**：16 个工具 + `resources/list|read` + `prompts/list|get`；持久化资源 URI 为 `opforge://knowledge/<id>`，随包资源 URI 为 `opforge://knowledge/file/<filename>`。
 - **工作流建议（v0.6.2）**：`suggest_pipeline`（MCP）、`POST /api/v1/pipelines/suggest`、`opforge pipeline suggest` 共用同一实现，把目标文本与活跃算子、组合挖掘及 RAG 证据合成为未保存的草案流水线；HTTP 与 MCP 行为一致。
 
 ## 数据目录
@@ -27,5 +28,6 @@ OpForge 是纯 MoonBit 的通用数据处理算子与流水线编排平台，提
 ## 能力边界
 
 - MCP 当前仅支持 stdio；Resources 不支持订阅通知与分页，Prompts 仅提供 `opforge-skill`/`opforge-rules` 且不接受参数；不支持 Sampling/Elicitation 或 HTTP/SSE。
-- RAG 是本地词法检索，不使用外部 Embedding、向量数据库或 LLM；因此结果可离线复现，但语义召回有限。
+- RAG 默认是本地词法检索，混合检索叠加确定性 hashed embedding 而非语义模型；不使用外部 Embedding 服务或向量数据库，结果可离线复现但语义召回有限。
+- 外部 LLM 适配器仅支持显式配置的 OpenAI-compatible `/chat/completions` 非流式端点；未配置时不发起外部请求。
 - 知识库为平台级语料，不替代用户私有数据；不要把密钥或敏感信息写入知识库。

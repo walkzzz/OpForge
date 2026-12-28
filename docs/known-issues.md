@@ -37,7 +37,7 @@
 
 | 问题 | 影响 | 当前缓解/说明 |
 | --- | --- | --- |
-| MCP 仅 stdio（v0.1.8；v0.6.0 工具面 13 个；v0.6.1 增 Resources/Prompts；v0.6.2 工具面 14 个） | 不支持 HTTP/SSE 传输、Resource 订阅/通知与分页、Sampling/Elicitation | 客户端以 stdio 启动 `mcp`；工具覆盖 9 个平台工具 + 4 个知识工具 + `suggest_pipeline`；协议方法支持 initialize/ping/tools/resources/prompts；Resources 仅 `list`/`read`，Prompts 仅 `list`/`get`（无参数） |
+| MCP 仅 stdio（v0.1.8；v0.6.0 工具面 13 个；v0.6.1 增 Resources/Prompts；v0.6.2 工具面 14 个；v0.6.3 工具面 16 个） | 不支持 HTTP/SSE 传输、Resource 订阅/通知与分页、Sampling/Elicitation | 客户端以 stdio 启动 `mcp`；工具覆盖 9 个平台工具 + 6 个知识工具（含 `knowledge_answer`/`knowledge_hybrid_search`）+ `suggest_pipeline`；协议方法支持 initialize/ping/tools/resources/prompts；Resources 仅 `list`/`read`，Prompts 仅 `list`/`get`（无参数） |
 | MCP Resources/Prompts 依赖 Agent 根目录（v0.6.1） | 未配置 `OPFORGE_AGENT_ROOT` 且 cwd 不是 OpForge 仓库根时，随包 `knowledge/*.md` 资源列表为空、`prompts/get` 返回 `-32603`；持久化知识资源不受影响 | 在客户端配置 `env.OPFORGE_AGENT_ROOT`（或 `cwd`）为 OpForge 仓库根；`skills/opforge/mcp.json` 与 [mcp.md](mcp.md) §2 已给出示例 |
 | MCP Resources/Prompts 无缓存与分页（v0.6.1） | `resources/list` 每次扫描 `<agent_root>/knowledge/` 与 `<data_dir>/knowledge/` 并实时读文件；文档很多时列表/读取成本随数量增长，无 cursor 分页 | 单机小规模语料可接受；资源变更跨进程即时可见；分页/订阅/变更通知推迟到后续版本 |
 | MCP Prompts 固定且无参数（v0.6.1） | 仅 `opforge-skill` 与 `opforge-rules` 两个提示词，不接受 `arguments`；不能按流水线/算子参数化注入 | 提示词原文直接取自 `skills/opforge/`，避免第二事实源；参数化模板与生成式采样不在本版范围 |
@@ -56,7 +56,8 @@
 | 远程任务回收为显式/领取时触发（v0.4.0） | 无后台定时扫描进程；无人投递或调用 reclaim/claim 时，已过期 `Running` 任务会保持原状直到下一次触发 | 调用 `POST /api/v1/remote-tasks/reclaim` 或任意 Worker `claim` 即可回收；任务结果仍可按 GET/JSON 查询；后台自动重派推迟 |
 | 显式 fail 不自动重试（v0.4.0） | Worker 回报的业务失败直接终态，不因 `max_attempts` 重排；自动重排只针对租约过期 | 如需重试由调用方重新投递；租约过期回收路径已按尝试上限重排或失败（见 [remote-worker-protocol.md](remote-worker-protocol.md) §5） |
 | 远程任务仅 `echo` 参考实现（v0.3.5，v0.4.0 未变） | 不加载流水线执行引擎，无法把步骤真正派发到远端；未知 `kind` 仅回报 Failed | 参考 Worker 用于验证协议回环；真实远程执行与步骤调度推迟 |
-| RAG 为本地词法检索（v0.6.0） | 无外部 Embedding/向量库/LLM，中文按单字+相邻二元组、英文数字按小写词切分；语义近义召回有限 | 离线可复现、无外部依赖；结果带 `document_id`/`chunk_index`/`source`/`snippet` 引用；混合检索与可选模型适配留待 0.6.3 |
+| RAG 为本地词法检索（v0.6.0；v0.6.3 提供独立混合检索） | 默认 `knowledge_search` 仍无外部 Embedding/向量库，中文按单字+相邻二元组、英文数字按小写词切分；`knowledge_hybrid_search` 使用确定性 64 维 hashed embedding（词 token + ASCII 3-gram），不是语义模型，语义近义召回仍有限 | 离线可复现、无外部依赖；结果带 `document_id`/`chunk_index`/`source`/`snippet` 引用；混合检索由显式路由/工具/CLI 选择，`alpha=0` 退化为纯词法 |
+| 可选 LLM 适配器边界（v0.6.3） | 仅支持显式配置的 OpenAI-compatible `/chat/completions` 非流式 HTTP 端点；无流式、工具调用、自动重试、多 Provider SDK；外部请求或响应错误返回 `INTERNAL_ERROR`，不静默降级到本地回答 | 默认不配置 `OPFORGE_LLM_PROVIDER`，纯本地 `local-extractive` 行为不变；配置错误可通过 `warnings`/错误码定位，外部密钥仅经环境变量注入且不落日志 |
 | 知识库无列表分页/删除工具（v0.6.0；v0.6.2 已对齐 REST/CLI） | `knowledge_list`/`GET /api/v1/knowledge` 返回全部文档，仍无删除接口；文档只增改不删，无自动清理 | 单机小规模语料可接受；可用 `knowledge_ingest`/`POST /api/v1/knowledge` 覆盖更新；删除、分页与配额管理留待后续版本 |
 | 知识搜索每次读盘重建分块（v0.6.0） | 无持久化倒排索引或缓存，文档量大时单次检索成本上升 | 适合文档级本地 RAG；后续需要时引入索引缓存；当前无后台索引线程 |
 | 工作流建议器为本地启发式（v0.6.2） | 目标匹配基于词法命中与 id/name/description 规则，不做语义理解/LLM 规划；必填无默认参数由目标文本/保守默认值合成，可能不符合真实业务约束 | 建议结果附带算子/组合/RAG 证据与 warnings；草案不自动保存，运行前必须审阅、校验并按需修改参数 |

@@ -80,6 +80,8 @@ pub enum CliOperation {
   AnalyticsCompositions(CompositionOptions)
   KnowledgeIngest(String)
   KnowledgeSearch(@shared.KnowledgeSearchRequest)
+  KnowledgeAnswer(@shared.KnowledgeAnswerRequest)
+  KnowledgeHybridSearch(@shared.KnowledgeHybridSearchRequest)
   KnowledgeList
   KnowledgeGet(String)
 }
@@ -340,6 +342,25 @@ fn knowledge_command() -> @argparse.Command {
       positionals=[cli_positional("query", "Knowledge search query")],
       options=[cli_option("limit", "limit", "Maximum ranked chunks (1..20)")],
     ),
+    @argparse.Command(
+      "answer",
+      about="Answer a question grounded in local knowledge",
+      positionals=[cli_positional("question", "Knowledge question to answer")],
+      options=[
+        cli_option("limit", "limit", "Maximum cited evidence chunks (1..20)"),
+      ],
+    ),
+    @argparse.Command(
+      "hybrid-search",
+      about="Search knowledge combining lexical and local embedding scores",
+      positionals=[cli_positional("query", "Knowledge search query")],
+      options=[
+        cli_option("limit", "limit", "Maximum ranked chunks (1..20)"),
+        cli_option(
+          "alpha", "alpha", "Dense similarity weight between 0 and 1 (default 0.5)",
+        ),
+      ],
+    ),
     @argparse.Command("list", about="List stored knowledge documents"),
     @argparse.Command("get", about="Get one stored knowledge document", positionals=[
       cli_positional("id", "Knowledge document id"),
@@ -551,6 +572,26 @@ fn parse_optional_int(
       match parsed {
         Some(value) => Ok(Some(value))
         None => Err("\{label} must be an integer")
+      }
+    }
+  }
+}
+
+///|
+fn parse_optional_double(
+  leaf : @argparse.Matches,
+  key : String,
+  label : String,
+) -> Result[Double?, String] {
+  match value_of(leaf, key) {
+    None => Ok(None)
+    Some(raw) => {
+      let parsed : Double? = Some(@string.parse_double(raw.trim())) catch {
+        _ => None
+      }
+      match parsed {
+        Some(value) => Ok(Some(value))
+        None => Err("\{label} must be a number")
       }
     }
   }
@@ -897,6 +938,55 @@ fn parse_analytics_operation(
 }
 
 ///|
+fn parse_knowledge_search(
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  let query = match require_positional(leaf, "query") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  let limit = match parse_optional_int(leaf, "limit", "limit") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  Ok(KnowledgeSearch({ query, limit, }))
+}
+
+///|
+fn parse_knowledge_answer(
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  let question = match require_positional(leaf, "question") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  let limit = match parse_optional_int(leaf, "limit", "limit") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  Ok(KnowledgeAnswer({ question, limit, }))
+}
+
+///|
+fn parse_knowledge_hybrid_search(
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  let query = match require_positional(leaf, "query") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  let limit = match parse_optional_int(leaf, "limit", "limit") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  let alpha = match parse_optional_double(leaf, "alpha", "alpha") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  Ok(KnowledgeHybridSearch({ query, limit, alpha, }))
+}
+
+///|
 fn parse_knowledge_operation(
   subcommand : String,
   leaf : @argparse.Matches,
@@ -907,17 +997,9 @@ fn parse_knowledge_operation(
         Err(message) => Err(message)
         Ok(file) => Ok(KnowledgeIngest(file))
       }
-    "search" => {
-      let query = match require_positional(leaf, "query") {
-        Err(message) => return Err(message)
-        Ok(value) => value
-      }
-      let limit = match parse_optional_int(leaf, "limit", "limit") {
-        Err(message) => return Err(message)
-        Ok(value) => value
-      }
-      Ok(KnowledgeSearch({ query, limit, }))
-    }
+    "search" => parse_knowledge_search(leaf)
+    "answer" => parse_knowledge_answer(leaf)
+    "hybrid-search" => parse_knowledge_hybrid_search(leaf)
     "list" => Ok(KnowledgeList)
     "get" =>
       match parse_single_id(leaf) {
@@ -1229,6 +1311,22 @@ fn build_knowledge_http_request(
           request.to_json().stringify(),
         ),
       )
+    KnowledgeAnswer(request) =>
+      Ok(
+        CliHttpRequest::new(
+          "POST",
+          "/api/v1/knowledge/answer",
+          request.to_json().stringify(),
+        ),
+      )
+    KnowledgeHybridSearch(request) =>
+      Ok(
+        CliHttpRequest::new(
+          "POST",
+          "/api/v1/knowledge/hybrid-search",
+          request.to_json().stringify(),
+        ),
+      )
     KnowledgeList => Ok(CliHttpRequest::new("GET", "/api/v1/knowledge", ""))
     KnowledgeGet(id) =>
       Ok(CliHttpRequest::new("GET", "/api/v1/knowledge/\{id}", ""))
@@ -1364,8 +1462,12 @@ pub fn build_http_request(
     | WorkerHeartbeat(_)
     | WorkerRemove(_) => build_worker_http_request(operation, file_body)
     AnalyticsCompositions(_) => build_analytics_http_request(operation)
-    KnowledgeIngest(_) | KnowledgeSearch(_) | KnowledgeList | KnowledgeGet(_) =>
-      build_knowledge_http_request(operation, file_body)
+    KnowledgeIngest(_)
+    | KnowledgeSearch(_)
+    | KnowledgeAnswer(_)
+    | KnowledgeHybridSearch(_)
+    | KnowledgeList
+    | KnowledgeGet(_) => build_knowledge_http_request(operation, file_body)
   }
 }
 
@@ -1977,13 +2079,55 @@ fn format_knowledge_search_body(body : String) -> String {
 }
 
 ///|
+fn format_knowledge_answer_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.KnowledgeAnswer]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(answer) => {
+          let builder = StringBuilder()
+          let model = match answer.model {
+            Some(name) => name
+            None => "-"
+          }
+          let warnings = if answer.warnings.is_empty() {
+            "-"
+          } else {
+            answer.warnings.join("; ")
+          }
+          builder.write_string(
+            "provider: \{answer.provider} model: \{model} citations: \{answer.citations.length()} warnings: \{warnings}\n",
+          )
+          builder.write_string("answer: \{answer.answer}")
+          let mut index = 1
+          for citation in answer.citations {
+            builder.write_string(
+              "\n[\{index}] \{citation.document_id}#\{citation.chunk_index} score=\{citation.score} \{citation.title}: \{citation.snippet}",
+            )
+            index += 1
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
 fn format_workflow_human(operation : CliOperation, body : String) -> String? {
   match operation {
     PipelineSuggest(_) => Some(format_pipeline_suggestion_body(body))
     KnowledgeIngest(_) | KnowledgeGet(_) =>
       Some(format_knowledge_document_body(body))
     KnowledgeList => Some(format_knowledge_list_body(body))
-    KnowledgeSearch(_) => Some(format_knowledge_search_body(body))
+    KnowledgeSearch(_) | KnowledgeHybridSearch(_) =>
+      Some(format_knowledge_search_body(body))
+    KnowledgeAnswer(_) => Some(format_knowledge_answer_body(body))
     _ => None
   }
 }

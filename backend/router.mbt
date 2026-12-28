@@ -51,6 +51,8 @@ pub enum Route {
   IngestKnowledge
   ListKnowledge
   SearchKnowledge
+  AnswerKnowledge
+  HybridSearchKnowledge
   GetKnowledge(String)
   CreatePipeline
   ListPipelines
@@ -394,8 +396,12 @@ fn resolve_knowledge_route(
       } else {
         None
       }
+    ["api", "v1", "knowledge", "answer"] =>
+      post_only_route(http_method, AnswerKnowledge)
+    ["api", "v1", "knowledge", "hybrid-search"] =>
+      post_only_route(http_method, HybridSearchKnowledge)
     ["api", "v1", "knowledge", id] =>
-      if id == "search" {
+      if id == "search" || id == "answer" || id == "hybrid-search" {
         None
       } else if http_method == "GET" {
         Some(GetKnowledge(id))

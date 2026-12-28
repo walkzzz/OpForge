@@ -1321,6 +1321,55 @@ test "cli knowledge commands parse build and format" {
   let result_body = @json.ToJson::to_json(@shared.ApiResponse::success(result)).stringify()
   let search_text = format_success_human(search_op, result_body)
   assert_true(search_text.contains("kb-1#0"))
+  let answer_op = require_operation([
+    "knowledge", "answer", "what is text length", "--limit", "3",
+  ])
+  assert_eq(
+    answer_op,
+    KnowledgeAnswer({ question: "what is text length", limit: Some(3), }),
+  )
+  let answer_req = require_build(answer_op, None)
+  assert_eq(answer_req.http_method, "POST")
+  assert_eq(answer_req.path, "/api/v1/knowledge/answer")
+  assert_true(answer_req.body.contains("\"question\":\"what is text length\""))
+  assert_eq(
+    expect_cli_failure(["knowledge", "answer", "x", "--limit", "abc"]),
+    "limit must be an integer",
+  )
+  let hybrid_op = require_operation([
+    "knowledge", "hybrid-search", "text length", "--limit", "4", "--alpha", "0.25",
+  ])
+  assert_eq(
+    hybrid_op,
+    KnowledgeHybridSearch({
+      query: "text length",
+      limit: Some(4),
+      alpha: Some(0.25),
+    }),
+  )
+  let hybrid_req = require_build(hybrid_op, None)
+  assert_eq(hybrid_req.http_method, "POST")
+  assert_eq(hybrid_req.path, "/api/v1/knowledge/hybrid-search")
+  assert_true(hybrid_req.body.contains("\"alpha\":0.25"))
+  assert_eq(
+    expect_cli_failure(["knowledge", "hybrid-search", "x", "--alpha", "wide"]),
+    "alpha must be a number",
+  )
+  let answer : @shared.KnowledgeAnswer = {
+    question: "text",
+    answer: "[1] Doc One: Body",
+    provider: "local-extractive",
+    model: None,
+    citations: [result.hits[0]],
+    warnings: ["no external LLM configured; using local extractive answer"],
+  }
+  let answer_body = @json.ToJson::to_json(@shared.ApiResponse::success(answer)).stringify()
+  let answer_text = format_success_human(answer_op, answer_body)
+  assert_true(answer_text.contains("provider: local-extractive model: -"))
+  assert_true(answer_text.contains("answer: [1] Doc One: Body"))
+  assert_true(answer_text.contains("[1] kb-1#0"))
+  let hybrid_text = format_success_human(hybrid_op, result_body)
+  assert_true(hybrid_text.contains("kb-1#0"))
   assert_eq(format_success_human(KnowledgeList, "bad-json"), "bad-json")
 }
 
@@ -1365,4 +1414,12 @@ test "cli workflow formatters tolerate invalid and empty responses" {
   assert_eq(format_knowledge_list_body(list_payload), list_payload)
   assert_eq(format_knowledge_search_body(bad_search), bad_search)
   assert_eq(format_knowledge_search_body(search_payload), search_payload)
+  let empty_answer : @shared.ApiResponse[@shared.KnowledgeAnswer] = {
+    ok: true,
+    data: None,
+    error: None,
+  }
+  let answer_payload = @json.ToJson::to_json(empty_answer).stringify()
+  assert_eq(format_knowledge_answer_body(bad_search), bad_search)
+  assert_eq(format_knowledge_answer_body(answer_payload), answer_payload)
 }

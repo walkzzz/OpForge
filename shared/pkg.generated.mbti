@@ -25,6 +25,10 @@ pub const DEFAULT_JSON_MAX_CHARS : Int32 = 1048576
 
 pub const DEFAULT_JSON_MAX_DEPTH : Int32 = 64
 
+pub const DEFAULT_KNOWLEDGE_ANSWER_LIMIT : Int32 = 5
+
+pub const DEFAULT_KNOWLEDGE_HYBRID_ALPHA : Double = 0.5
+
 pub const DEFAULT_KNOWLEDGE_MAX_CHUNK_CHARS : Int32 = 480
 
 pub const DEFAULT_KNOWLEDGE_SEARCH_LIMIT : Int32 = 5
@@ -37,7 +41,11 @@ pub const DEFAULT_SUGGEST_MAX_EVIDENCE : Int32 = 5
 
 pub const DEFAULT_SUGGEST_MAX_OPERATORS : Int32 = 3
 
+pub const MAX_KNOWLEDGE_ANSWER_LIMIT : Int32 = 20
+
 pub const MAX_KNOWLEDGE_CONTENT_CHARS : Int32 = 200000
+
+pub const MAX_KNOWLEDGE_QUESTION_CHARS : Int32 = 1000
 
 pub const MAX_KNOWLEDGE_SEARCH_LIMIT : Int32 = 20
 
@@ -49,7 +57,7 @@ pub const MAX_SUGGEST_MAX_OPERATORS : Int32 = 4
 
 pub const MAX_SUGGEST_TARGET_CHARS : Int32 = 500
 
-pub const OPFORGE_VERSION : String = "0.6.2"
+pub const OPFORGE_VERSION : String = "0.6.3"
 
 pub const REMOTE_TASK_LEASE_MS_MAX : Int32 = 3600000
 
@@ -61,11 +69,17 @@ pub const REMOTE_TASK_MAX_ATTEMPTS_MIN : Int32 = 1
 
 pub const SCHEMA_VERSION : String = "1.0"
 
+pub fn build_extractive_answer(Array[KnowledgeSearchHit]) -> String
+
+pub fn build_grounded_context(Array[KnowledgeSearchHit]) -> String
+
 pub fn build_knowledge_document(KnowledgeIngestRequest, String, Int64, Int64) -> Result[KnowledgeDocument, OpforgeError]
 
 pub fn default_script_name(String) -> String
 
 pub fn derive_param_specs(String, Array[OpGenParamDecl]) -> Result[Array[ParamSpec], OpforgeError]
+
+pub fn embed_knowledge_text(String) -> Array[Double]
 
 pub fn format_log_line(LogEntry) -> String
 
@@ -74,6 +88,8 @@ pub fn generate_operator(OpGenRequest, String) -> Result[GeneratedOperator, Opfo
 pub fn is_valid_knowledge_id(String) -> Bool
 
 pub fn is_valid_suggested_pipeline_id(String) -> Bool
+
+pub fn knowledge_vector_similarity(Array[Double], Array[Double]) -> Double
 
 pub fn log_level_enabled(LogLevel, LogLevel) -> Bool
 
@@ -91,6 +107,8 @@ pub fn resolve_log_level_from(String?) -> LogLevel
 
 pub fn search_knowledge_documents(Array[KnowledgeDocument], String, Int32) -> KnowledgeSearchResult
 
+pub fn search_knowledge_documents_hybrid(Array[KnowledgeDocument], String, Int32, Double) -> KnowledgeSearchResult
+
 pub fn split_knowledge_chunks(String, max_chars? : Int32) -> Array[String]
 
 pub fn suggest_pipeline(Array[OperatorDescriptor], Array[PipelineDefinition], Array[KnowledgeSearchHit], PipelineSuggestionRequest) -> Result[PipelineSuggestion, OpforgeError]
@@ -100,6 +118,10 @@ pub fn tokenize_knowledge_text(String) -> Array[String]
 pub fn validate_composition_query(CompositionQuery) -> Result[Unit, OpforgeError]
 
 pub fn validate_json_limits(String, Int32, Int32) -> Result[Unit, String]
+
+pub fn validate_knowledge_answer_request(KnowledgeAnswerRequest) -> Result[(String, Int32), OpforgeError]
+
+pub fn validate_knowledge_hybrid_request(KnowledgeHybridSearchRequest) -> Result[(String, Int32, Double), OpforgeError]
 
 pub fn validate_param_value(ParamSpec, ParamValue) -> ParamValidationError?
 
@@ -320,6 +342,32 @@ pub fn HealthResponse::to_json(Self) -> @json.Json
 pub fn HealthResponse::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgeAnswer {
+  question : String
+  answer : String
+  provider : String
+  model : String?
+  citations : Array[KnowledgeSearchHit]
+  warnings : Array[String]
+}
+pub fn KnowledgeAnswer::equal(Self, Self) -> Bool
+pub fn KnowledgeAnswer::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgeAnswer::not_equal(Self, Self) -> Bool
+pub fn KnowledgeAnswer::to_json(Self) -> @json.Json
+pub fn KnowledgeAnswer::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgeAnswerRequest {
+  question : String
+  limit : Int32?
+}
+pub fn KnowledgeAnswerRequest::equal(Self, Self) -> Bool
+pub fn KnowledgeAnswerRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgeAnswerRequest::not_equal(Self, Self) -> Bool
+pub fn KnowledgeAnswerRequest::to_json(Self) -> @json.Json
+pub fn KnowledgeAnswerRequest::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct KnowledgeDocument {
   schema_version : String
   id : String
@@ -336,6 +384,18 @@ pub fn KnowledgeDocument::from_json(@json.Json, @json.DecodeContext) -> Self rai
 pub fn KnowledgeDocument::not_equal(Self, Self) -> Bool
 pub fn KnowledgeDocument::to_json(Self) -> @json.Json
 pub fn KnowledgeDocument::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgeHybridSearchRequest {
+  query : String
+  limit : Int32?
+  alpha : Double?
+}
+pub fn KnowledgeHybridSearchRequest::equal(Self, Self) -> Bool
+pub fn KnowledgeHybridSearchRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgeHybridSearchRequest::not_equal(Self, Self) -> Bool
+pub fn KnowledgeHybridSearchRequest::to_json(Self) -> @json.Json
+pub fn KnowledgeHybridSearchRequest::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct KnowledgeIngestRequest {

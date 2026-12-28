@@ -1,6 +1,6 @@
-# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具，v0.6.1 增补 Resources/Prompts，v0.6.2 增补工作流建议）
+# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具，v0.6.1 增补 Resources/Prompts，v0.6.2 增补工作流建议，v0.6.3 增补 grounded answer/混合检索）
 
-opforge 提供标准 MCP（Model Context Protocol）服务端，通过 **JSON-RPC 2.0 over stdio** 暴露算子查询、流水线校验、异步运行、状态/日志查询、取消、Worker 状态、本地知识库/RAG 工具，以及知识 Resources 与 Skill/Rules Prompts，供大模型/Agent 与标准 MCP 客户端调用。
+opforge 提供标准 MCP（Model Context Protocol）服务端，通过 **JSON-RPC 2.0 over stdio** 暴露算子查询、流水线校验、异步运行、状态/日志查询、取消、Worker 状态、本地知识库/RAG/grounded answer/混合检索工具，以及知识 Resources 与 Skill/Rules Prompts，供大模型/Agent 与标准 MCP 客户端调用。
 
 协议契约见 [specs/008-sprint-0.1.8-mcp-server/contracts/mcp.md](../specs/008-sprint-0.1.8-mcp-server/contracts/mcp.md)。
 
@@ -49,7 +49,7 @@ Windows 路径请使用 `mcp.exe` 绝对路径；无 `--data-dir` 参数时使�
 | `initialize` | 返回协商后的 `protocolVersion`（支持 `2025-06-18`/`2025-03-26`/`2024-11-05`，未知回落 `2025-06-18`）、`capabilities.{tools,resources,prompts}`、`serverInfo {name:"opforge", version}`、`instructions` |
 | `notifications/initialized` | 通知，无响应 |
 | `ping` | 返回 `{}` |
-| `tools/list` | 返回 14 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
+| `tools/list` | 返回 16 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
 | `tools/call` | 调用工具，返回 `{content:[{type:"text", text}], isError}` |
 | `resources/list` | 返回持久化知识资源与随包 `knowledge/*.md` 资源（见 §5） |
 | `resources/read` | 按 URI 读取知识资源原文并返回 `{contents:[{uri,mimeType,text}]}`（见 §5） |
@@ -177,6 +177,18 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 
 `pipeline` 为未保存草案，可直接 `validate_pipeline` 后 `run_pipeline`（或 `pipeline validate` / `save` 再运行）；无匹配活跃算子返回 `VALIDATION_ERROR`。草案不自动持久化。
 
+### 4.15 `knowledge_answer`（0.6.3）
+
+参数：`question`（必填，非空且 ≤1000 字符）、`limit`（可选，1..20，默认 5；拒绝未知/重复参数）。
+
+行为：与 `POST /api/v1/knowledge/answer` 共用 `@runtime.answer_knowledge_question`。先按 `question` 检索本地知识片段；无命中返回固定本地回答与 `warnings`；未配置外部 LLM 时返回 `provider="local-extractive"` 的抽取式引用回答；显式配置 `OPFORGE_LLM_PROVIDER=openai-compatible` 时调用 `<OPFORGE_LLM_BASE_URL>/chat/completions` 并返回 `provider`、`model` 与模型回答。返回 `KnowledgeAnswer`：`question`、`answer`、`provider`、`model`（可空）、`citations[]`（`KnowledgeSearchHit`）、`warnings[]`。外部适配器错误映射为 `isError` `INTERNAL_ERROR`，不静默回退。
+
+### 4.16 `knowledge_hybrid_search`（0.6.3）
+
+参数：`query`（必填，非空且 ≤1000 字符）、`limit`（可选，1..20，默认 5）、`alpha`（可选，0..1，默认 0.5；`0` 为纯词法）。
+
+行为：与 `POST /api/v1/knowledge/hybrid-search` 共用 `@runtime.search_knowledge_hybrid`。返回 `KnowledgeSearchResult`；每条 hit 的 `score` 为 `词法分 + alpha * 4.0 * dense`，其中 `dense = 2*dot(a,b)/(||a||²+||b||²)`，向量来自确定性 64 维 hashed embedding（词 token 权重 1.0 + ASCII 长度≥4 的 3-gram 权重 0.5）。排序按融合分降序、`document_id`/`chunk_index` 升序决胜。既有 `knowledge_search` 行为不变。
+
 ## 5. Resources 与 Prompts（0.6.1）
 
 `initialize` 在 `capabilities` 中声明：
@@ -203,7 +215,7 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 ```
 
 ```json
-{"jsonrpc":"2.0","id":10,"result":{"resources":[{"uri":"opforge://knowledge/kb-demo","name":"knowledge:kb-demo","title":"Demo","description":"OpForge local knowledge document","mimeType":"text/plain"},{"uri":"opforge://knowledge/file/mcp-tools.md","name":"knowledge-file:mcp-tools.md","title":"OpForge MCP 工具与资源参考（14 个工具 + Resources/Prompts）","description":"Shipped OpForge knowledge document","mimeType":"text/markdown"}]}}
+{"jsonrpc":"2.0","id":10,"result":{"resources":[{"uri":"opforge://knowledge/kb-demo","name":"knowledge:kb-demo","title":"Demo","description":"OpForge local knowledge document","mimeType":"text/plain"},{"uri":"opforge://knowledge/file/mcp-tools.md","name":"knowledge-file:mcp-tools.md","title":"OpForge MCP 工具与资源参考（16 个工具 + Resources/Prompts）","description":"Shipped OpForge knowledge document","mimeType":"text/markdown"}]}}
 ```
 
 ### 5.2 `resources/read`

@@ -6,10 +6,40 @@
 
 ### Planned
 
-- 0.6.x 后续候选：可选 LLM 适配与混合检索（0.6.3），见 `roadmap-0.6.md`
+- 0.6.x 后续候选：见 `roadmap-0.6.md`
 - 0.5.x 后续候选：流水线级输出重命名/自动改名、更多算子模板等（未承诺），见 `roadmap-0.5.md`
 - 远程 Worker 鉴权/TLS、真实远程调度等（未承诺），见 `roadmap-0.4.md` 与 `docs/known-issues.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.6.3] - 0.6.x Sprint 26：可选模型适配与混合检索
+
+### Added
+
+- `shared/model.mbt`：grounded answer 与混合检索模型（`KnowledgeAnswerRequest`、`KnowledgeAnswer`、`KnowledgeHybridSearchRequest`）、请求校验、确定性 64 维本地 hashed embedding、余弦归一相似度、抽取式回答与引用上下文构造
+- `shared/knowledge.mbt`：`search_knowledge_documents_hybrid` 词法分 + `alpha` 稠密相似度融合检索；`alpha=0` 退化为纯词法
+- `runtime/knowledge_model.mbt`：显式环境配置的 OpenAI-compatible LLM 适配层（`OPFORGE_LLM_PROVIDER=openai-compatible`、`OPFORGE_LLM_BASE_URL`、`OPFORGE_LLM_MODEL`、可选 `OPFORGE_LLM_API_KEY`）；未配置时返回确定性本地抽取式回答并附 `local-extractive` 与 warnings；`answer_knowledge_question` 与 `search_knowledge_hybrid`
+- REST：`POST /api/v1/knowledge/answer`、`POST /api/v1/knowledge/hybrid-search`
+- MCP：新增第 15/16 个工具 `knowledge_answer`、`knowledge_hybrid_search`；`tools/list` 返回 16 个工具
+- CLI：`opforge knowledge answer <question>`、`opforge knowledge hybrid-search <query> [--limit N] [--alpha A]` 与人类可读输出
+- 测试：`shared/model_test.mbt`、`runtime/knowledge_model_wbtest.mbt`、REST/MCP/CLI 新用例；`scripts/e2e.sh` 新增 grounded answer、hybrid-search 与 HTTP/MCP 逐字段一致性校验
+- 文档与规格：`specs/026-sprint-0.6.3-model-adapter-hybrid-retrieval/`、`sprints-0.6/sprint-0.6.3.md`、`docs/quality/sprint-0.6.3.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.6.3`
+- `backend/router.mbt`、`backend/workflow_api.mbt`、`backend/app.mbt`：新增 knowledge answer 与 hybrid-search 路由与处理
+- `runtime/moon.pkg`：引入 `moonbitlang/core/async/http` 以支持可选外部 LLM 适配器
+
+### Compatibility
+
+- 公开接口仅 additive；未配置外部 LLM 或密钥时仍完全本地运行，既有 `knowledge_search` 词法检索行为不变
+- 不改变 `SCHEMA_VERSION="1.0"` 与存储布局；外部适配器调用失败返回结构化 `INTERNAL_ERROR`，不会静默回退或伪造回答
+
+### Known boundaries
+
+- 本地 embedding 为确定性 hashed 特征（词 token + ASCII 3-gram），不是语义模型；向量索引/外部 Embedding 服务仍未实现
+- LLM 适配仅支持显式配置的 OpenAI-compatible `/chat/completions` HTTP 端点；无流式、工具调用与重试策略
+- 外部适配器错误映射为 `INTERNAL_ERROR`，无自动降级到本地回答（避免掩盖配置或网络问题）
 
 ## [0.6.2] - 0.6.x Sprint 25：Agent 工作流与网关对齐
 

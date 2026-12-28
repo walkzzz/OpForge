@@ -178,7 +178,7 @@ pub fn initialize_result(params : Json?) -> Json {
       "prompts": { "listChanged": false },
     },
     "serverInfo": { "name": "opforge", "version": @shared.OPFORGE_VERSION },
-    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, ingest or search the local knowledge base for RAG-grounded answers, list and read knowledge resources, and retrieve the OpForge Agent Skill and Rules prompts.",
+    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, ingest or search the local knowledge base, answer questions grounded in knowledge citations, run hybrid lexical/embedding retrieval, list and read knowledge resources, and retrieve the OpForge Agent Skill and Rules prompts.",
   }
 }
 
@@ -190,6 +190,20 @@ fn string_property(description : String) -> Json {
 ///|
 fn integer_property(description : String, minimum : Int32) -> Json {
   { "type": "integer", "minimum": minimum, "description": description }
+}
+
+///|
+fn number_property(
+  description : String,
+  minimum : Double,
+  maximum : Double,
+) -> Json {
+  {
+    "type": "number",
+    "minimum": minimum,
+    "maximum": maximum,
+    "description": description,
+  }
 }
 
 ///|
@@ -448,6 +462,62 @@ fn knowledge_search_tool() -> Json {
 }
 
 ///|
+fn knowledge_answer_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    (
+      "question",
+      string_property(
+        "Knowledge question to answer from local evidence (1..1000 chars)",
+      ),
+    ),
+    (
+      "limit",
+      {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": @shared.MAX_KNOWLEDGE_ANSWER_LIMIT,
+        "default": @shared.DEFAULT_KNOWLEDGE_ANSWER_LIMIT,
+        "description": "Maximum number of evidence chunks to cite (default 5, max 20)",
+      },
+    ),
+  ])
+  tool_definition(
+    "knowledge_answer",
+    "Answer a question grounded in local knowledge chunks. Uses a configured OpenAI-compatible LLM adapter when available, otherwise a deterministic local extractive answer.",
+    schema_object(properties, ["question"]),
+  )
+}
+
+///|
+fn knowledge_hybrid_search_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    ("query", string_property("Knowledge search query")),
+    (
+      "limit",
+      {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": @shared.MAX_KNOWLEDGE_SEARCH_LIMIT,
+        "default": @shared.DEFAULT_KNOWLEDGE_SEARCH_LIMIT,
+        "description": "Maximum number of ranked chunks to return (default 5, max 20)",
+      },
+    ),
+    (
+      "alpha",
+      number_property(
+        "Dense embedding weight between 0 and 1 (default 0.5; 0 is lexical only)",
+        0.0, 1.0,
+      ),
+    ),
+  ])
+  tool_definition(
+    "knowledge_hybrid_search",
+    "Search the local knowledge base combining lexical BM25-like scores with a deterministic local embedding similarity score.",
+    schema_object(properties, ["query"]),
+  )
+}
+
+///|
 fn knowledge_list_tool() -> Json {
   tool_definition(
     "knowledge_list",
@@ -517,6 +587,8 @@ pub fn tool_definitions() -> Array[Json] {
     worker_heartbeat_tool(),
     knowledge_ingest_tool(),
     knowledge_search_tool(),
+    knowledge_answer_tool(),
+    knowledge_hybrid_search_tool(),
     knowledge_list_tool(),
     knowledge_get_tool(),
     suggest_pipeline_tool(),
@@ -538,6 +610,8 @@ pub fn is_known_tool(name : String) -> Bool {
     | "worker_heartbeat"
     | "knowledge_ingest"
     | "knowledge_search"
+    | "knowledge_answer"
+    | "knowledge_hybrid_search"
     | "knowledge_list"
     | "knowledge_get"
     | "suggest_pipeline" => true
