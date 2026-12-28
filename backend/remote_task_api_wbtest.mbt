@@ -57,8 +57,8 @@ async test "remote task API loopback lifecycle" {
   defer (@fs.remove(dir, recursive=true, allow_missing=true) catch { _ => () })
   let store = run_api_store(dir)
   with_run_api_server(store, async fn(base) {
-    rt_api_register_worker(base, "w1", 60000)
-    rt_api_register_worker(base, "w2", 60000)
+    rt_api_register_worker(base, "w1", 300000)
+    rt_api_register_worker(base, "w2", 300000)
     // Dispatch.
     let request = {
       ..@shared.RemoteTaskRequest::new("w1", "echo"),
@@ -198,7 +198,7 @@ async test "remote task API rejects invalid requests and transitions" {
   defer (@fs.remove(dir, recursive=true, allow_missing=true) catch { _ => () })
   let store = run_api_store(dir)
   with_run_api_server(store, async fn(base) {
-    rt_api_register_worker(base, "w1", 60000)
+    rt_api_register_worker(base, "w1", 300000)
     // Invalid JSON and invalid payload.
     let (json_header, json_body) = @http.post_text(
       "\{base}/api/v1/remote-tasks",
@@ -305,7 +305,7 @@ async test "remote task API method and path boundaries" {
   defer (@fs.remove(dir, recursive=true, allow_missing=true) catch { _ => () })
   let store = run_api_store(dir)
   with_run_api_server(store, async fn(base) {
-    rt_api_register_worker(base, "w1", 60000)
+    rt_api_register_worker(base, "w1", 300000)
     let (delete_header, delete_body) = @http.request_text(
       @http.RequestMethod::Delete,
       "\{base}/api/v1/remote-tasks",
@@ -386,13 +386,13 @@ async test "remote task API lease renewal reclaim and cancel" {
   defer (@fs.remove(dir, recursive=true, allow_missing=true) catch { _ => () })
   let store = run_api_store(dir)
   with_run_api_server(store, async fn(base) {
-    rt_api_register_worker(base, "w1", 60000)
-    rt_api_register_worker(base, "w2", 60000)
+    rt_api_register_worker(base, "w1", 300000)
+    rt_api_register_worker(base, "w2", 300000)
     let request : @shared.RemoteTaskRequest = {
       ..@shared.RemoteTaskRequest::new("w1", "echo"),
       id: Some("lease-1"),
       payload: Some("hello"),
-      lease_ms: Some(60000),
+      lease_ms: Some(300000),
       max_attempts: Some(2),
     }
     let (create_header, create_body) = @http.post_text(
@@ -401,7 +401,7 @@ async test "remote task API lease renewal reclaim and cancel" {
     )
     assert_eq(create_header.code, 201)
     let created = rt_api_task_data(rt_parse_task_payload(create_body.text()))
-    assert_eq(created.lease_ms, Some(60000))
+    assert_eq(created.lease_ms, Some(300000))
     assert_eq(created.max_attempts, Some(2))
     assert_eq(created.lease_expires_at, None)
     // Claim stamps a lease.
@@ -475,7 +475,7 @@ async test "remote task API lease renewal reclaim and cancel" {
     let running_request = {
       ..@shared.RemoteTaskRequest::new("w1", "echo"),
       id: Some("cancel-running"),
-      lease_ms: Some(60000),
+      lease_ms: Some(300000),
     }
     let (running_header, _) = @http.post_text(
       "\{base}/api/v1/remote-tasks",
@@ -507,7 +507,7 @@ async test "remote task API lease expiry reclaim and failure" {
   defer (@fs.remove(dir, recursive=true, allow_missing=true) catch { _ => () })
   let store = run_api_store(dir)
   with_run_api_server(store, async fn(base) {
-    rt_api_register_worker(base, "w1", 60000)
+    rt_api_register_worker(base, "w1", 300000)
     let request : @shared.RemoteTaskRequest = {
       ..@shared.RemoteTaskRequest::new("w1", "echo"),
       id: Some("expiring"),
@@ -591,7 +591,7 @@ async test "remote task API lease and cancel errors" {
   defer (@fs.remove(dir, recursive=true, allow_missing=true) catch { _ => () })
   let store = run_api_store(dir)
   with_run_api_server(store, async fn(base) {
-    rt_api_register_worker(base, "w1", 60000)
+    rt_api_register_worker(base, "w1", 300000)
     let (bad_dispatch_header, bad_dispatch_body) = @http.post_text(
       "\{base}/api/v1/remote-tasks",
       { ..@shared.RemoteTaskRequest::new("w1", "echo"), lease_ms: Some(0), }

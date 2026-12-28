@@ -1,6 +1,6 @@
-# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具）
+# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具，v0.6.1 增补 Resources/Prompts）
 
-opforge 提供标准 MCP（Model Context Protocol）服务端，通过 **JSON-RPC 2.0 over stdio** 暴露算子查询、流水线校验、异步运行、状态/日志查询、取消、Worker 状态与本地知识库/RAG 工具，供大模型/Agent 与标准 MCP 客户端调用。
+opforge 提供标准 MCP（Model Context Protocol）服务端，通过 **JSON-RPC 2.0 over stdio** 暴露算子查询、流水线校验、异步运行、状态/日志查询、取消、Worker 状态、本地知识库/RAG 工具，以及知识 Resources 与 Skill/Rules Prompts，供大模型/Agent 与标准 MCP 客户端调用。
 
 协议契约见 [specs/008-sprint-0.1.8-mcp-server/contracts/mcp.md](../specs/008-sprint-0.1.8-mcp-server/contracts/mcp.md)。
 
@@ -30,28 +30,37 @@ moon build mcp --target native
   "mcpServers": {
     "opforge": {
       "command": "/absolute/path/to/opforge/_build/native/debug/build/mcp/mcp.exe",
-      "args": ["--data-dir", "/absolute/path/to/opforge/data"]
+      "args": ["--data-dir", "/absolute/path/to/opforge/data"],
+      "cwd": "/absolute/path/to/opforge",
+      "env": {
+        "OPFORGE_AGENT_ROOT": "/absolute/path/to/opforge"
+      }
     }
   }
 }
 ```
 
-Windows 路径请使用 `mcp.exe` 绝对路径；无 `--data-dir` 参数时使用 `OPFORGE_DATA_DIR` 环境变量或默认 `data`。建议同一时间只有一个写入进程操作同一数据目录（跨进程写入后重启服务以刷新算子快照）。
+Windows 路径请使用 `mcp.exe` 绝对路径；无 `--data-dir` 参数时使用 `OPFORGE_DATA_DIR` 环境变量或默认 `data`。`cwd` 与 `OPFORGE_AGENT_ROOT` 用于定位随包 `knowledge/*.md` 与 `skills/opforge/{SKILL.md,rules.md}`（`OPFORGE_AGENT_ROOT` 优先，否则当前工作目录；指向 OpForge 仓库根）。若客户端不支持 `cwd`，只设置 `env.OPFORGE_AGENT_ROOT` 即可。建议同一时间只有一个写入进程操作同一数据目录（跨进程写入后重启服务以刷新算子快照）。
 
 ## 3. 协议方法
 
 | 方法 | 说明 |
 | --- | --- |
-| `initialize` | 返回协商后的 `protocolVersion`（支持 `2025-06-18`/`2025-03-26`/`2024-11-05`，未知回落 `2025-06-18`）、`capabilities.tools`、`serverInfo {name:"opforge", version}`、`instructions` |
+| `initialize` | 返回协商后的 `protocolVersion`（支持 `2025-06-18`/`2025-03-26`/`2024-11-05`，未知回落 `2025-06-18`）、`capabilities.{tools,resources,prompts}`、`serverInfo {name:"opforge", version}`、`instructions` |
 | `notifications/initialized` | 通知，无响应 |
 | `ping` | 返回 `{}` |
 | `tools/list` | 返回 13 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
 | `tools/call` | 调用工具，返回 `{content:[{type:"text", text}], isError}` |
+| `resources/list` | 返回持久化知识资源与随包 `knowledge/*.md` 资源（见 §5） |
+| `resources/read` | 按 URI 读取知识资源原文并返回 `{contents:[{uri,mimeType,text}]}`（见 §5） |
+| `prompts/list` | 返回 `opforge-skill` 与 `opforge-rules` 提示词定义（见 §5） |
+| `prompts/get` | 返回指定提示词的 MCP 消息（原文为 Skill/Rules 文件内容，见 §5） |
 
 错误映射：
 
 - 非法 JSON → JSON-RPC error `-32700`（id null）；非对象/缺 `jsonrpc:"2.0"`/缺 `method`/非法 id → `-32600`；
-- 未知方法 → `-32601`；`tools/call` 缺名称/未知工具/params 非对象 → `-32602`；内部异常 → `-32603`。
+- 未知方法 → `-32601`；`tools/call` 缺名称/未知工具/params 非对象、`resources/read` 缺 `uri`、`prompts/get` 参数非法或未知提示词 → `-32602`；内部异常 → `-32603`；
+- 资源不存在/无法识别/非法文件名或路径穿越 → `-32002`（`RPC_RESOURCE_NOT_FOUND`）；
 - 工具参数/业务错误 → `result.isError=true`，`content[0].text` 为 `{"error":{"code","message"}}` JSON 字符串（code 为规范错误码如 `VALIDATION_ERROR`/`NOT_FOUND`/`CONFLICT`）。
 
 ## 4. 工具说明
@@ -157,7 +166,80 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 
 参数：`id`（必填）。返回单个 `KnowledgeDocument` 全文与元数据；不存在返回 `NOT_FOUND`，非法 id 返回 `VALIDATION_ERROR`，损坏文档返回 `INTERNAL_ERROR`。
 
-## 5. 完整对话示例
+## 5. Resources 与 Prompts（0.6.1）
+
+`initialize` 在 `capabilities` 中声明：
+
+```json
+{
+  "tools": {"listChanged": false},
+  "resources": {"subscribe": false, "listChanged": false},
+  "prompts": {"listChanged": false}
+}
+```
+
+### 5.1 `resources/list`
+
+无需参数或 `{}`，返回 `{resources:[...]}`：
+
+1. 持久化知识文档：`uri = "opforge://knowledge/<id>"`、`name = "knowledge:<id>"`、`title = document.title`、`description = source`（缺省 `"OpForge local knowledge document"`）、`mimeType = "text/plain"`，按 id 升序。
+2. 随包知识文档：扫描 `<agent_root>/knowledge/*.md`，`uri = "opforge://knowledge/file/<filename>"`、`name = "knowledge-file:<filename>"`、`title` 取首个 `# ` 标题（否则文件名）、`description = "Shipped OpForge knowledge document"`、`mimeType = "text/markdown"`，按文件名升序。仅列出扁平安全文件名（`^[A-Za-z0-9._-]+\.md$`、不以 `.` 开头、不含 `..`）；`knowledge/` 不存在时该部分为空。
+
+示例：
+
+```json
+{"jsonrpc":"2.0","id":10,"method":"resources/list"}
+```
+
+```json
+{"jsonrpc":"2.0","id":10,"result":{"resources":[{"uri":"opforge://knowledge/kb-demo","name":"knowledge:kb-demo","title":"Demo","description":"OpForge local knowledge document","mimeType":"text/plain"},{"uri":"opforge://knowledge/file/mcp-tools.md","name":"knowledge-file:mcp-tools.md","title":"OpForge MCP 工具与资源参考（13 个工具 + Resources/Prompts）","description":"Shipped OpForge knowledge document","mimeType":"text/markdown"}]}}
+```
+
+### 5.2 `resources/read`
+
+参数：`{ "uri": "<uri>" }`（必填非空字符串）。返回 `{contents:[{uri,mimeType,text}]}`，`text` 为知识原文（持久化 `content` 或随包 Markdown 文件全文）。
+
+- `opforge://knowledge/<id>`：`id` 必须满足知识 ID 规则；读取 `<data_dir>/knowledge/<id>.json`，`mimeType = "text/plain"`。
+- `opforge://knowledge/file/<filename>`：只读取 `<agent_root>/knowledge/<filename>`，`mimeType = "text/markdown"`；拒绝子目录、`..`、不带 `.md` 或非法字符的文件名。
+- 缺 `uri`、空/空白 `uri`、params 非对象 → `-32602`；未知 URI、不安全 URI、缺失文档/文件 → `-32002`；内部读取/解析故障 → `-32603`。
+
+示例：
+
+```json
+{"jsonrpc":"2.0","id":11,"method":"resources/read","params":{"uri":"opforge://knowledge/kb-demo"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":11,"result":{"contents":[{"uri":"opforge://knowledge/kb-demo","mimeType":"text/plain","text":"OpForge knowledge search returns citations."}]}}
+```
+
+### 5.3 `prompts/list`
+
+无需参数或 `{}`，固定返回两个提示词：`opforge-skill`（`title = "OpForge Agent Skill"`）与 `opforge-rules`（`title = "OpForge Agent Rules"`），各带 `description`。
+
+### 5.4 `prompts/get`
+
+参数：`{ "name": "opforge-skill" | "opforge-rules", "arguments"?: {} }`。`arguments` 可省略、为 `null` 或空对象；本版本提示词不接受任何参数，非对象或非空对象返回 `-32602`。
+
+- `opforge-skill` 读取 `<agent_root>/skills/opforge/SKILL.md`；`opforge-rules` 读取 `<agent_root>/skills/opforge/rules.md`。
+- 返回 `{description, messages:[{role:"user", content:{type:"text", text}}]}`，`text` 为文件原始内容；每次调用实时读盘，无缓存。
+- 未知 prompt、空/非字符串 `name`、缺 params 或 params 非对象 → `-32602`；提示词文件缺失/不可读 → `-32603`。
+
+示例：
+
+```json
+{"jsonrpc":"2.0","id":12,"method":"prompts/get","params":{"name":"opforge-rules"}}
+```
+
+```json
+{"jsonrpc":"2.0","id":12,"result":{"description":"OpForge Agent Rules (R1-R5): ...","messages":[{"role":"user","content":{"type":"text","text":"# OpForge Agent Rules\n..."}}]}}
+```
+
+### 5.5 Agent 根目录
+
+`agent_root` 取 `OPFORGE_AGENT_ROOT`（trim 后非空）否则当前工作目录；根目录下需存在 `skills/opforge/` 与 `knowledge/`。持久化知识资源只依赖 `--data-dir`，不依赖 `agent_root`。标准客户端配置见 §2 的 `cwd`/`env`。
+
+## 6. 完整对话示例
 
 ```bash
 printf '%s\n' \
@@ -176,18 +258,19 @@ printf '%s\n' \
 
 `run_pipeline` 返回后按需重复调用 `get_run` 直到终态；取消时调用 `cancel_run` 并继续轮询 `get_run`。
 
-## 6. 与 HTTP 后端共享数据目录
+## 7. 与 HTTP 后端共享数据目录
 
 - 共享 `operators.json`、`workers.json`、`pipelines/<id>.json`、`runs/<run_id>/...`、`inputs/` 与 `knowledge/<id>.json`。
 - HTTP/CLI 注册的算子、Worker、保存的流水线与运行记录，MCP 重启加载后可见且结果一致（`list_operators`/`worker_list`/`validate_pipeline`/`get_run`/`get_run_logs`）。Worker 注册表每次调用读盘，心跳/摘除跨进程即时可见。
 - 知识库每次 `knowledge_list/knowledge_search/knowledge_get` 读盘，跨进程写入后可直接读取；写入经数据目录锁与临时文件+原子替换。
 - 注意：算子列表为启动时内存快照，跨进程写入后需重启 MCP 才能看到新算子；请避免多进程同时写同一数据目录（沿用既有风险约定）。
 
-## 7. 限制与故障排查
+## 8. 限制与故障排查
 
-- 仅 stdio 传输；未实现 MCP Resources/Prompts/Sampling/Elicitation。
+- 仅 stdio 传输；已实现 Resources（仅 `resources/list|read`）与 Prompts（仅 `prompts/list|get`），未实现 Resource 订阅/变更通知、分页 cursor、`resources/templates/list`、二进制 Blob、提示词参数模板与 Sampling/Elicitation。
+- `resources/list` 每次调用实时扫描 `<data_dir>/knowledge/` 与 `<agent_root>/knowledge/`；跨进程入库后无需重启即可见，但依赖正确的 `OPFORGE_AGENT_ROOT`/cwd 才能看到随包知识与提示词。
 - RAG 为本地词法检索（英文小写词 + 中文单字/二元组 + 标题/标签加权），不使用外部 Embedding/向量库/LLM；无删除知识文档工具与后台索引缓存。
 - 不暴露算子生成/批量注册端点（`POST /api/v1/operators/generate`、`/batch`，v0.3.3）：MCP 保持只读算子查询契约，仅新增知识库写入工具 `knowledge_ingest`；生成/批量写入请走 REST 或 CLI（见 [operator-generation.md](operator-generation.md)）。
 - 客户端关闭 stdin（EOF）时服务退出，未完成的后台运行会被取消；请保持会话开启直到轮询到终态。
-- 工具输入拒绝未知字段与错误类型；请参考 `tools/list` 返回的 `inputSchema`。
-- 沙箱无标准 MCP 客户端；仓库提供 [scripts/e2e.sh](../scripts/e2e.sh) 的 MCP FIFO 流程与 `mcp/mcp_wbtest.mbt` 协议/工具集成测试。
+- 工具输入拒绝未知字段与错误类型；请参考 `tools/list` 返回的 `inputSchema`；资源与提示词参数错误分别返回 `-32602`/`-32002`/`-32603`。
+- 沙箱无标准 MCP 客户端；仓库提供 [scripts/e2e.sh](../scripts/e2e.sh) 的 MCP FIFO 流程与 `mcp/mcp_wbtest.mbt` 协议/工具/资源/提示词集成测试。

@@ -898,7 +898,9 @@ wait_run_status() {
 
 send_mcp '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"e2e","version":"1.0"}}}'
 wait_mcp_id 1
-grep -Fq '"protocolVersion":"2025-06-18"' "$DATA/mcp.out"
+grep -F '"id":1,' "$DATA/mcp.out" | grep -Fq '"protocolVersion":"2025-06-18"'
+grep -F '"id":1,' "$DATA/mcp.out" | grep -Fq '"resources"'
+grep -F '"id":1,' "$DATA/mcp.out" | grep -Fq '"prompts"'
 send_mcp '{"jsonrpc":"2.0","method":"notifications/initialized"}'
 send_mcp '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
 wait_mcp_id 2
@@ -955,6 +957,37 @@ grep -F '"id":16,' "$DATA/mcp.out" | grep -Fq 'Second chunk explains'
 send_mcp '{"jsonrpc":"2.0","id":17,"method":"tools/call","params":{"name":"knowledge_search","arguments":{"query":"   "}}}'
 wait_mcp_id 17
 grep -F '"id":17,' "$DATA/mcp.out" | grep -Fq 'VALIDATION_ERROR'
+
+# Agent MCP Resources & Prompts (0.6.1): shipped/stored knowledge resources + Skill/Rules prompts.
+send_mcp '{"jsonrpc":"2.0","id":18,"method":"resources/list"}'
+wait_mcp_id 18
+grep -F '"id":18,' "$DATA/mcp.out" | grep -Fq 'opforge://knowledge/kb-e2e'
+grep -F '"id":18,' "$DATA/mcp.out" | grep -Fq 'opforge://knowledge/file/mcp-tools.md'
+send_mcp '{"jsonrpc":"2.0","id":19,"method":"resources/read","params":{"uri":"opforge://knowledge/kb-e2e"}}'
+wait_mcp_id 19
+grep -F '"id":19,' "$DATA/mcp.out" | grep -Fq 'Second chunk explains'
+grep -F '"id":19,' "$DATA/mcp.out" | grep -Fq '"mimeType":"text/plain"'
+send_mcp '{"jsonrpc":"2.0","id":20,"method":"resources/read","params":{"uri":"opforge://knowledge/file/mcp-tools.md"}}'
+wait_mcp_id 20
+grep -F '"id":20,' "$DATA/mcp.out" | grep -Fq 'knowledge_ingest'
+grep -F '"id":20,' "$DATA/mcp.out" | grep -Fq '"mimeType":"text/markdown"'
+send_mcp '{"jsonrpc":"2.0","id":21,"method":"prompts/list"}'
+wait_mcp_id 21
+grep -F '"id":21,' "$DATA/mcp.out" | grep -Fq 'opforge-skill'
+grep -F '"id":21,' "$DATA/mcp.out" | grep -Fq 'opforge-rules'
+send_mcp '{"jsonrpc":"2.0","id":22,"method":"prompts/get","params":{"name":"opforge-rules"}}'
+wait_mcp_id 22
+grep -F '"id":22,' "$DATA/mcp.out" | grep -Fq 'OpForge Agent Rules'
+grep -F '"id":22,' "$DATA/mcp.out" | grep -Fq '"role":"user"'
+send_mcp '{"jsonrpc":"2.0","id":23,"method":"resources/read","params":{"uri":"opforge://knowledge/file/missing.md"}}'
+wait_mcp_id 23
+grep -F '"id":23,' "$DATA/mcp.out" | grep -Fq '"code":-32002'
+send_mcp '{"jsonrpc":"2.0","id":24,"method":"prompts/get","params":{"name":"missing-prompt"}}'
+wait_mcp_id 24
+grep -F '"id":24,' "$DATA/mcp.out" | grep -Fq '"code":-32602'
+send_mcp '{"jsonrpc":"2.0","id":25,"method":"resources/read","params":{"uri":"opforge://knowledge/file/../skills/opforge/SKILL.md"}}'
+wait_mcp_id 25
+grep -F '"id":25,' "$DATA/mcp.out" | grep -Fq '"code":-32002'
 
 exec 3>&-
 wait "$MCP_PID" || true

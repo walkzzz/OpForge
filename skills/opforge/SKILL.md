@@ -1,6 +1,6 @@
 ---
 name: opforge
-description: Use OpForge MCP tools to discover operators, validate and run pipelines, inspect logs, and retrieve citation-grounded knowledge from the local OpForge knowledge base. Use when the user asks about OpForge operators, pipelines, operator generation, MCP integration, or needs RAG evidence from OpForge documentation.
+description: Use OpForge MCP tools to discover operators, validate and run pipelines, inspect logs, retrieve citation-grounded knowledge from the local OpForge knowledge base, read knowledge resources, and load the OpForge Skill/Rules prompts. Use when the user asks about OpForge operators, pipelines, operator generation, MCP integration, knowledge resources, or needs RAG evidence from OpForge documentation.
 ---
 
 # OpForge Agent Skill
@@ -15,18 +15,26 @@ description: Use OpForge MCP tools to discover operators, validate and run pipel
 ## 前置配置
 
 1. 构建 MCP 服务：在 OpForge 仓库执行 `moon build mcp --target native`。
-2. 将 [mcp.json](mcp.json) 中的可执行文件路径替换为实际绝对路径，并把 `--data-dir` 指向 OpForge 数据目录。
-3. 启动后确认 `tools/list` 返回 13 个工具（9 个平台工具 + 4 个知识工具）。
+2. 将 [mcp.json](mcp.json) 中的可执行文件路径替换为实际绝对路径，把 `--data-dir` 指向 OpForge 数据目录，并设置 `cwd` 与 `OPFORGE_AGENT_ROOT` 为 OpForge 仓库根（或启动服务时当前目录为仓库根）。
+3. 启动后确认 `tools/list` 返回 13 个工具（9 个平台工具 + 4 个知识工具），`resources/list` 返回知识资源，`prompts/list` 返回 `opforge-skill` 与 `opforge-rules`。
 
 ## 工具面
 
 - 平台工具：`list_operators`、`get_operator`、`validate_pipeline`、`run_pipeline`、`get_run`、`get_run_logs`、`cancel_run`、`worker_list`、`worker_heartbeat`。
 - 知识工具：`knowledge_ingest`、`knowledge_search`、`knowledge_list`、`knowledge_get`。
 
+## Resources 与 Prompts（v0.6.1）
+
+- 知识资源（`resources/list` / `resources/read`）：
+  - `opforge://knowledge/<id>`：本地持久化知识文档（`text/plain`）。
+  - `opforge://knowledge/file/<filename>`：随包 `knowledge/*.md`（`text/markdown`）。
+- 提示词（`prompts/list` / `prompts/get`）：`opforge-skill`（本文件）与 `opforge-rules`（[rules.md](rules.md)）。
+- 仅标准 `list`/`read`/`get`，无订阅通知、分页或提示词参数；不得宣称支持 Sampling/Elicitation 或 HTTP/SSE。
+
 ## 标准工作流
 
-1. **先检索知识**：涉及 OpForge 文档、边界或用法时，先调用 `knowledge_search`（`query`，可选 `limit` 1..20，默认 5）。
-2. **核对引用**：回答中引用命中的 `document_id`、`chunk_index`、`source` 与 `snippet`，不要虚构未命中的内容；需要全文时调用 `knowledge_get`。
+1. **先检索知识**：涉及 OpForge 文档、边界或用法时，先调用 `knowledge_search`（`query`，可选 `limit` 1..20，默认 5）；需要某篇知识全文时可调用 `knowledge_get`，或对 `resources/list` 中的 URI 调用 `resources/read`。
+2. **核对引用**：回答中引用命中的 `document_id`、`chunk_index`、`source` 与 `snippet`，不要虚构未命中的内容；需要全文时调用 `knowledge_get` 或读取对应 resource。
 3. **核对算子**：用 `list_operators` 找候选，再用 `get_operator` 读取参数 Schema，禁止猜测参数名或默认值。
 4. **先校验后运行**：调用 `validate_pipeline`；校验无误后再调用 `run_pipeline`，记录返回的 `run_id`。
 5. **轮询与收尾**：用 `get_run` 轮询到终态，失败时用 `get_run_logs` 定位；需要中止时调用 `cancel_run`。

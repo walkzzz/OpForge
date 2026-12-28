@@ -25,6 +25,9 @@ pub const RPC_INVALID_PARAMS : Int32 = -32602
 pub const RPC_INTERNAL_ERROR : Int32 = -32603
 
 ///|
+pub const RPC_RESOURCE_NOT_FOUND : Int32 = -32002
+
+///|
 /// Parsed JSON-RPC request. `id` is `None` for notifications.
 pub(all) struct RpcRequest {
   id : Json?
@@ -169,9 +172,13 @@ pub fn negotiate_protocol_version(params : Json?) -> String {
 pub fn initialize_result(params : Json?) -> Json {
   {
     "protocolVersion": negotiate_protocol_version(params),
-    "capabilities": { "tools": { "listChanged": false } },
+    "capabilities": {
+      "tools": { "listChanged": false },
+      "resources": { "subscribe": false, "listChanged": false },
+      "prompts": { "listChanged": false },
+    },
     "serverInfo": { "name": "opforge", "version": @shared.OPFORGE_VERSION },
-    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, and ingest or search the local knowledge base for RAG-grounded answers.",
+    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, ingest or search the local knowledge base for RAG-grounded answers, list and read knowledge resources, and retrieve the OpForge Agent Skill and Rules prompts.",
   }
 }
 

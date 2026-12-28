@@ -23,9 +23,9 @@ opforge 使用**单个 MoonBit 模块**（`walkzzz/opforge`）同时构建：
 | `console/` | 无关 | Web 控制台纯状态机/效应模型与路径构建（可 native/wasm 单测） |
 | `frontend/` | `js` | Rabbita Web 控制台视图与 HTTP 效应映射 |
 | `cmd/main/` | `native` | `opforge` CLI |
-| `mcp/` | `native` | MCP 服务端（Sprint 8 加入；0.6.0 增补知识库/RAG 工具） |
-| `skills/opforge/` | — | Agent Skill、Rules 与 MCP 配置示例（0.6.0） |
-| `knowledge/` | — | 随包交付的 OpForge 知识库 Markdown 语料（0.6.0） |
+| `mcp/` | `native` | MCP 服务端（Sprint 8 加入；0.6.0 增补知识库/RAG 工具，0.6.1 增补 Resources/Prompts） |
+| `skills/opforge/` | — | Agent Skill、Rules 与 MCP 配置示例（0.6.0；0.6.1 作为 Prompts 源） |
+| `knowledge/` | — | 随包交付的 OpForge 知识库 Markdown 语料（0.6.0；0.6.1 作为 MCP Resources 源） |
 | `tools/quality/` | `native` | 质量工具：圈复杂度检查与变异测试（`moon run tools/quality --target native -- ...`） |
 | `tools/perf/` | `native` | 性能基线工具：注册表 list/query、100 步计划、4 并发运行、日志追加吞吐（Sprint 9 加入） |
 | `docs/adr/` | — | 关键架构决策记录（JSON 限制、结构化日志、schema_version 策略等） |
@@ -167,7 +167,7 @@ moon run tools/quality --target native -- mutation --list
 moon run tools/quality --target native -- mutation --max-mutants 20 --min-score 60
 ```
 
-测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.6.0.md](quality/sprint-0.6.0.md)。
+测试系统与度量规范见 [testing-system.md](testing-system.md)，当前质量报告见 [quality/sprint-0.6.1.md](quality/sprint-0.6.1.md)。
 
 CLI：
 
@@ -197,11 +197,11 @@ moon run mcp --target native -- --data-dir data
 
 ## 7. 当前迭代与后续扩展
 
-- 当前：Sprint 23 / `v0.6.0` Agent 知识库与 RAG 检索底座（[规格](../specs/023-sprint-0.6.0-agent-knowledge/spec.md)，[Agent 能力](agent.md)，[MCP](mcp.md)，[已知问题](known-issues.md)）。
+- 当前：Sprint 24 / `v0.6.1` MCP Resources & Prompts（[规格](../specs/024-sprint-0.6.1-mcp-resources-prompts/spec.md)，[Agent 能力](agent.md)，[MCP](mcp.md)，[已知问题](known-issues.md)）。
 - 0.1.x 已落地：四种形态（API/CLI/Web/MCP）主流程、子进程/路径/白名单安全策略、HTTP 超时/并发/内部错误脱敏、JSON 大小/深度限制、stderr 结构化 JSON 日志、持久化 `schema_version` 严格校验与 `.corrupt` 备份、性能基线工具 `tools/perf`。
 - 0.2.x 已落地：并行调度（确定性分层 + 层同步批并发）、Worker 生命周期与准入、外部算子适配协议、cΔ 变更覆盖率门禁与故障注入回归、跨进程数据目录锁与 migration 框架。
 - 0.3.x 已落地：算子注册表锁内 RMW 一致性、IO 故障夹具与去静默 JSON 降级、模板驱动算子自动生成、只读组合子挖掘、本地回环远程 Worker 协议骨架。
 - 0.4.x 已落地：远程任务租约与显式续租、过期回收重排/耗尽失败、取消终态 `Cancelled`（0.3.5 快照兼容）。
 - 0.5.x 已落地：模板生成算子可选 `output_name`（缺省 `output.txt`，严格文件名校验），两个生成算子可按不同输出名直接串联，旧请求/旧脚本/旧流水线兼容。
-- 0.6.x 已落地：Agent 知识库与本地 RAG 检索（`knowledge/<id>.json`）、MCP 四个知识工具（9→13）、`skills/opforge/` Skill/Rules/MCP 配置与 `knowledge/` 随包语料；无外部 Embedding/LLM 依赖。
-- 各版本设计过程与取舍见[设计过程概要](design-process-overview.md)；后续候选（0.6.x MCP Resources/Prompts、知识 REST/CLI、工作流建议器、远程 Worker 鉴权/TLS 等）见 [roadmap-0.6.md](../roadmap-0.6.md)、[roadmap-0.5.md](../roadmap-0.5.md)、[roadmap-0.4.md](../roadmap-0.4.md) 与 [known-issues.md](known-issues.md)。
+- 0.6.x 已落地：0.6.0 Agent 知识库与本地 RAG 检索（`knowledge/<id>.json`）、MCP 四个知识工具（9→13）、`skills/opforge/` Skill/Rules/MCP 配置与 `knowledge/` 随包语料；0.6.1 MCP Resources（持久化/随包知识）与 Prompts（Skill/Rules），`initialize` 声明三类能力；无外部 Embedding/LLM 依赖。
+- 各版本设计过程与取舍见[设计过程概要](design-process-overview.md)；后续候选（0.6.x 知识 REST/CLI、工作流建议器、远程 Worker 鉴权/TLS 等）见 [roadmap-0.6.md](../roadmap-0.6.md)、[roadmap-0.5.md](../roadmap-0.5.md)、[roadmap-0.4.md](../roadmap-0.4.md) 与 [known-issues.md](known-issues.md)。

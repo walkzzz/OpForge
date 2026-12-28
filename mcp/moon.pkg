@@ -4,14 +4,11 @@ import {
   "walkzzz/opforge/runtime",
   "moonbitlang/core/async",
   "moonbitlang/core/async/stdio",
-  "moonbitlang/core/env",
+  "moonbitlang/core/async/fs",
   "moonbitlang/core/encoding/utf8",
+  "moonbitlang/core/env",
   "moonbitlang/core/json",
 }
-
-import {
-  "moonbitlang/core/async/fs",
-} for "wbtest"
 
 supported_targets = "native"
 

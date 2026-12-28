@@ -23,6 +23,8 @@ pub const RPC_METHOD_NOT_FOUND : Int32 = -32601
 
 pub const RPC_PARSE_ERROR : Int32 = -32700
 
+pub const RPC_RESOURCE_NOT_FOUND : Int32 = -32002
+
 pub async fn call_tool(@async.TaskGroup, @runtime.FileOperatorStore, String, @json.Json) -> ToolOutcome
 
 pub async fn handle_rpc_line(@async.TaskGroup, @runtime.FileOperatorStore, String) -> String?

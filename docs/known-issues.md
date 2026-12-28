@@ -37,7 +37,10 @@
 
 | 问题 | 影响 | 当前缓解/说明 |
 | --- | --- | --- |
-| MCP 仅 stdio（v0.1.8；v0.6.0 工具面 13 个） | 不支持 HTTP/SSE 传输、Resources/Prompts/Sampling/Elicitation | 客户端以 stdio 启动 `mcp`；工具覆盖 9 个平台工具 + 4 个知识工具；MCP 协议方法仍仅 initialize/ping/tools |
+| MCP 仅 stdio（v0.1.8；v0.6.0 工具面 13 个；v0.6.1 增 Resources/Prompts） | 不支持 HTTP/SSE 传输、Resource 订阅/通知与分页、Sampling/Elicitation | 客户端以 stdio 启动 `mcp`；工具覆盖 9 个平台工具 + 4 个知识工具；协议方法支持 initialize/ping/tools/resources/prompts；Resources 仅 `list`/`read`，Prompts 仅 `list`/`get`（无参数） |
+| MCP Resources/Prompts 依赖 Agent 根目录（v0.6.1） | 未配置 `OPFORGE_AGENT_ROOT` 且 cwd 不是 OpForge 仓库根时，随包 `knowledge/*.md` 资源列表为空、`prompts/get` 返回 `-32603`；持久化知识资源不受影响 | 在客户端配置 `env.OPFORGE_AGENT_ROOT`（或 `cwd`）为 OpForge 仓库根；`skills/opforge/mcp.json` 与 [mcp.md](mcp.md) §2 已给出示例 |
+| MCP Resources/Prompts 无缓存与分页（v0.6.1） | `resources/list` 每次扫描 `<agent_root>/knowledge/` 与 `<data_dir>/knowledge/` 并实时读文件；文档很多时列表/读取成本随数量增长，无 cursor 分页 | 单机小规模语料可接受；资源变更跨进程即时可见；分页/订阅/变更通知推迟到后续版本 |
+| MCP Prompts 固定且无参数（v0.6.1） | 仅 `opforge-skill` 与 `opforge-rules` 两个提示词，不接受 `arguments`；不能按流水线/算子参数化注入 | 提示词原文直接取自 `skills/opforge/`，避免第二事实源；参数化模板与生成式采样不在本版范围 |
 | MCP 不提供算子/流水线写入（v0.1.8；v0.6.0 新增知识写入） | 只能查询算子、校验/运行流水线；可通过 `knowledge_ingest` 写知识库 | 算子/流水线/Worker 写入走 REST/CLI/Web；知识文档写入走 `knowledge_ingest` 或后续 0.6.2 管理入口 |
 | Web 控制台无自动浏览器 E2E | 仅手测清单与状态机单测 | 手测见 [web-manual-test.md](web-manual-test.md) |
 | JS target 测试依赖 Node | 沙箱/无 Node 环境无法运行 JS 测试 | CI 配置 Node 20；本地未安装 Node 时可运行 native/wasm 测试与前端构建 |

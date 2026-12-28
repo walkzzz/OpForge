@@ -6,10 +6,42 @@
 
 ### Planned
 
-- 0.6.x 后续候选：MCP Resources/Prompts、知识库 REST/CLI 管理与工作流建议器、可选 LLM 适配与混合检索，见 `roadmap-0.6.md`
+- 0.6.x 后续候选：知识库 REST/CLI 管理与工作流建议器（0.6.2）、可选 LLM 适配与混合检索（0.6.3），见 `roadmap-0.6.md`
 - 0.5.x 后续候选：流水线级输出重命名/自动改名、更多算子模板等（未承诺），见 `roadmap-0.5.md`
 - 远程 Worker 鉴权/TLS、真实远程调度等（未承诺），见 `roadmap-0.4.md` 与 `docs/known-issues.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.6.1] - 0.6.x Sprint 24：MCP Resources & Prompts
+
+### Added
+
+- `mcp/resources.mbt`：MCP 知识 Resources 与 Skill/Rules Prompts
+  - `resolve_agent_root`：`OPFORGE_AGENT_ROOT`（trim 后非空）优先，否则当前工作目录
+  - `resources/list`：先列持久化知识（`opforge://knowledge/<id>`，`text/plain`，id 升序），再列随包 `knowledge/*.md`（`opforge://knowledge/file/<filename>`，`text/markdown`，文件名升序，仅扁平安全 Markdown 文件名）；每项含 `uri`/`name`/`title`/`description`/`mimeType`
+  - `resources/read`：按两类 URI 读取原文并返回 `{contents:[{uri,mimeType,text}]}`；缺 `uri`/参数非对象 → `-32602`；未知/不安全 URI、缺失资源或路径穿越 → `-32002`；内部故障 → `-32603`
+  - `prompts/list` 与 `prompts/get`：固定 `opforge-skill`（`skills/opforge/SKILL.md`）与 `opforge-rules`（`skills/opforge/rules.md`）；返回 `{description,messages:[{role:"user",content:{type:"text",text}}]}`；未知 prompt/非空或非法 `arguments`/参数非对象 → `-32602`；提示词文件缺失 → `-32603`
+- `mcp/protocol.mbt`：新增 `RPC_RESOURCE_NOT_FOUND = -32002`；`initialize.capabilities` 新增 `resources {subscribe:false,listChanged:false}` 与 `prompts {listChanged:false}`；`instructions` 增补 resources/prompts 说明
+- `mcp/server.mbt`：`dispatch_method` 新增 `resources/list`、`resources/read`、`prompts/list`、`prompts/get`
+- `mcp/moon.pkg`：主程序引入 `moonbitlang/core/async/fs` 用于实时读取随包知识/提示词文件
+- 测试：`mcp/mcp_wbtest.mbt` 新增 2 个测试（`initialize` capabilities；顺序执行的 Agent 根资源/提示词场景组，覆盖 resources list/read 与负向、prompts list/get 与负向、缺失目录/文件容错、agent root 优先级）；既有 20 个 MCP 测试保持通过；`scripts/e2e.sh` MCP stdio 段新增 resources/prompts 正负向断言（id 18–25）
+- 文档与交付：`skills/opforge/{SKILL.md,rules.md,mcp.json}`、`knowledge/{opforge-overview,mcp-tools,agent-rules}.md`、`docs/agent.md`、`docs/mcp.md`、`docs/known-issues.md`、`README.mbt.md`、`docs/architecture.md`、`docs/sdd.md`、`docs/design-process-overview.md`、`roadmap-0.6.md`、`specs/024-sprint-0.6.1-mcp-resources-prompts/`、`sprints-0.6/sprint-0.6.1.md`、`docs/quality/sprint-0.6.1.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.6.1`（`cmd/main/main_wbtest.mbt` 前缀断言 `opforge 0.6.` 保持不变）
+- `skills/opforge/mcp.json`：示例配置新增 `cwd` 与 `env.OPFORGE_AGENT_ROOT`
+- 边界表述更新：不再声明“不支持 Resources/Prompts”；明确仅支持 `resources/list|read`、`prompts/list|get`，无订阅通知/分页/参数化提示词/Sampling/Elicitation/HTTP/SSE
+
+### Compatibility
+
+- 公开接口仅 additive：MCP 新增协议方法、能力声明与错误码常量；既有 13 个工具、`tools/list`、协议版本协商、知识库 schema（`schema_version="1.0"`）与全部算子/流水线/运行行为不变
+- `initialize` 仅新增 `capabilities.resources`/`prompts` 字段，旧客户端忽略即可；不改 `SCHEMA_VERSION="1.0"` 与数据目录布局
+
+### Known boundaries
+
+- MCP 仍仅 stdio；Resources 不支持 `subscribe`/`listChanged` 通知、分页 cursor、模板列表与二进制 Blob；Prompts 固定两项且不接受参数；不支持 Sampling/Elicitation
+- 随包知识与提示词依赖 `OPFORGE_AGENT_ROOT` 或 cwd 指向 OpForge 仓库根；无缓存，每次请求实时扫描/读盘
+- RAG 与知识库工具边界同 0.6.0（本地词法检索、无删除/分页/后台索引、无 REST/CLI 入口）
 
 ## [0.6.0] - 0.6.x Sprint 23：Agent 知识库与 RAG 检索底座
 

@@ -925,7 +925,7 @@ async test "mcp validate run poll logs and cancel flow" {
         _ => abort("missing slow run payload")
       }
       let mut running = false
-      for _ in 0..<400 {
+      for _ in 0..<4000 {
         let record = mcp_get_run(group, store, "run-mcp-cancel")
         if record.status == @shared.RunStatus::Running &&
           record.steps.length() == 1 &&
@@ -1553,4 +1553,436 @@ async test "mcp knowledge ingest search list and get roundtrip" {
       assert_true(bad_get_type.is_error)
     })
   })
+}
+
+///|
+async fn with_mcp_agent_root(run : async (String) -> Unit) -> Unit {
+  let root = @fs.tmpdir(prefix="opforge-agent-")
+  defer (@fs.remove(root, recursive=true, allow_missing=true) catch { _ => () })
+  @fs.mkdir("\{root}/knowledge", recursive=true, allow_existing=true)
+  @fs.mkdir("\{root}/skills/opforge", recursive=true, allow_existing=true)
+  @fs.mkdir("\{root}/knowledge/subdir", recursive=true, allow_existing=true)
+  @fs.write_text(
+    "\{root}/knowledge/a.md",
+    "# Alpha Guide\n\nAlpha resource content.\n",
+  )
+  @fs.write_text("\{root}/knowledge/b.md", "No heading content\n")
+  @fs.write_text("\{root}/knowledge/notes.txt", "not markdown\n")
+  @fs.write_text("\{root}/knowledge/bad..md", "# Bad\n")
+  @fs.write_text(
+    "\{root}/skills/opforge/SKILL.md",
+    "---\nname: opforge\n---\n# Skill Fixture\nUse tools.\n",
+  )
+  @fs.write_text(
+    "\{root}/skills/opforge/rules.md",
+    "# Rules Fixture\n\n## R1 Tool Truth\nDo not invent tools.\n",
+  )
+  let previous = @env.get_env_var("OPFORGE_AGENT_ROOT")
+  @env.set_env_var("OPFORGE_AGENT_ROOT", root)
+  defer (match previous {
+    Some(value) => @env.set_env_var("OPFORGE_AGENT_ROOT", value)
+    None => @env.unset_env_var("OPFORGE_AGENT_ROOT")
+  })
+  run(root)
+}
+
+///|
+async test "mcp initialize advertises resources and prompts capabilities" {
+  with_mcp_store(async fn(store, _dir) {
+    @async.with_task_group(group => {
+      let response = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_rpc_line(
+            1,
+            "initialize",
+            Some({ "protocolVersion": "2025-06-18" }),
+          ),
+        ),
+      )
+      match mcp_response_result(response) {
+        {
+          "protocolVersion": String(version),
+          "capabilities": {
+            "tools": Object(_),
+            "resources": { "subscribe": False, "listChanged": False, .. },
+            "prompts": { "listChanged": False, .. },
+            ..
+          },
+          "instructions": String(instructions),
+          ..
+        } => {
+          assert_eq(version, "2025-06-18")
+          assert_true(instructions.contains("resources"))
+          assert_true(instructions.contains("prompts"))
+        }
+        _ =>
+          abort(
+            "missing resources/prompts capabilities: \{response.stringify()}",
+          )
+      }
+    })
+  })
+}
+
+///|
+async fn mcp_case_resources_list() -> Unit {
+  with_mcp_store(async fn(store, _dir) {
+    with_mcp_agent_root(async fn(_root) {
+      @async.with_task_group(group => {
+        let ingest = call_tool(group, store, "knowledge_ingest", {
+          "id": "kb-res",
+          "title": "Stored Resource",
+          "source": "knowledge/stored.md",
+          "tags": ["resource"],
+          "content": "Stored resource body with citation text.",
+        })
+        assert_true(!ingest.is_error)
+        let ok = mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_rpc_line(2, "resources/list", Some(Json::empty_object())),
+          ),
+        )
+        match mcp_response_result(ok) {
+          { "resources": Array(items), .. } => {
+            assert_eq(items.length(), 3)
+            match items[0] {
+              {
+                "uri": "opforge://knowledge/kb-res",
+                "name": "knowledge:kb-res",
+                "title": "Stored Resource",
+                "description": "knowledge/stored.md",
+                "mimeType": "text/plain",
+                ..
+              } => ()
+              _ => abort("unexpected stored resource: \{items[0].stringify()}")
+            }
+            match items[1] {
+              {
+                "uri": "opforge://knowledge/file/a.md",
+                "name": "knowledge-file:a.md",
+                "title": "Alpha Guide",
+                "description": "Shipped OpForge knowledge document",
+                "mimeType": "text/markdown",
+                ..
+              } => ()
+              _ =>
+                abort("unexpected shipped resource a: \{items[1].stringify()}")
+            }
+            match items[2] {
+              {
+                "uri": "opforge://knowledge/file/b.md",
+                "name": "knowledge-file:b.md",
+                "title": "b.md",
+                ..
+              } => ()
+              _ =>
+                abort("unexpected shipped resource b: \{items[2].stringify()}")
+            }
+          }
+          _ => abort("missing resources list: \{ok.stringify()}")
+        }
+        let without_params = mcp_parse_response(
+          handle_rpc_line(group, store, mcp_rpc_line(3, "resources/list", None)),
+        )
+        assert_true(
+          without_params is { "result": { "resources": Array(_), .. }, .. },
+        )
+        let bad_params = mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_rpc_line(4, "resources/list", Some(Json::string("bad"))),
+          ),
+        )
+        assert_eq(mcp_response_error_code(bad_params), RPC_INVALID_PARAMS)
+      })
+    })
+  })
+}
+
+///|
+async fn mcp_case_resources_read() -> Unit {
+  with_mcp_store(async fn(store, _dir) {
+    with_mcp_agent_root(async fn(_root) {
+      @async.with_task_group(group => {
+        let ingest = call_tool(group, store, "knowledge_ingest", {
+          "id": "kb-read",
+          "title": "Stored Read",
+          "content": "Stored read body.",
+        })
+        assert_true(!ingest.is_error)
+        let stored = mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_rpc_line(
+              5,
+              "resources/read",
+              Some({ "uri": "opforge://knowledge/kb-read" }),
+            ),
+          ),
+        )
+        match mcp_response_result(stored) {
+          { "contents": Array(contents), .. } => {
+            assert_eq(contents.length(), 1)
+            match contents[0] {
+              {
+                "uri": "opforge://knowledge/kb-read",
+                "mimeType": "text/plain",
+                "text": "Stored read body.",
+                ..
+              } => ()
+              _ => abort("unexpected stored read: \{contents[0].stringify()}")
+            }
+          }
+          _ => abort("missing contents: \{stored.stringify()}")
+        }
+        let shipped = mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_rpc_line(
+              6,
+              "resources/read",
+              Some({ "uri": "opforge://knowledge/file/a.md" }),
+            ),
+          ),
+        )
+        match mcp_response_result(shipped) {
+          { "contents": Array(contents), .. } =>
+            match contents[0] {
+              {
+                "uri": "opforge://knowledge/file/a.md",
+                "mimeType": String(mime),
+                "text": String(text),
+                ..
+              } => {
+                assert_eq(mime, "text/markdown")
+                assert_eq(text, "# Alpha Guide\n\nAlpha resource content.\n")
+              }
+              _ => abort("unexpected shipped read: \{contents[0].stringify()}")
+            }
+          _ => abort("missing shipped contents: \{shipped.stringify()}")
+        }
+        let bad_params = [
+          None,
+          Some(Json::string("x")),
+          Some({}),
+          Some({ "uri": 7 }),
+          Some({ "uri": "" }),
+          Some({ "uri": "   " }),
+        ]
+        for params in bad_params {
+          let response = mcp_parse_response(
+            handle_rpc_line(
+              group,
+              store,
+              mcp_rpc_line(7, "resources/read", params),
+            ),
+          )
+          assert_eq(mcp_response_error_code(response), RPC_INVALID_PARAMS)
+        }
+        let not_found_uris = [
+          "opforge://other/x", "opforge://knowledge/file/../SKILL.md", "opforge://knowledge/file/bad..md",
+          "opforge://knowledge/file/subdir/x.md", "opforge://knowledge/..%2F..",
+          "opforge://knowledge/bad/id", "opforge://knowledge/missing", "opforge://knowledge/file/missing.md",
+        ]
+        for uri in not_found_uris {
+          let response = mcp_parse_response(
+            handle_rpc_line(
+              group,
+              store,
+              mcp_rpc_line(8, "resources/read", Some({ "uri": uri })),
+            ),
+          )
+          // Freeze the wire protocol code (-32002), not only the symbolic constant.
+          assert_eq(mcp_response_error_code(response), -32002)
+          assert_eq(mcp_response_error_code(response), RPC_RESOURCE_NOT_FOUND)
+        }
+      })
+    })
+  })
+}
+
+///|
+async fn mcp_case_prompts() -> Unit {
+  with_mcp_store(async fn(store, _dir) {
+    with_mcp_agent_root(async fn(_root) {
+      @async.with_task_group(group => {
+        let list_response = mcp_parse_response(
+          handle_rpc_line(group, store, mcp_rpc_line(9, "prompts/list", None)),
+        )
+        match mcp_response_result(list_response) {
+          { "prompts": Array(prompts), .. } => {
+            assert_eq(prompts.length(), 2)
+            match (prompts[0], prompts[1]) {
+              (
+                {
+                  "name": "opforge-skill",
+                  "title": String(_),
+                  "description": String(_),
+                  ..
+                },
+                {
+                  "name": "opforge-rules",
+                  "title": String(_),
+                  "description": String(_),
+                  ..
+                },
+              ) => ()
+              _ => abort("unexpected prompts: \{prompts[0].stringify()}")
+            }
+          }
+          _ => abort("missing prompts list: \{list_response.stringify()}")
+        }
+        let bad_list = mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_rpc_line(10, "prompts/list", Some(Json::number(1.0))),
+          ),
+        )
+        assert_eq(mcp_response_error_code(bad_list), RPC_INVALID_PARAMS)
+        let skill = mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_rpc_line(11, "prompts/get", Some({ "name": "opforge-skill" })),
+          ),
+        )
+        assert_true(skill is { "result": { "messages": Array(_), .. }, .. })
+        match mcp_response_result(skill) {
+          { "description": String(_), "messages": Array(messages), .. } => {
+            assert_eq(messages.length(), 1)
+            match messages[0] {
+              {
+                "role": "user",
+                "content": { "type": "text", "text": String(text), .. },
+                ..
+              } =>
+                assert_eq(
+                  text, "---\nname: opforge\n---\n# Skill Fixture\nUse tools.\n",
+                )
+              _ => abort("unexpected skill message: \{messages[0].stringify()}")
+            }
+          }
+          _ => abort("missing skill prompt: \{skill.stringify()}")
+        }
+        let rules = mcp_parse_response(
+          handle_rpc_line(
+            group,
+            store,
+            mcp_rpc_line(
+              12,
+              "prompts/get",
+              Some({ "name": "opforge-rules", "arguments": {} }),
+            ),
+          ),
+        )
+        assert_true(rules is { "result": { "messages": Array(_), .. }, .. })
+        match mcp_response_result(rules) {
+          { "messages": Array(messages), .. } =>
+            match messages[0] {
+              { "content": { "text": String(text), .. }, .. } =>
+                assert_eq(
+                  text, "# Rules Fixture\n\n## R1 Tool Truth\nDo not invent tools.\n",
+                )
+              _ => abort("unexpected rules message")
+            }
+          _ => abort("missing rules prompt: \{rules.stringify()}")
+        }
+        let invalid_get_params = [
+          None,
+          Some(Json::string("x")),
+          Some({}),
+          Some({ "name": 7 }),
+          Some({ "name": "" }),
+          Some({ "name": "missing-prompt" }),
+          Some({ "name": "opforge-skill", "arguments": [] }),
+          Some({ "name": "opforge-skill", "arguments": { "k": "v" } }),
+        ]
+        for params in invalid_get_params {
+          let response = mcp_parse_response(
+            handle_rpc_line(
+              group,
+              store,
+              mcp_rpc_line(13, "prompts/get", params),
+            ),
+          )
+          assert_eq(mcp_response_error_code(response), RPC_INVALID_PARAMS)
+        }
+      })
+    })
+  })
+}
+
+///|
+async fn mcp_case_empty_agent_root() -> Unit {
+  with_mcp_store(async fn(store, _dir) {
+    let root = @fs.tmpdir(prefix="opforge-empty-agent-")
+    defer (@fs.remove(root, recursive=true, allow_missing=true) catch {
+      _ => ()
+    })
+    let previous = @env.get_env_var("OPFORGE_AGENT_ROOT")
+    @env.set_env_var("OPFORGE_AGENT_ROOT", root)
+    defer (match previous {
+      Some(value) => @env.set_env_var("OPFORGE_AGENT_ROOT", value)
+      None => @env.unset_env_var("OPFORGE_AGENT_ROOT")
+    })
+    @async.with_task_group(group => {
+      let list_response = mcp_parse_response(
+        handle_rpc_line(group, store, mcp_rpc_line(14, "resources/list", None)),
+      )
+      match mcp_response_result(list_response) {
+        { "resources": Array(items), .. } => assert_eq(items.length(), 0)
+        _ => abort("expected empty resources")
+      }
+      let missing = mcp_parse_response(
+        handle_rpc_line(
+          group,
+          store,
+          mcp_rpc_line(15, "prompts/get", Some({ "name": "opforge-skill" })),
+        ),
+      )
+      assert_eq(mcp_response_error_code(missing), RPC_INTERNAL_ERROR)
+      let prompts = mcp_parse_response(
+        handle_rpc_line(group, store, mcp_rpc_line(16, "prompts/list", None)),
+      )
+      assert_true(prompts is { "result": { "prompts": Array(_), .. }, .. })
+    })
+  })
+}
+
+///|
+fn mcp_case_resolve_agent_root() -> Unit raise {
+  let previous = @env.get_env_var("OPFORGE_AGENT_ROOT")
+  defer (match previous {
+    Some(value) => @env.set_env_var("OPFORGE_AGENT_ROOT", value)
+    None => @env.unset_env_var("OPFORGE_AGENT_ROOT")
+  })
+  @env.set_env_var("OPFORGE_AGENT_ROOT", "  /tmp/custom-agent-root  ")
+  assert_eq(resolve_agent_root(), "/tmp/custom-agent-root")
+  @env.set_env_var("OPFORGE_AGENT_ROOT", "   ")
+  let fallback = match @env.current_dir() {
+    Some(value) => value
+    None => abort("current dir unavailable")
+  }
+  assert_eq(resolve_agent_root(), fallback)
+  @env.unset_env_var("OPFORGE_AGENT_ROOT")
+  assert_eq(resolve_agent_root(), fallback)
+}
+
+///|
+async test "mcp agent root resources and prompts run serially" {
+  // These cases set the process-wide OPFORGE_AGENT_ROOT; run them in one test
+  // so MoonBit's concurrent test runner cannot interleave their environments.
+  mcp_case_resources_list()
+  mcp_case_resources_read()
+  mcp_case_prompts()
+  mcp_case_empty_agent_root()
+  mcp_case_resolve_agent_root()
 }

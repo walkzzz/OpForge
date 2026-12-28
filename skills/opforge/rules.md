@@ -29,7 +29,7 @@
 
 ## R5 边界与诚实
 
-- 当前 MCP 仅支持 stdio，不支持 Resources/Prompts/Sampling、HTTP/SSE 与向量检索；不得宣称已具备这些能力。
+- 当前 MCP 仅支持 stdio，已支持 Resources（`resources/list|read`）与 Prompts（`prompts/list|get`，仅 `opforge-skill`/`opforge-rules` 且无参数），不支持 Resources 订阅通知/分页、Sampling/Elicitation、HTTP/SSE 与向量检索；不得宣称已具备这些能力。
 - 当前 RAG 为本地词法检索（ASCII 小写词 + 中文单字/二元组 + 标题/标签加权），不调用外部 Embedding 或 LLM。
 - 输出算子或流水线草案时明确标注“草案/待校验”，直到 `validate_pipeline` 通过。
 - 发现规则、文档与实际工具行为不一致时，以实际工具结果为准并报告不一致。

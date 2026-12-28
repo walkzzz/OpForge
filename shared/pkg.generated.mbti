@@ -39,7 +39,7 @@ pub const MAX_KNOWLEDGE_SEARCH_LIMIT : Int32 = 20
 
 pub const MAX_KNOWLEDGE_TITLE_CHARS : Int32 = 200
 
-pub const OPFORGE_VERSION : String = "0.6.0"
+pub const OPFORGE_VERSION : String = "0.6.1"
 
 pub const REMOTE_TASK_LEASE_MS_MAX : Int32 = 3600000
 

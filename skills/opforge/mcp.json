@@ -5,7 +5,11 @@
       "args": [
         "--data-dir",
         "/absolute/path/to/OpForge/data"
-      ]
+      ],
+      "cwd": "/absolute/path/to/OpForge",
+      "env": {
+        "OPFORGE_AGENT_ROOT": "/absolute/path/to/OpForge"
+      }
     }
   }
 }

@@ -14,6 +14,11 @@
 - In scope：知识文档模型、分块、本地词法检索、引用 snippet、持久化锁、MCP 四工具、Skill/Rules/知识库文档。
 - Out of scope：向量数据库、外部 Embedding 服务、C FFI、MCP Resources/Prompts/Sampling、HTTP/SSE、REST/CLI 知识入口、LLM 调用。
 
+## 0.6.1 范围
+
+- In scope：MCP `resources/list|read`（持久化知识 + 随包 `knowledge/*.md`）、`prompts/list|get`（`opforge-skill`/`opforge-rules`）、`initialize` 三类能力声明、`OPFORGE_AGENT_ROOT`/cwd Agent 根解析、`mcp.json` 配置示例与交付文档同步。
+- Out of scope：Resource 订阅/变更通知与分页 cursor、`resources/templates/list`、二进制 Blob、提示词参数化模板/生成式采样、Sampling/Elicitation、HTTP/SSE、知识库 REST/CLI 管理入口与 LLM 调用。
+
 ## 非目标与兼容
 
 - 不改变 `SCHEMA_VERSION="1.0"`，不改变既有算子/流水线/运行 API 语义。

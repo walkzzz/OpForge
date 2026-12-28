@@ -1,6 +1,6 @@
-# OpForge MCP 工具参考（13 个工具）
+# OpForge MCP 工具与资源参考（13 个工具 + Resources/Prompts）
 
-OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`、`tools/call` 与 `ping`。当前协议版本优先 `2025-06-18`，兼容 `2025-03-26` 与 `2024-11-05`。
+OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get` 与 `ping`。当前协议版本优先 `2025-06-18`，兼容 `2025-03-26` 与 `2024-11-05`。`initialize` 的 `capabilities` 同时声明 `tools`、`resources` 与 `prompts`。
 
 ## 平台工具（9 个）
 
@@ -29,9 +29,18 @@ OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`�
 
 工具失败返回 `isError=true` 与结构化错误 JSON（`error.code`、`error.message`）。常见错误码：`VALIDATION_ERROR`（参数/输入非法）、`NOT_FOUND`（文档或运行不存在）、`CONFLICT`、`TIMEOUT`、`INTERNAL_ERROR`。未知参数会被拒绝。
 
+## Resources 与 Prompts（v0.6.1 新增）
+
+- **`resources/list`**：返回 `{resources:[...]}`。先列持久化知识文档（`opforge://knowledge/<id>`、`text/plain`，按 id 升序），再列随包 `knowledge/*.md`（`opforge://knowledge/file/<filename>`、`text/markdown`，按文件名升序）；每项包含 `uri`、`name`、`title`、`description`、`mimeType`。
+- **`resources/read`**：参数 `{uri}`；返回 `{contents:[{uri,mimeType,text}]}`，读取原文。缺 `uri`/参数非对象返回 `-32602`；未知 URI、缺失资源、非法文件名/ID 或路径穿越返回 `-32002`；内部读取/解析失败返回 `-32603`。
+- **`prompts/list`**：返回两个提示词：`opforge-skill`（`skills/opforge/SKILL.md`）与 `opforge-rules`（`skills/opforge/rules.md`）。
+- **`prompts/get`**：参数 `{name}`，可选 `arguments:{}`；返回 `{description,messages:[{role:"user",content:{type:"text",text}}]}`，`text` 为对应文件原文。未知 prompt、非空/非法 `arguments` 或参数非对象返回 `-32602`；提示词文件缺失返回 `-32603`。
+- **Agent 根目录**：优先 `OPFORGE_AGENT_ROOT`，否则当前工作目录；根目录下需有 `skills/opforge/` 与 `knowledge/`。`resources/list` 只暴露 `knowledge/` 顶层匹配 `^[A-Za-z0-9._-]+\.md$` 且不含 `..` 的文件。
+
 ## 使用说明
 
 - `knowledge_ingest` 缺省 `id` 时生成 `kb-<时间戳>`，碰撞时追加数字后缀；同 id 重入库保留 `created_at_ms` 并更新 `updated_at_ms`。
 - 知识文档持久化在 `<data_dir>/knowledge/<id>.json`；损坏文档在列表时跳过并在读取时返回 `INTERNAL_ERROR`。
 - `knowledge_search` 返回字段：`query`、`hits[]`（`document_id`、`title`、`source`、`chunk_index`、`score`、`snippet`）、`total_documents`、`total_chunks`。
-- 回答时引用命中片段，并可用 `knowledge_get` 读取全文核对上下文。
+- 回答时引用命中片段，并可用 `knowledge_get` 或 `resources/read` 读取全文核对上下文。
+- 本版本统一 MCP `resources/list|read`、`prompts/list|get` 仅支持上述能力：无 Resource 订阅通知/分页，Prompts 不接受参数，也无 Sampling/Elicitation 或 HTTP/SSE。

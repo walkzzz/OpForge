@@ -135,7 +135,7 @@ specs/
 | 0.1.8 | `specs/008-sprint-0.1.8-mcp-server/` | MCP 服务端 |
 | 0.1.9 | `specs/009-sprint-0.1.9-hardening/` | 加固与 0.1.x 稳定版 |
 
-后续 Sprint 使用 `specs/templates/` 下的模板创建新规格包。0.2.x（`specs/010`–`specs/015`，v0.2.1–v0.2.6）、0.3.x（`specs/016`–`specs/020`，v0.3.1–v0.3.5）、0.4.x（`specs/021`，v0.4.0）、0.5.x（`specs/022`，v0.5.0）与 0.6.x（`specs/023` 起，v0.6.0 起）沿用同一流程；各版本的设计背景、关键决策与边界见[设计过程概要](design-process-overview.md)。
+后续 Sprint 使用 `specs/templates/` 下的模板创建新规格包。0.2.x（`specs/010`–`specs/015`，v0.2.1–v0.2.6）、0.3.x（`specs/016`–`specs/020`，v0.3.1–v0.3.5）、0.4.x（`specs/021`，v0.4.0）、0.5.x（`specs/022`，v0.5.0）与 0.6.x（`specs/023`–`specs/024`，v0.6.0 起）沿用同一流程；各版本的设计背景、关键决策与边界见[设计过程概要](design-process-overview.md)。
 
 ---
 
@@ -166,8 +166,8 @@ specs/
 
 ## 8. 当前迭代与历史规格包
 
-- **当前版本**：Sprint 23 / `v0.6.0` Agent 知识库与 RAG 检索底座（[规格](../specs/023-sprint-0.6.0-agent-knowledge/spec.md)，[验证](../specs/023-sprint-0.6.0-agent-knowledge/verification.md)，[质量报告](quality/sprint-0.6.0.md)）。
-- **全部已发布版本**：0.1.0–0.6.0 全部版本的设计过程见[设计过程概要](design-process-overview.md)，规格包索引见[路线图](../roadmap.md)、[0.3.x 路线图](../roadmap-0.3.md)、[0.4.x 路线图](../roadmap-0.4.md)、[0.5.x 路线图](../roadmap-0.5.md)与[0.6.x 路线图](../roadmap-0.6.md)。
+- **当前版本**：Sprint 24 / `v0.6.1` MCP Resources & Prompts（[规格](../specs/024-sprint-0.6.1-mcp-resources-prompts/spec.md)，[验证](../specs/024-sprint-0.6.1-mcp-resources-prompts/verification.md)，[质量报告](quality/sprint-0.6.1.md)）。
+- **全部已发布版本**：0.1.0–0.6.1 全部版本的设计过程见[设计过程概要](design-process-overview.md)，规格包索引见[路线图](../roadmap.md)、[0.3.x 路线图](../roadmap-0.3.md)、[0.4.x 路线图](../roadmap-0.4.md)、[0.5.x 路线图](../roadmap-0.5.md)与[0.6.x 路线图](../roadmap-0.6.md)。
 
 以下为 0.1.x 九个已完成规格包的历史记录：
 

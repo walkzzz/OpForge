@@ -81,6 +81,10 @@ async fn dispatch_method(
     "notifications/initialized" => Ok(Json::empty_object())
     "tools/list" => Ok({ "tools": Json::array(tool_definitions()) })
     "tools/call" => handle_tools_call(group, store, request_id, params)
+    "resources/list" => handle_resources_list(store, params)
+    "resources/read" => handle_resources_read(store, params)
+    "prompts/list" => handle_prompts_list(params)
+    "prompts/get" => handle_prompts_get(params)
     _ => Err({ code: RPC_METHOD_NOT_FOUND, message: "Method not found", })
   }
 }
