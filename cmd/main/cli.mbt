@@ -63,6 +63,7 @@ pub enum CliOperation {
   OperatorDeprecate(String, String)
   PipelineValidate(String)
   PipelineSave(String)
+  PipelineSuggest(@shared.PipelineSuggestionRequest)
   PipelineList
   PipelineGet(String)
   PipelineDelete(String)
@@ -77,6 +78,10 @@ pub enum CliOperation {
   WorkerHeartbeat(String)
   WorkerRemove(String)
   AnalyticsCompositions(CompositionOptions)
+  KnowledgeIngest(String)
+  KnowledgeSearch(@shared.KnowledgeSearchRequest)
+  KnowledgeList
+  KnowledgeGet(String)
 }
 
 ///|
@@ -293,6 +298,52 @@ fn pipeline_command() -> @argparse.Command {
     @argparse.Command("delete", about="Delete a saved pipeline", positionals=[
       cli_positional("id", "Pipeline id"),
     ]),
+    @argparse.Command(
+      "suggest",
+      about="Suggest a draft pipeline from operator, composition and RAG evidence",
+      options=[
+        @argparse.OptionArg(
+          "target",
+          long="target",
+          about="Natural-language goal for the draft pipeline",
+          required=true,
+        ),
+        cli_option("pipeline_id", "pipeline-id", "Optional draft pipeline id"),
+        cli_option("name", "name", "Optional draft pipeline name"),
+        cli_option("max_operators", "max-operators", "Maximum operators (1..4)"),
+        cli_option(
+          "max_evidence", "max-evidence", "Maximum evidence entries (1..20)",
+        ),
+      ],
+    ),
+  ])
+}
+
+///|
+fn knowledge_command() -> @argparse.Command {
+  @argparse.Command("knowledge", about="Manage the local knowledge base", subcommands=[
+    @argparse.Command(
+      "ingest",
+      about="Ingest or update a knowledge document from a JSON file",
+      options=[
+        @argparse.OptionArg(
+          "file",
+          long="file",
+          about="Knowledge ingest request JSON file",
+          required=true,
+        ),
+      ],
+    ),
+    @argparse.Command(
+      "search",
+      about="Search stored knowledge documents",
+      positionals=[cli_positional("query", "Knowledge search query")],
+      options=[cli_option("limit", "limit", "Maximum ranked chunks (1..20)")],
+    ),
+    @argparse.Command("list", about="List stored knowledge documents"),
+    @argparse.Command("get", about="Get one stored knowledge document", positionals=[
+      cli_positional("id", "Knowledge document id"),
+    ]),
   ])
 }
 
@@ -410,6 +461,7 @@ pub fn cli_command() -> @argparse.Command {
       run_command(),
       worker_command(),
       analytics_command(),
+      knowledge_command(),
     ],
   )
 }
@@ -731,6 +783,31 @@ fn parse_pipeline_operation(
         Err(message) => Err(message)
         Ok(id) => Ok(PipelineDelete(id))
       }
+    "suggest" => {
+      let target = match require_option(leaf, "target", "--target") {
+        Err(message) => return Err(message)
+        Ok(value) => value
+      }
+      let max_operators = match
+        parse_optional_int(leaf, "max_operators", "max-operators") {
+        Err(message) => return Err(message)
+        Ok(value) => value
+      }
+      let max_evidence = match
+        parse_optional_int(leaf, "max_evidence", "max-evidence") {
+        Err(message) => return Err(message)
+        Ok(value) => value
+      }
+      Ok(
+        PipelineSuggest({
+          target,
+          pipeline_id: trim_non_empty(value_of(leaf, "pipeline_id")),
+          name: trim_non_empty(value_of(leaf, "name")),
+          max_operators,
+          max_evidence,
+        }),
+      )
+    }
     _ => Err("unknown pipeline command: \{subcommand}")
   }
 }
@@ -820,6 +897,38 @@ fn parse_analytics_operation(
 }
 
 ///|
+fn parse_knowledge_operation(
+  subcommand : String,
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  match subcommand {
+    "ingest" =>
+      match require_option(leaf, "file", "--file") {
+        Err(message) => Err(message)
+        Ok(file) => Ok(KnowledgeIngest(file))
+      }
+    "search" => {
+      let query = match require_positional(leaf, "query") {
+        Err(message) => return Err(message)
+        Ok(value) => value
+      }
+      let limit = match parse_optional_int(leaf, "limit", "limit") {
+        Err(message) => return Err(message)
+        Ok(value) => value
+      }
+      Ok(KnowledgeSearch({ query, limit, }))
+    }
+    "list" => Ok(KnowledgeList)
+    "get" =>
+      match parse_single_id(leaf) {
+        Err(message) => Err(message)
+        Ok(id) => Ok(KnowledgeGet(id))
+      }
+    _ => Err("unknown knowledge command: \{subcommand}")
+  }
+}
+
+///|
 fn parse_operation(
   names : Array[String],
   leaf : @argparse.Matches,
@@ -831,6 +940,7 @@ fn parse_operation(
     ["run", subcommand] => parse_run_operation(subcommand, leaf)
     ["worker", subcommand] => parse_worker_operation(subcommand, leaf)
     ["analytics", subcommand] => parse_analytics_operation(subcommand, leaf)
+    ["knowledge", subcommand] => parse_knowledge_operation(subcommand, leaf)
     _ => Err("unknown command: \{names.join(" ")}")
   }
 }
@@ -875,6 +985,7 @@ fn operation_file_path(operation : CliOperation) -> String? {
     OperatorRegisterBatch(file) => Some(file)
     PipelineValidate(file) => Some(file)
     PipelineSave(file) => Some(file)
+    KnowledgeIngest(file) => Some(file)
     RunStart(options) => options.file
     WorkerRegister(file) => Some(file)
     _ => None
@@ -1087,7 +1198,41 @@ fn build_pipeline_http_request(
       Ok(CliHttpRequest::new("GET", "/api/v1/pipelines/\{id}", ""))
     PipelineDelete(id) =>
       Ok(CliHttpRequest::new("DELETE", "/api/v1/pipelines/\{id}", ""))
+    PipelineSuggest(request) =>
+      Ok(
+        CliHttpRequest::new(
+          "POST",
+          "/api/v1/pipelines/suggest",
+          request.to_json().stringify(),
+        ),
+      )
     _ => Err("not a pipeline operation")
+  }
+}
+
+///|
+fn build_knowledge_http_request(
+  operation : CliOperation,
+  file_body : String?,
+) -> Result[CliHttpRequest, String] {
+  match operation {
+    KnowledgeIngest(_) =>
+      match require_file_content("knowledge ingest", file_body) {
+        Err(message) => Err(message)
+        Ok(body) => Ok(CliHttpRequest::new("POST", "/api/v1/knowledge", body))
+      }
+    KnowledgeSearch(request) =>
+      Ok(
+        CliHttpRequest::new(
+          "POST",
+          "/api/v1/knowledge/search",
+          request.to_json().stringify(),
+        ),
+      )
+    KnowledgeList => Ok(CliHttpRequest::new("GET", "/api/v1/knowledge", ""))
+    KnowledgeGet(id) =>
+      Ok(CliHttpRequest::new("GET", "/api/v1/knowledge/\{id}", ""))
+    _ => Err("not a knowledge operation")
   }
 }
 
@@ -1207,6 +1352,7 @@ pub fn build_http_request(
       build_operator_http_request(operation, file_body)
     PipelineValidate(_)
     | PipelineSave(_)
+    | PipelineSuggest(_)
     | PipelineList
     | PipelineGet(_)
     | PipelineDelete(_) => build_pipeline_http_request(operation, file_body)
@@ -1218,6 +1364,8 @@ pub fn build_http_request(
     | WorkerHeartbeat(_)
     | WorkerRemove(_) => build_worker_http_request(operation, file_body)
     AnalyticsCompositions(_) => build_analytics_http_request(operation)
+    KnowledgeIngest(_) | KnowledgeSearch(_) | KnowledgeList | KnowledgeGet(_) =>
+      build_knowledge_http_request(operation, file_body)
   }
 }
 
@@ -1725,8 +1873,128 @@ fn format_composition_report_body(body : String) -> String {
 }
 
 ///|
+fn format_pipeline_suggestion_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.PipelineSuggestion]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(suggestion) => {
+          let builder = StringBuilder()
+          builder.write_string(
+            "target: \{suggestion.target}\nselected: \{suggestion.selected_operators.join(" -> ")}\n",
+          )
+          builder.write_string(
+            "evidence: operators=\{suggestion.operator_evidence.length()} compositions=\{suggestion.composition_evidence.length()} knowledge=\{suggestion.knowledge_evidence.length()}\n",
+          )
+          builder.write_string(
+            "draft pipeline: \{suggestion.pipeline.id} (\{suggestion.pipeline.steps.length()} step(s))",
+          )
+          for warning in suggestion.warnings {
+            builder.write_string("\nwarning: \{warning}")
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
+fn format_knowledge_document_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.KnowledgeDocument]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(document) =>
+          "knowledge \{document.id}: \{document.title} (chunks=\{document.chunk_count}, updated_at_ms=\{document.updated_at_ms})"
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
+fn format_knowledge_list_body(body : String) -> String {
+  let response : @shared.ApiResponse[Array[@shared.KnowledgeDocument]]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(documents) => {
+          let builder = StringBuilder()
+          builder.write_string("total: \{documents.length()}")
+          for document in documents {
+            builder.write_string(
+              "\n\{document.id} \{document.title} chunks=\{document.chunk_count}",
+            )
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
+fn format_knowledge_search_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.KnowledgeSearchResult]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(result) => {
+          let builder = StringBuilder()
+          builder.write_string(
+            "hits: \{result.hits.length()} total_documents: \{result.total_documents} total_chunks: \{result.total_chunks}",
+          )
+          for hit in result.hits {
+            builder.write_string(
+              "\n\{hit.document_id}#\{hit.chunk_index} score=\{hit.score} \{hit.title}: \{hit.snippet}",
+            )
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
+fn format_workflow_human(operation : CliOperation, body : String) -> String? {
+  match operation {
+    PipelineSuggest(_) => Some(format_pipeline_suggestion_body(body))
+    KnowledgeIngest(_) | KnowledgeGet(_) =>
+      Some(format_knowledge_document_body(body))
+    KnowledgeList => Some(format_knowledge_list_body(body))
+    KnowledgeSearch(_) => Some(format_knowledge_search_body(body))
+    _ => None
+  }
+}
+
+///|
 /// Render a successful API response for humans, decoding shared models.
 pub fn format_success_human(operation : CliOperation, body : String) -> String {
+  match format_workflow_human(operation, body) {
+    Some(text) => return text
+    None => ()
+  }
   match operation {
     PrintVersion => version_text()
     AnalyticsCompositions(_) => format_composition_report_body(body)

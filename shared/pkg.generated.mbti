@@ -33,13 +33,23 @@ pub const DEFAULT_REMOTE_TASK_LEASE_MS : Int32 = 30000
 
 pub const DEFAULT_REMOTE_TASK_MAX_ATTEMPTS : Int32 = 3
 
+pub const DEFAULT_SUGGEST_MAX_EVIDENCE : Int32 = 5
+
+pub const DEFAULT_SUGGEST_MAX_OPERATORS : Int32 = 3
+
 pub const MAX_KNOWLEDGE_CONTENT_CHARS : Int32 = 200000
 
 pub const MAX_KNOWLEDGE_SEARCH_LIMIT : Int32 = 20
 
 pub const MAX_KNOWLEDGE_TITLE_CHARS : Int32 = 200
 
-pub const OPFORGE_VERSION : String = "0.6.1"
+pub const MAX_SUGGEST_MAX_EVIDENCE : Int32 = 20
+
+pub const MAX_SUGGEST_MAX_OPERATORS : Int32 = 4
+
+pub const MAX_SUGGEST_TARGET_CHARS : Int32 = 500
+
+pub const OPFORGE_VERSION : String = "0.6.2"
 
 pub const REMOTE_TASK_LEASE_MS_MAX : Int32 = 3600000
 
@@ -63,6 +73,8 @@ pub fn generate_operator(OpGenRequest, String) -> Result[GeneratedOperator, Opfo
 
 pub fn is_valid_knowledge_id(String) -> Bool
 
+pub fn is_valid_suggested_pipeline_id(String) -> Bool
+
 pub fn log_level_enabled(LogLevel, LogLevel) -> Bool
 
 pub fn mine_compositions(Array[PipelineDefinition], CompositionQuery) -> Result[CompositionReport, OpforgeError]
@@ -81,6 +93,8 @@ pub fn search_knowledge_documents(Array[KnowledgeDocument], String, Int32) -> Kn
 
 pub fn split_knowledge_chunks(String, max_chars? : Int32) -> Array[String]
 
+pub fn suggest_pipeline(Array[OperatorDescriptor], Array[PipelineDefinition], Array[KnowledgeSearchHit], PipelineSuggestionRequest) -> Result[PipelineSuggestion, OpforgeError]
+
 pub fn tokenize_knowledge_text(String) -> Array[String]
 
 pub fn validate_composition_query(CompositionQuery) -> Result[Unit, OpforgeError]
@@ -90,6 +104,8 @@ pub fn validate_json_limits(String, Int32, Int32) -> Result[Unit, String]
 pub fn validate_param_value(ParamSpec, ParamValue) -> ParamValidationError?
 
 pub fn validate_params(Array[ParamSpec], Map[String, ParamValue]) -> Array[ParamValidationError]
+
+pub fn validate_pipeline_suggestion_request(PipelineSuggestionRequest) -> Result[Unit, OpforgeError]
 
 // Errors
 
@@ -138,6 +154,21 @@ pub fn Capabilities::new(Bool, Bool) -> Self
 pub fn Capabilities::not_equal(Self, Self) -> Bool
 pub fn Capabilities::to_json(Self) -> @json.Json
 pub fn Capabilities::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct CompositionEvidence {
+  operators : Array[String]
+  support : Int32
+  occurrences : Int32
+  pipeline_ids : Array[String]
+  score : Double
+  selected : Bool
+}
+pub fn CompositionEvidence::equal(Self, Self) -> Bool
+pub fn CompositionEvidence::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn CompositionEvidence::not_equal(Self, Self) -> Bool
+pub fn CompositionEvidence::to_json(Self) -> @json.Json
+pub fn CompositionEvidence::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct CompositionQuery {
@@ -336,6 +367,17 @@ pub fn KnowledgeSearchHit::to_json(Self) -> @json.Json
 pub fn KnowledgeSearchHit::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgeSearchRequest {
+  query : String
+  limit : Int32?
+}
+pub fn KnowledgeSearchRequest::equal(Self, Self) -> Bool
+pub fn KnowledgeSearchRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgeSearchRequest::not_equal(Self, Self) -> Bool
+pub fn KnowledgeSearchRequest::to_json(Self) -> @json.Json
+pub fn KnowledgeSearchRequest::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct KnowledgeSearchResult {
   query : String
   hits : Array[KnowledgeSearchHit]
@@ -481,6 +523,20 @@ pub fn OperatorDescriptor::new(String, String, String) -> Self
 pub fn OperatorDescriptor::not_equal(Self, Self) -> Bool
 pub fn OperatorDescriptor::to_json(Self) -> @json.Json
 pub fn OperatorDescriptor::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct OperatorEvidence {
+  operator_id : String
+  version : String
+  score : Double
+  matched_terms : Array[String]
+  runtime_kind : RuntimeKind
+}
+pub fn OperatorEvidence::equal(Self, Self) -> Bool
+pub fn OperatorEvidence::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn OperatorEvidence::not_equal(Self, Self) -> Bool
+pub fn OperatorEvidence::to_json(Self) -> @json.Json
+pub fn OperatorEvidence::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct OperatorListResult {
@@ -650,6 +706,36 @@ pub fn PipelineDefinition::new(String, String) -> Self
 pub fn PipelineDefinition::not_equal(Self, Self) -> Bool
 pub fn PipelineDefinition::to_json(Self) -> @json.Json
 pub fn PipelineDefinition::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PipelineSuggestion {
+  target : String
+  pipeline : PipelineDefinition
+  selected_operators : Array[String]
+  operator_evidence : Array[OperatorEvidence]
+  composition_evidence : Array[CompositionEvidence]
+  knowledge_evidence : Array[KnowledgeSearchHit]
+  warnings : Array[String]
+}
+pub fn PipelineSuggestion::equal(Self, Self) -> Bool
+pub fn PipelineSuggestion::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn PipelineSuggestion::not_equal(Self, Self) -> Bool
+pub fn PipelineSuggestion::to_json(Self) -> @json.Json
+pub fn PipelineSuggestion::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct PipelineSuggestionRequest {
+  target : String
+  pipeline_id : String?
+  name : String?
+  max_operators : Int32?
+  max_evidence : Int32?
+}
+pub fn PipelineSuggestionRequest::equal(Self, Self) -> Bool
+pub fn PipelineSuggestionRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn PipelineSuggestionRequest::not_equal(Self, Self) -> Bool
+pub fn PipelineSuggestionRequest::to_json(Self) -> @json.Json
+pub fn PipelineSuggestionRequest::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct PlannedStep {

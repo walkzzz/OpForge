@@ -4,6 +4,7 @@ package "walkzzz/opforge/cmd/main"
 import {
   "moonbitlang/core/argparse",
   "moonbitlang/core/debug",
+  "walkzzz/opforge/shared",
 }
 
 // Values
@@ -77,6 +78,7 @@ pub enum CliOperation {
   OperatorDeprecate(String, String)
   PipelineValidate(String)
   PipelineSave(String)
+  PipelineSuggest(@shared.PipelineSuggestionRequest)
   PipelineList
   PipelineGet(String)
   PipelineDelete(String)
@@ -91,6 +93,10 @@ pub enum CliOperation {
   WorkerHeartbeat(String)
   WorkerRemove(String)
   AnalyticsCompositions(CompositionOptions)
+  KnowledgeIngest(String)
+  KnowledgeSearch(@shared.KnowledgeSearchRequest)
+  KnowledgeList
+  KnowledgeGet(String)
 }
 
 #derive(Eq, @debug.Debug)

@@ -6,10 +6,41 @@
 
 ### Planned
 
-- 0.6.x 后续候选：知识库 REST/CLI 管理与工作流建议器（0.6.2）、可选 LLM 适配与混合检索（0.6.3），见 `roadmap-0.6.md`
+- 0.6.x 后续候选：可选 LLM 适配与混合检索（0.6.3），见 `roadmap-0.6.md`
 - 0.5.x 后续候选：流水线级输出重命名/自动改名、更多算子模板等（未承诺），见 `roadmap-0.5.md`
 - 远程 Worker 鉴权/TLS、真实远程调度等（未承诺），见 `roadmap-0.4.md` 与 `docs/known-issues.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
+
+## [0.6.2] - 0.6.x Sprint 25：Agent 工作流与网关对齐
+
+### Added
+
+- `shared/workflow.mbt`：目标驱动流水线建议纯函数与模型（`PipelineSuggestionRequest`、`PipelineSuggestion`、`OperatorEvidence`、`CompositionEvidence`）
+  - 校验 `target`（1..500）、`pipeline_id` 安全 id、`max_operators` 1..4、`max_evidence` 1..20
+  - 对 Active 算子按目标分词匹配 id/name/category/tags/description 打分（Builtin 优先、id 升序决胜），为必填无默认参数合成合法草案值
+  - 复用组合挖掘，仅保留全活跃算子且与目标相关的组合并标注 `selected`；透传本地 RAG 命中作为 `knowledge_evidence`；生成未保存的线性草案 `pipeline` 与 `warnings`
+- `shared/knowledge.mbt`：新增 `KnowledgeSearchRequest`（`query`、可选 `limit`）供 REST/CLI 共用
+- `runtime/workflow.mbt`：`suggest_pipeline_from_store` 加载活跃算子（分页聚合）、已保存流水线与 RAG 结果，供 HTTP/MCP/CLI 共用
+- `backend/workflow_api.mbt` 与路由：`POST /api/v1/pipelines/suggest`；知识库 REST `GET/POST /api/v1/knowledge`、`POST /api/v1/knowledge/search`、`GET /api/v1/knowledge/{id}`
+- `mcp/protocol.mbt` / `mcp/tools.mbt`：第 14 个工具 `suggest_pipeline`，与 HTTP 共用运行时实现；`tools/list` 返回 14 个工具
+- CLI：`opforge pipeline suggest` 与 `opforge knowledge ingest|search|list|get`，支持 `--json` 与人类可读摘要
+- 测试：`shared/workflow_test.mbt`、`runtime/workflow_wbtest.mbt`、MCP/CLI/router 新用例；`scripts/e2e.sh` 新增知识 REST/CLI、建议→校验→运行闭环与 HTTP/MCP 建议逐字段一致性校验
+- 文档与规格：`docs/api.md`、`docs/mcp.md`、`docs/agent.md`、`skills/opforge/SKILL.md`、`knowledge/{mcp-tools,opforge-overview}.md`、`specs/025-sprint-0.6.2-agent-workflow-gateway/`、`sprints-0.6/sprint-0.6.2.md`、`docs/quality/sprint-0.6.2.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`：版本提升至 `0.6.2`
+- `backend/router.mbt`：新增 `SuggestPipeline` 与知识库路由解析、已知路径边界；保留 `suggest` 不作为流水线 id
+
+### Compatibility
+
+- 公开接口仅 additive：新增 REST/CLI 知识入口与建议端点/工具；既有 13 个 MCP 工具、Resources/Prompts、全部算子/流水线与运行 API 行为不变
+- 草案建议只读、不自动保存；不改变 `SCHEMA_VERSION="1.0"` 与存储布局
+
+### Known boundaries
+
+- 建议器仅使用本地词法匹配、已保存流水线组合与本地 RAG，不调用 LLM；草案会为必填无默认参数合成保守合法值，运行前仍应审阅并校验
+- 知识库仍无删除/分页/后台索引；MCP 仍仅 stdio，Resources/Prompts 边界同 0.6.1
 
 ## [0.6.1] - 0.6.x Sprint 24：MCP Resources & Prompts
 

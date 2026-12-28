@@ -14,6 +14,11 @@
 - In scope：知识文档模型、分块、本地词法检索、引用 snippet、持久化锁、MCP 四工具、Skill/Rules/知识库文档。
 - Out of scope：向量数据库、外部 Embedding 服务、C FFI、MCP Resources/Prompts/Sampling、HTTP/SSE、REST/CLI 知识入口、LLM 调用。
 
+## 0.6.2 范围
+
+- In scope：`shared/workflow.mbt` 目标分词/活跃算子匹配/组合与 RAG 证据聚合/确定性草案生成；`runtime/workflow.mbt` 共用编排；`POST /api/v1/pipelines/suggest`、MCP `suggest_pipeline`、CLI `pipeline suggest`；知识库 REST（`GET/POST /api/v1/knowledge`、`POST /api/v1/knowledge/search`、`GET /api/v1/knowledge/{id}`）与 CLI `knowledge ingest|search|list|get`；e2e 建议→校验→运行及 HTTP/MCP 一致性。
+- Out of scope：自动保存草案、LLM 调用/生成式回答、向量检索、知识删除/分页、鉴权/TLS、MCP 传输扩展。
+
 ## 0.6.1 范围
 
 - In scope：MCP `resources/list|read`（持久化知识 + 随包 `knowledge/*.md`）、`prompts/list|get`（`opforge-skill`/`opforge-rules`）、`initialize` 三类能力声明、`OPFORGE_AGENT_ROOT`/cwd Agent 根解析、`mcp.json` 配置示例与交付文档同步。
@@ -23,4 +28,5 @@
 
 - 不改变 `SCHEMA_VERSION="1.0"`，不改变既有算子/流水线/运行 API 语义。
 - 知识库持久化位于 `<data_dir>/knowledge/<id>.json`，与算子/流水线/运行数据隔离；旧数据目录可直接使用。
-- 新增 MCP 工具为 additive；既有 9 个工具与协议握手保持兼容。
+- 新增 MCP 工具为 additive；既有 9 个工具、4 个知识工具与协议握手保持兼容。
+- 0.6.2 建议器只读，不改变既有流水线校验/执行语义；知识 REST/CLI 与 MCP 共用同一运行时实现与存储。

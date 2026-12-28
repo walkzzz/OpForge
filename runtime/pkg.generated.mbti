@@ -167,6 +167,8 @@ pub fn step_output_dir_path(String, String, String) -> String
 
 pub async fn submit_pipeline_run(String, @shared.PipelineDefinition, @shared.ExecutionPlan, String) -> Result[@shared.RunRecord, @shared.OpforgeError]
 
+pub async fn suggest_pipeline_from_store(FileOperatorStore, @shared.PipelineSuggestionRequest) -> Result[@shared.PipelineSuggestion, @shared.OpforgeError]
+
 pub fn validate_process_cwd(String, String) -> Bool
 
 pub fn validate_process_invocation(ResolvedProcessCommand, String, String) -> Result[Unit, ProcessIssue]

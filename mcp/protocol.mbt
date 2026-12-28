@@ -469,6 +469,40 @@ fn knowledge_get_tool() -> Json {
 }
 
 ///|
+fn suggest_pipeline_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    (
+      "target",
+      string_property(
+        "Natural-language goal to draft a pipeline for (1..500 chars)",
+      ),
+    ),
+    (
+      "pipeline_id",
+      string_property(
+        "Optional draft pipeline id; defaults to suggested-pipeline",
+      ),
+    ),
+    ("name", string_property("Optional draft pipeline display name")),
+    (
+      "max_operators",
+      integer_property("Maximum operators in the draft (default 3, max 4)", 1),
+    ),
+    (
+      "max_evidence",
+      integer_property(
+        "Maximum evidence entries per section (default 5, max 20)", 1,
+      ),
+    ),
+  ])
+  tool_definition(
+    "suggest_pipeline",
+    "Suggest a draft pipeline from a target using active operator matches, saved-pipeline composition mining and local RAG evidence.",
+    schema_object(properties, ["target"]),
+  )
+}
+
+///|
 /// All MCP tools advertised by `tools/list`.
 pub fn tool_definitions() -> Array[Json] {
   [
@@ -485,6 +519,7 @@ pub fn tool_definitions() -> Array[Json] {
     knowledge_search_tool(),
     knowledge_list_tool(),
     knowledge_get_tool(),
+    suggest_pipeline_tool(),
   ]
 }
 
@@ -504,7 +539,8 @@ pub fn is_known_tool(name : String) -> Bool {
     | "knowledge_ingest"
     | "knowledge_search"
     | "knowledge_list"
-    | "knowledge_get" => true
+    | "knowledge_get"
+    | "suggest_pipeline" => true
     _ => false
   }
 }

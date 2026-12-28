@@ -1,4 +1,4 @@
-# OpForge MCP 工具与资源参考（13 个工具 + Resources/Prompts）
+# OpForge MCP 工具与资源参考（14 个工具 + Resources/Prompts）
 
 OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get` 与 `ping`。当前协议版本优先 `2025-06-18`，兼容 `2025-03-26` 与 `2024-11-05`。`initialize` 的 `capabilities` 同时声明 `tools`、`resources` 与 `prompts`。
 
@@ -25,6 +25,12 @@ OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`�
 | `knowledge_list` | 按 id 排序列出全部知识文档 | 无 |
 | `knowledge_get` | 读取单个知识文档全文与元数据 | `id` |
 
+## 工作流工具（1 个，v0.6.2 新增）
+
+| 工具 | 作用 | 参数 |
+| --- | --- | --- |
+| `suggest_pipeline` | 按目标生成未保存的流水线草案，并返回算子/组合/RAG 三类证据 | 必填 `target`（1..500 字符）；可选 `pipeline_id`（安全 id，默认 `suggested-pipeline`）、`name`、`max_operators`（1..4，默认 3）、`max_evidence`（1..20，默认 5） |
+
 ## 错误模型
 
 工具失败返回 `isError=true` 与结构化错误 JSON（`error.code`、`error.message`）。常见错误码：`VALIDATION_ERROR`（参数/输入非法）、`NOT_FOUND`（文档或运行不存在）、`CONFLICT`、`TIMEOUT`、`INTERNAL_ERROR`。未知参数会被拒绝。
@@ -44,3 +50,4 @@ OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`�
 - `knowledge_search` 返回字段：`query`、`hits[]`（`document_id`、`title`、`source`、`chunk_index`、`score`、`snippet`）、`total_documents`、`total_chunks`。
 - 回答时引用命中片段，并可用 `knowledge_get` 或 `resources/read` 读取全文核对上下文。
 - 本版本统一 MCP `resources/list|read`、`prompts/list|get` 仅支持上述能力：无 Resource 订阅通知/分页，Prompts 不接受参数，也无 Sampling/Elicitation 或 HTTP/SSE。
+- `suggest_pipeline` 与 HTTP `POST /api/v1/pipelines/suggest`、CLI `pipeline suggest` 共用同一运行时实现；知识库也可通过 `GET/POST /api/v1/knowledge`、`POST /api/v1/knowledge/search`、`GET /api/v1/knowledge/{id}` 及 `opforge knowledge ...` 管理。草案不自动保存。

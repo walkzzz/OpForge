@@ -1,4 +1,4 @@
-# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具，v0.6.1 增补 Resources/Prompts）
+# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具，v0.6.1 增补 Resources/Prompts，v0.6.2 增补工作流建议）
 
 opforge 提供标准 MCP（Model Context Protocol）服务端，通过 **JSON-RPC 2.0 over stdio** 暴露算子查询、流水线校验、异步运行、状态/日志查询、取消、Worker 状态、本地知识库/RAG 工具，以及知识 Resources 与 Skill/Rules Prompts，供大模型/Agent 与标准 MCP 客户端调用。
 
@@ -49,7 +49,7 @@ Windows 路径请使用 `mcp.exe` 绝对路径；无 `--data-dir` 参数时使�
 | `initialize` | 返回协商后的 `protocolVersion`（支持 `2025-06-18`/`2025-03-26`/`2024-11-05`，未知回落 `2025-06-18`）、`capabilities.{tools,resources,prompts}`、`serverInfo {name:"opforge", version}`、`instructions` |
 | `notifications/initialized` | 通知，无响应 |
 | `ping` | 返回 `{}` |
-| `tools/list` | 返回 13 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
+| `tools/list` | 返回 14 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
 | `tools/call` | 调用工具，返回 `{content:[{type:"text", text}], isError}` |
 | `resources/list` | 返回持久化知识资源与随包 `knowledge/*.md` 资源（见 §5） |
 | `resources/read` | 按 URI 读取知识资源原文并返回 `{contents:[{uri,mimeType,text}]}`（见 §5） |
@@ -166,6 +166,17 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 
 参数：`id`（必填）。返回单个 `KnowledgeDocument` 全文与元数据；不存在返回 `NOT_FOUND`，非法 id 返回 `VALIDATION_ERROR`，损坏文档返回 `INTERNAL_ERROR`。
 
+### 4.14 `suggest_pipeline`（0.6.2）
+
+参数：`target`（必填，1..500 字符）；可选 `pipeline_id`（安全 id，默认 `suggested-pipeline`）、`name`、`max_operators`（1..4，默认 3）、`max_evidence`（1..20，默认 5）。重复/未知参数或越界返回 `VALIDATION_ERROR`。
+
+行为：只读聚合三类证据并返回 `PipelineSuggestion`（与 `POST /api/v1/pipelines/suggest` 共用 `@runtime.suggest_pipeline_from_store`，同一数据目录与参数返回完全相同的 `data`）：
+1. `operator_evidence`：对 Active 算子按目标分词匹配 id/name/category/tags/description 打分，优先 Builtin 后按 id 升序决胜；自动为必填无默认参数生成合法草案值。
+2. `composition_evidence`：对已保存流水线运行组合挖掘，仅保留全部算子活跃且与目标相关的有序组合，按得分/支持度排序并标注 `selected`。
+3. `knowledge_evidence`：复用本地 RAG 检索返回引用片段 `KnowledgeSearchHit`。
+
+`pipeline` 为未保存草案，可直接 `validate_pipeline` 后 `run_pipeline`（或 `pipeline validate` / `save` 再运行）；无匹配活跃算子返回 `VALIDATION_ERROR`。草案不自动持久化。
+
 ## 5. Resources 与 Prompts（0.6.1）
 
 `initialize` 在 `capabilities` 中声明：
@@ -192,7 +203,7 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 ```
 
 ```json
-{"jsonrpc":"2.0","id":10,"result":{"resources":[{"uri":"opforge://knowledge/kb-demo","name":"knowledge:kb-demo","title":"Demo","description":"OpForge local knowledge document","mimeType":"text/plain"},{"uri":"opforge://knowledge/file/mcp-tools.md","name":"knowledge-file:mcp-tools.md","title":"OpForge MCP 工具与资源参考（13 个工具 + Resources/Prompts）","description":"Shipped OpForge knowledge document","mimeType":"text/markdown"}]}}
+{"jsonrpc":"2.0","id":10,"result":{"resources":[{"uri":"opforge://knowledge/kb-demo","name":"knowledge:kb-demo","title":"Demo","description":"OpForge local knowledge document","mimeType":"text/plain"},{"uri":"opforge://knowledge/file/mcp-tools.md","name":"knowledge-file:mcp-tools.md","title":"OpForge MCP 工具与资源参考（14 个工具 + Resources/Prompts）","description":"Shipped OpForge knowledge document","mimeType":"text/markdown"}]}}
 ```
 
 ### 5.2 `resources/read`

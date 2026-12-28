@@ -1,6 +1,6 @@
-# OpForge 各版本设计过程概要（0.1.0–0.6.1）
+# OpForge 各版本设计过程概要（0.1.0–0.6.2）
 
-- 覆盖范围：`v0.1.0` 基线至 `v0.6.1`（Sprint 24）全部已发布版本，共 26 个版本条目。
+- 覆盖范围：`v0.1.0` 基线至 `v0.6.2`（Sprint 25）全部已发布版本，共 27 个版本条目。
 - 文档目的：把散落在规格包 `plan.md`、Sprint 文档、`CHANGELOG.md` 与质量报告中的设计背景、设计过程、关键取舍和边界收拢到一处，便于追溯「为什么这样设计」以及各版本之间的演进关系。
 - 阅读边界：本文是**设计过程概要**，不是完整规格或实现文档；字段、契约、验收细节以对应规格包与正式文档为准。
 
@@ -36,6 +36,7 @@
 | `0.5.0` | Sprint 22 | 生成算子输出名可配置与直接串联 | 可选 `output_name` 严格校验、默认脚本零回归、两个生成算子按不同输出名直接串联 | [plan](../specs/022-sprint-0.5.0-opgen-output-name/plan.md) |
 | `0.6.0` | Sprint 23 | Agent 知识库与 RAG 检索底座 | 本地知识库持久化、确定性词法 RAG、MCP 知识工具、Skill/Rules/知识库交付包 | [plan](../specs/023-sprint-0.6.0-agent-knowledge/plan.md) |
 | `0.6.1` | Sprint 24 | MCP Resources & Prompts | 标准 MCP 客户端可发现知识资源与 Skill/Rules 提示词；能力协商 additive、URI 白名单与无参数提示词 | [plan](../specs/024-sprint-0.6.1-mcp-resources-prompts/plan.md) |
+| `0.6.2` | Sprint 25 | Agent 工作流与网关对齐 | 目标→算子/组合/RAG 证据→确定性流水线草案；知识 REST/CLI 与 MCP 共用运行时；HTTP/MCP 行为一致 | [plan](../specs/025-sprint-0.6.2-agent-workflow-gateway/plan.md) |
 
 ### 1.2 设计主线
 
@@ -44,7 +45,7 @@
 - **0.3.x（多进程一致性与算子生态）**：先收口 L1 多进程一致性，再推进自动生成、组合子挖掘与远程 Worker 骨架。每个版本都坚持 additive 优先、`SCHEMA_VERSION` 不轻易变更、明确写下已知边界，并把受控修订落入规格与质量记录。
 - **0.4.x（远程任务生命周期可靠性）**：在 0.3.5 协议骨架上补齐租约、续租、过期回收与取消，默认 `SCHEMA_VERSION="1.0"` 与旧快照兼容，回收/续租/取消全部沿用锁内 RMW；鉴权/TLS/真实远程调度仍不随本系列宣称。
 - **0.5.x（生成算子可组合性）**：以最小 additive 改动收口 0.3.3 遗留的生成算子串联边界（#47）。在 `shared/opgen.mbt` 增加可选 `output_name` 并做扁平文件名校验，默认保持 `output.txt` 与旧脚本文本；输出名随 `GeneratedOperator` 返回，使两个生成算子以不同输出名在流水线 DSL 中直接首尾相接，不改 DSL、执行引擎与 `SCHEMA_VERSION`。
-- **0.6.x（Agent 能力交付）**：把 OpForge 从平台工具扩展为 Agent 可直接消费的 MCP + Skill + Rules + 知识库 + RAG 能力包。先用纯 MoonBit 本地词法检索与分块排序做出离线可复现的知识检索底座，不做外部 Embedding/LLM；持久化沿用数据目录锁与原子写；MCP 以 additive 方式从 9 工具扩到 13 工具，并随仓库交付 `skills/opforge/` 与 `knowledge/`，使外部 Agent 有明确的技能入口、行为规则和可引用语料。0.6.1 再把知识文档与 Skill/Rules 接入 MCP 标准 `resources/list|read` 与 `prompts/list|get`，通过能力协商让标准客户端可发现；资源 URI 白名单与扁平文件名限制防止路径穿越，提示词直接读取仓库原文避免第二事实源。
+- **0.6.x（Agent 能力交付）**：把 OpForge 从平台工具扩展为 Agent 可直接消费的 MCP + Skill + Rules + 知识库 + RAG 能力包。先用纯 MoonBit 本地词法检索与分块排序做出离线可复现的知识检索底座，不做外部 Embedding/LLM；持久化沿用数据目录锁与原子写；MCP 以 additive 方式从 9 工具扩到 13 工具，并随仓库交付 `skills/opforge/` 与 `knowledge/`，使外部 Agent 有明确的技能入口、行为规则和可引用语料。0.6.1 再把知识文档与 Skill/Rules 接入 MCP 标准 `resources/list|read` 与 `prompts/list|get`，通过能力协商让标准客户端可发现；资源 URI 白名单与扁平文件名限制防止路径穿越，提示词直接读取仓库原文避免第二事实源。0.6.2 进一步把知识管理对齐到 REST/CLI，并以纯函数建议器把目标文本、活跃算子、组合挖掘与 RAG 证据合成为未保存草案，HTTP 与 MCP 共用运行时编排确保行为一致。
 
 跨版本反复出现的设计约束：SDD 规格包先行、TDD/RGR、公共接口以 `.mbti` diff 审查、写盘采用 `tmp + rename` 与 `.corrupt` 备份、单函数圈复杂度 ≤ 15、业务覆盖 floor 80%、e2e 与定向变异按风险抽样、文档与 CHANGELOG 随版本同步。
 
@@ -254,6 +255,13 @@
 - **关键决策**：不把 Skill/Rules 内容复制成第二份源码常量，也不写入 data_dir，而是把仓库文件作为唯一事实源，通过 `OPFORGE_AGENT_ROOT`/`cwd` 定位；资源读取只接受两类固定前缀，文件名必须为 `knowledge/` 下扁平安全 `.md`，id 复用知识 ID 校验，未知/不安全 URI 一律 `-32002`；`resources/list` 先持久化（id 升序）再随包（文件名升序），缺失 `knowledge/` 或目录不可读时返回空列表而不失败；`prompts/get` 的 `arguments` 仅接受省略/null/`{}`，拒绝非空与非法类型，避免未声明参数被静默忽略；未实现订阅、分页、模板提示词与 Sampling，保持有界范围。
 - **边界与影响**：MCP 仍仅 stdio；Resources 无订阅通知、`listChanged`、分页 cursor、模板列表与二进制 Blob；Prompts 固定两项且无参数、无缓存；随包知识资源与提示词依赖 `OPFORGE_AGENT_ROOT`/cwd 指向仓库根，未配置时持久化资源仍可用但随包列表为空、`prompts/get` 返回 `-32603`；每次 `resources/list` 实时扫描目录。既有 13 工具、`tools/list`、协议协商、知识 schema 与 `SCHEMA_VERSION="1.0"` 保持兼容；`mcp.json` 示例新增 `cwd` 与 `env.OPFORGE_AGENT_ROOT`。
 
+### 0.6.2 Agent 工作流与网关对齐
+
+- **问题与约束**：0.6.1 已有本地知识、RAG、MCP Resources/Prompts，但知识库只能通过 MCP 读写，且缺少从自然语言目标到可运行流水线的受控入口；同时建议需要可追溯证据、确定性结果与 HTTP/MCP 一致行为，不引入 LLM/外部依赖且不改变既有校验/运行语义。
+- **设计过程**：在 `shared/workflow.mbt` 定义请求/响应与证据模型，完成目标校验、英文停用词过滤与知识分词复用、Active 算子相关性打分（Builtin 优先、id 决胜）、必填无默认参数合法值合成、已保存流水线组合挖掘过滤与草案线性流水线构造；在 `runtime/workflow.mbt` 分页聚合活跃算子、读取流水线并调用本地 RAG，输出给后端与 MCP 共用。后端新增 `POST /api/v1/pipelines/suggest` 与知识库 `GET/POST /api/v1/knowledge`、`POST /api/v1/knowledge/search`、`GET /api/v1/knowledge/{id}`；CLI 新增 `pipeline suggest` 与 `knowledge ingest|search|list|get`；MCP 新增第 14 个工具 `suggest_pipeline`。
+- **关键决策**：建议器保持只读，草案不自动保存，必须经 `validate_pipeline` / `pipeline validate` 后再运行；证据分为算子匹配、组合挖掘与 RAG 三类并在缺失时给出 `warnings`；组合仅采纳全部活跃且与目标相关的有序组合；HTTP、MCP、CLI 复用同一运行时入口，e2e 直接比对 HTTP 与 MCP 返回 `data` 逐字段相等；知识 REST/CLI 复用 MCP 同一 `@runtime` 实现与存储，保证字段校验和错误语义一致。
+- **边界与影响**：推荐是本地启发式而非语义规划，合成参数是保守合法值，运行前需人工审阅；不提供 LLM、Embedding、自动保存草案、知识删除/分页/后台索引；既有 13 个 MCP 工具、Resources/Prompts、全部算子/流水线与运行 API、`SCHEMA_VERSION="1.0"` 保持兼容；新增 REST/CLI/MCP 接口均为 additive。
+
 ---
 
 ## 8. 跨版本设计方法与受控修订
@@ -283,6 +291,7 @@
 | `0.5.0` | 0.3.3 遗留边界 #47：生成脚本固定 `output.txt` 导致两个生成算子无法直接串联 | 增加可选 `output_name`（默认 `output.txt`、严格扁平文件名校验）并在 e2e 新增直接串联场景；不改 DSL/执行引擎/`SCHEMA_VERSION`，旧请求与旧流水线零回归 |
 | `0.6.0` | Agent 能力交付需要知识与引用证据，但项目坚持无外部依赖与原生 MoonBit | 新增本地知识库与确定性词法 RAG、MCP 四工具、Skill/Rules/知识库交付包；不引入向量库/Embedding/LLM，既有 9 工具零回归 |
 | `0.6.1` | 标准 MCP 客户端只能调工具，知识/Skill/Rules 缺少能力发现与资源读取入口 | 新增 `resources/list|read` 与 `prompts/list|get`，能力协商 additive；URI 仅两类白名单、扁平安全文件名、无参数提示词；既有 13 工具与知识 schema 零回归 |
+| `0.6.2` | 知识库仅 MCP 可访问，且缺少从目标到可运行流水线的证据驱动入口 | 新增共享建议器与运行时编排、`POST /api/v1/pipelines/suggest`/MCP `suggest_pipeline`/CLI `pipeline suggest`，知识 REST/CLI 与 MCP 共用实现；e2e 贯通建议→校验→运行并校验 HTTP/MCP 逐字段一致 |
 
 ### 8.3 维护规则
 

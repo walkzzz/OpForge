@@ -47,6 +47,11 @@ pub enum Route {
   DeleteOperatorVersion(String, String)
   ValidatePipeline
   PlanPipeline
+  SuggestPipeline
+  IngestKnowledge
+  ListKnowledge
+  SearchKnowledge
+  GetKnowledge(String)
   CreatePipeline
   ListPipelines
   GetPipeline(String)
@@ -181,40 +186,64 @@ fn resolve_operator_route(
 }
 
 ///|
+fn pipeline_collection_route(http_method : String) -> Route? {
+  match http_method {
+    "GET" => Some(ListPipelines)
+    "POST" => Some(CreatePipeline)
+    _ => None
+  }
+}
+
+///|
+fn reserved_pipeline_action_route(
+  http_method : String,
+  action : String,
+) -> Route? {
+  match action {
+    "validate" => post_only_route(http_method, ValidatePipeline)
+    "plan" => post_only_route(http_method, PlanPipeline)
+    "suggest" => post_only_route(http_method, SuggestPipeline)
+    _ => None
+  }
+}
+
+///|
+fn is_reserved_pipeline_name(name : String) -> Bool {
+  name == "validate" || name == "plan" || name == "suggest"
+}
+
+///|
+fn pipeline_item_route(http_method : String, id : String) -> Route? {
+  match http_method {
+    "GET" => Some(GetPipeline(id))
+    "PUT" => Some(UpdatePipeline(id))
+    "DELETE" => Some(DeletePipeline(id))
+    _ => None
+  }
+}
+
+///|
+fn resolve_pipeline_named_route(http_method : String, value : String) -> Route? {
+  match reserved_pipeline_action_route(http_method, value) {
+    Some(route) => Some(route)
+    None =>
+      if is_reserved_pipeline_name(value) {
+        None
+      } else {
+        pipeline_item_route(http_method, value)
+      }
+  }
+}
+
+///|
 fn resolve_pipeline_route(
   http_method : String,
   segments : Array[String],
 ) -> Route? {
   match segments {
-    ["api", "v1", "pipelines"] =>
-      match http_method {
-        "GET" => Some(ListPipelines)
-        "POST" => Some(CreatePipeline)
-        _ => None
-      }
-    ["api", "v1", "pipelines", "validate"] =>
-      if http_method == "POST" {
-        Some(ValidatePipeline)
-      } else {
-        None
-      }
-    ["api", "v1", "pipelines", "plan"] =>
-      if http_method == "POST" {
-        Some(PlanPipeline)
-      } else {
-        None
-      }
-    ["api", "v1", "pipelines", id] =>
-      if id == "validate" || id == "plan" {
-        None
-      } else {
-        match http_method {
-          "GET" => Some(GetPipeline(id))
-          "PUT" => Some(UpdatePipeline(id))
-          "DELETE" => Some(DeletePipeline(id))
-          _ => None
-        }
-      }
+    ["api", "v1", "pipelines"] => pipeline_collection_route(http_method)
+    ["api", "v1", "pipelines", value] =>
+      resolve_pipeline_named_route(http_method, value)
     _ => None
   }
 }
@@ -348,6 +377,36 @@ fn resolve_analytics_route(
 }
 
 ///|
+fn resolve_knowledge_route(
+  http_method : String,
+  segments : Array[String],
+) -> Route? {
+  match segments {
+    ["api", "v1", "knowledge"] =>
+      match http_method {
+        "GET" => Some(ListKnowledge)
+        "POST" => Some(IngestKnowledge)
+        _ => None
+      }
+    ["api", "v1", "knowledge", "search"] =>
+      if http_method == "POST" {
+        Some(SearchKnowledge)
+      } else {
+        None
+      }
+    ["api", "v1", "knowledge", id] =>
+      if id == "search" {
+        None
+      } else if http_method == "GET" {
+        Some(GetKnowledge(id))
+      } else {
+        None
+      }
+    _ => None
+  }
+}
+
+///|
 fn is_known_path(path : String, segments : Array[String]) -> Bool {
   match path {
     "/api/v1/health" | "/" | "/frontend.js" => true
@@ -375,7 +434,9 @@ fn is_known_path(path : String, segments : Array[String]) -> Bool {
         | ["api", "v1", "remote-tasks", _, "complete"]
         | ["api", "v1", "remote-tasks", _, "fail"]
         | ["api", "v1", "remote-tasks", _, "renew"]
-        | ["api", "v1", "remote-tasks", _, "cancel"] => true
+        | ["api", "v1", "remote-tasks", _, "cancel"]
+        | ["api", "v1", "knowledge"]
+        | ["api", "v1", "knowledge", _] => true
         _ => false
       }
   }
@@ -416,6 +477,10 @@ pub fn resolve_route(http_method : String, raw_path : String) -> Route {
     None => ()
   }
   match resolve_analytics_route(http_method, segments) {
+    Some(route) => return route
+    None => ()
+  }
+  match resolve_knowledge_route(http_method, segments) {
     Some(route) => return route
     None => ()
   }

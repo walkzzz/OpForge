@@ -149,6 +149,11 @@ async fn handle_pipeline_route(
         Err(error) => error_response(error)
         Ok(body) => handle_plan_pipeline(store, body)
       }
+    SuggestPipeline =>
+      match read_request_body(conn) {
+        Err(error) => error_response(error)
+        Ok(body) => handle_suggest_pipeline(store, body)
+      }
     CreatePipeline =>
       match read_request_body(conn) {
         Err(error) => error_response(error)
@@ -233,6 +238,7 @@ async fn handle_api_route(
       handle_operator_route(route, raw_path, conn, store)
     ValidatePipeline
     | PlanPipeline
+    | SuggestPipeline
     | CreatePipeline
     | ListPipelines
     | GetPipeline(_)
@@ -258,6 +264,8 @@ async fn handle_api_route(
     | ReclaimRemoteTasks
     | RenewRemoteTask(_)
     | CancelRemoteTask(_) => handle_remote_task_route(route, conn, store)
+    IngestKnowledge | ListKnowledge | SearchKnowledge | GetKnowledge(_) =>
+      handle_knowledge_route(route, conn, store)
     MineCompositions => handle_composition_mining(store, raw_path)
     _ => internal_error_response()
   }

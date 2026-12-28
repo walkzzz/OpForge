@@ -71,6 +71,28 @@ pub extend KnowledgeIngestRequest with @moonbitlang/core/json.FromJson::{
 }
 
 ///|
+/// Request payload for knowledge search over HTTP/MCP/CLI entry points.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeSearchRequest {
+  query : String
+  limit : Int32?
+}
+
+///|
+pub extend KnowledgeSearchRequest with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeSearchRequest with Debug::{to_repr}
+
+///|
+pub extend KnowledgeSearchRequest with ToJson::{to_json}
+
+///|
+pub extend KnowledgeSearchRequest with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
 /// One retrieval hit pointing to a document chunk with a citation-ready snippet.
 #derive(Eq, Debug, ToJson, FromJson)
 pub(all) struct KnowledgeSearchHit {

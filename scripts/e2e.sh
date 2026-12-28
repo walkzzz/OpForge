@@ -152,6 +152,60 @@ grep -q "counted" "$DATA/logs.txt"
 "$CLI" --server "$BASE" run logs run-e2e --offset 0 --step count --json >"$DATA/step.json"
 grep -q "counted" "$DATA/step.json"
 
+echo "==> knowledge REST/CLI and pipeline suggestion (0.6.2)"
+cat >"$DATA/kb-rest.json" <<'EOF'
+{
+  "id": "kb-rest",
+  "title": "REST Character Length",
+  "source": "docs/text.md",
+  "tags": ["text", "rest"],
+  "content": "Use character length to count characters in text.\n\nREST knowledge endpoints mirror MCP knowledge tools."
+}
+EOF
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-rest.json" --json >"$DATA/kb-rest-ingest.json"
+grep -q '"id":"kb-rest"' "$DATA/kb-rest-ingest.json"
+"$CLI" --server "$BASE" knowledge list --json >"$DATA/kb-rest-list.json"
+grep -q '"id":"kb-rest"' "$DATA/kb-rest-list.json"
+"$CLI" --server "$BASE" knowledge list >"$DATA/kb-rest-list.txt"
+grep -Fq "kb-rest REST Character Length" "$DATA/kb-rest-list.txt"
+"$CLI" --server "$BASE" knowledge get kb-rest --json >"$DATA/kb-rest-get.json"
+grep -q 'REST knowledge endpoints mirror MCP knowledge tools' "$DATA/kb-rest-get.json"
+"$CLI" --server "$BASE" knowledge get kb-rest >"$DATA/kb-rest-get.txt"
+grep -Fq "knowledge kb-rest: REST Character Length" "$DATA/kb-rest-get.txt"
+"$CLI" --server "$BASE" knowledge search "character length" --limit 2 --json >"$DATA/kb-rest-search.json"
+grep -q '"document_id":"kb-rest"' "$DATA/kb-rest-search.json"
+"$CLI" --server "$BASE" knowledge search "character length" --limit 2 >"$DATA/kb-rest-search.txt"
+grep -Fq "kb-rest#" "$DATA/kb-rest-search.txt"
+
+"$CLI" --server "$BASE" pipeline suggest --target "character length" --pipeline-id suggested-e2e --max-operators 2 --max-evidence 3 --json >"$DATA/suggest.json"
+python - "$DATA/suggest.json" "$DATA/suggested-pipeline.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert data["target"] == "character length", data
+assert data["selected_operators"] == ["text.length"], data["selected_operators"]
+assert data["operator_evidence"], data
+assert any(e["document_id"] == "kb-rest" for e in data["knowledge_evidence"]), data["knowledge_evidence"]
+pipeline = data["pipeline"]
+assert pipeline["id"] == "suggested-e2e", pipeline
+assert len(pipeline["steps"]) == 1, pipeline
+step = pipeline["steps"][0]
+assert step["operator_ref"]["id"] == "text.length", step
+assert step["params"]["text"] == ["StringValue", "character length"], step
+json.dump(pipeline, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)
+print("suggestion ok:", data["selected_operators"], pipeline["id"])
+PY
+"$CLI" --server "$BASE" pipeline suggest --target "character length" --pipeline-id suggested-e2e --max-operators 2 --max-evidence 3 >"$DATA/suggest-human.txt"
+grep -Fq "target: character length" "$DATA/suggest-human.txt"
+grep -Fq "selected: text.length" "$DATA/suggest-human.txt"
+"$CLI" --server "$BASE" pipeline validate --file "$DATA/suggested-pipeline.json" --json >"$DATA/suggest-validate.json"
+grep -q '"valid":true' "$DATA/suggest-validate.json"
+"$CLI" --server "$BASE" pipeline save --file "$DATA/suggested-pipeline.json" --json >/dev/null
+"$CLI" --server "$BASE" run start --pipeline-id suggested-e2e --run-id run-suggest-e2e --json >"$DATA/suggest-run.json"
+grep -q '"id":"run-suggest-e2e"' "$DATA/suggest-run.json"
+"$CLI" --server "$BASE" run get run-suggest-e2e | grep -q "status=succeeded"
+
 echo "==> parallel run with bounded concurrency"
 cat >"$DATA/parallel-pipeline.json" <<'EOF'
 {
@@ -988,6 +1042,46 @@ grep -F '"id":24,' "$DATA/mcp.out" | grep -Fq '"code":-32602'
 send_mcp '{"jsonrpc":"2.0","id":25,"method":"resources/read","params":{"uri":"opforge://knowledge/file/../skills/opforge/SKILL.md"}}'
 wait_mcp_id 25
 grep -F '"id":25,' "$DATA/mcp.out" | grep -Fq '"code":-32002'
+
+# Agent workflow and gateway alignment (0.6.2): MCP suggestion + REST knowledge visibility.
+send_mcp '{"jsonrpc":"2.0","id":26,"method":"tools/call","params":{"name":"suggest_pipeline","arguments":{"target":"character length","pipeline_id":"suggested-consistency","max_operators":2,"max_evidence":3}}}'
+wait_mcp_id 26
+grep -F '"id":26,' "$DATA/mcp.out" | grep -Fq 'suggested-consistency'
+grep -F '"id":26,' "$DATA/mcp.out" | grep -Fq 'text.length'
+grep -F '"id":26,' "$DATA/mcp.out" | grep -Fq 'kb-rest'
+send_mcp '{"jsonrpc":"2.0","id":27,"method":"tools/call","params":{"name":"knowledge_get","arguments":{"id":"kb-rest"}}}'
+wait_mcp_id 27
+grep -F '"id":27,' "$DATA/mcp.out" | grep -Fq 'REST Character Length'
+send_mcp '{"jsonrpc":"2.0","id":28,"method":"tools/call","params":{"name":"knowledge_list","arguments":{}}}'
+wait_mcp_id 28
+grep -F '"id":28,' "$DATA/mcp.out" | grep -Fq 'kb-rest'
+send_mcp '{"jsonrpc":"2.0","id":29,"method":"tools/call","params":{"name":"suggest_pipeline","arguments":{"target":"   "}}}'
+wait_mcp_id 29
+grep -F '"id":29,' "$DATA/mcp.out" | grep -Fq 'VALIDATION_ERROR'
+"$CLI" --server "$BASE" pipeline suggest --target "character length" --pipeline-id suggested-consistency --max-operators 2 --max-evidence 3 --json >"$DATA/suggest-http-consistency.json"
+python - "$DATA/mcp.out" "$DATA/suggest-http-consistency.json" <<'PY'
+import json, sys
+mcp_line = None
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 26:
+            mcp_line = obj
+assert mcp_line is not None, "missing MCP response id 26"
+result = mcp_line["result"]
+assert not result.get("isError"), result
+mcp_data = json.loads(result["content"][0]["text"])
+http_payload = json.load(open(sys.argv[2], encoding="utf-8"))
+assert http_payload["ok"], http_payload
+assert http_payload["data"] == mcp_data, (http_payload["data"], mcp_data)
+print("http/mcp suggestion consistency ok:", mcp_data["pipeline"]["id"])
+PY
 
 exec 3>&-
 wait "$MCP_PID" || true

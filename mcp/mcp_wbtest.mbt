@@ -292,7 +292,7 @@ test "mcp protocol parsing and version negotiation" {
 ///|
 test "mcp tool definitions and param schema derivation" {
   let defs = tool_definitions()
-  assert_eq(defs.length(), 13)
+  assert_eq(defs.length(), 14)
   let names : Array[String] = []
   for def in defs {
     match def {
@@ -312,7 +312,7 @@ test "mcp tool definitions and param schema derivation" {
   assert_eq(names, [
     "list_operators", "get_operator", "validate_pipeline", "run_pipeline", "get_run",
     "get_run_logs", "cancel_run", "worker_list", "worker_heartbeat", "knowledge_ingest",
-    "knowledge_search", "knowledge_list", "knowledge_get",
+    "knowledge_search", "knowledge_list", "knowledge_get", "suggest_pipeline",
   ])
   for name in names {
     assert_true(is_known_tool(name))
@@ -488,7 +488,7 @@ async test "mcp server handshake listing and error mapping" {
         handle_rpc_line(group, store, mcp_rpc_line(3, "tools/list", None)),
       )
       match mcp_response_result(list_response) {
-        { "tools": Array(tools), .. } => assert_eq(tools.length(), 13)
+        { "tools": Array(tools), .. } => assert_eq(tools.length(), 14)
         _ => abort("missing tools list")
       }
       let unknown_method = mcp_parse_response(
@@ -1985,4 +1985,54 @@ async test "mcp agent root resources and prompts run serially" {
   mcp_case_prompts()
   mcp_case_empty_agent_root()
   mcp_case_resolve_agent_root()
+}
+
+///|
+async test "mcp suggest_pipeline reuses shared workflow suggestion" {
+  with_mcp_store(async fn(store, _dir) {
+    @async.with_task_group(group => {
+      let suggested = call_tool(group, store, "suggest_pipeline", {
+        "target": "character length",
+        "pipeline_id": "draft-mcp",
+        "max_operators": 2,
+        "max_evidence": 3,
+      })
+      assert_true(!suggested.is_error)
+      match suggested.payload {
+        {
+          "target": String(target),
+          "pipeline": { "id": String(id), .. },
+          "selected_operators": Array(ops),
+          ..
+        } => {
+          assert_eq(target, "character length")
+          assert_eq(id, "draft-mcp")
+          assert_eq(ops.length(), 1)
+        }
+        _ =>
+          abort(
+            "unexpected suggestion payload: \{suggested.payload.stringify()}",
+          )
+      }
+      let empty_target = call_tool(group, store, "suggest_pipeline", {
+        "target": "   ",
+      })
+      assert_true(empty_target.is_error)
+      match empty_target.payload {
+        { "error": { "code": String(code), .. }, .. } =>
+          assert_eq(code, "VALIDATION_ERROR")
+        _ => abort("expected VALIDATION_ERROR for empty target")
+      }
+      let bad_args = call_tool(group, store, "suggest_pipeline", {
+        "target": "character length",
+        "unknown": true,
+      })
+      assert_true(bad_args.is_error)
+      let bad_bound = call_tool(group, store, "suggest_pipeline", {
+        "target": "character length",
+        "max_operators": 9,
+      })
+      assert_true(bad_bound.is_error)
+    })
+  })
 }

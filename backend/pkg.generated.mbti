@@ -63,6 +63,11 @@ pub enum Route {
   DeleteOperatorVersion(String, String)
   ValidatePipeline
   PlanPipeline
+  SuggestPipeline
+  IngestKnowledge
+  ListKnowledge
+  SearchKnowledge
+  GetKnowledge(String)
   CreatePipeline
   ListPipelines
   GetPipeline(String)

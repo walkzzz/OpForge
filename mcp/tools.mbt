@@ -678,6 +678,67 @@ async fn tool_knowledge_get(
 }
 
 ///|
+async fn tool_suggest_pipeline(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match
+    ensure_allowed_arguments(obj, [
+      "target", "pipeline_id", "name", "max_operators", "max_evidence",
+    ]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let target = match required_trimmed_string_field(obj, "target") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let pipeline_id = match opt_trimmed_string_field(obj, "pipeline_id") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let name = match opt_trimmed_string_field(obj, "name") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let max_operators = match opt_int_field(obj, "max_operators") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let max_evidence = match opt_int_field(obj, "max_evidence") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let request : @shared.PipelineSuggestionRequest = {
+    target,
+    pipeline_id,
+    name,
+    max_operators,
+    max_evidence,
+  }
+  match @runtime.suggest_pipeline_from_store(store, request) {
+    Ok(suggestion) => tool_ok(@json.ToJson::to_json(suggestion))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+async fn call_extended_tool(
+  store : @runtime.FileOperatorStore,
+  name : String,
+  obj : Map[String, Json],
+) -> ToolOutcome? {
+  match name {
+    "knowledge_ingest" => Some(tool_knowledge_ingest(store, obj))
+    "knowledge_search" => Some(tool_knowledge_search(store, obj))
+    "knowledge_list" => Some(tool_knowledge_list(store, obj))
+    "knowledge_get" => Some(tool_knowledge_get(store, obj))
+    "suggest_pipeline" => Some(tool_suggest_pipeline(store, obj))
+    _ => None
+  }
+}
+
+///|
 /// Execute one MCP tool with parsed JSON arguments. Argument and domain
 /// failures are returned as structured `isError` outcomes rather than
 /// crashing the server.
@@ -691,6 +752,10 @@ pub async fn call_tool(
     Ok(obj) => obj
     Err(message) => return tool_validation(message)
   }
+  match call_extended_tool(store, name, obj) {
+    Some(outcome) => return outcome
+    None => ()
+  }
   match name {
     "list_operators" => tool_list_operators(store, obj)
     "get_operator" => tool_get_operator(store, obj)
@@ -701,10 +766,6 @@ pub async fn call_tool(
     "cancel_run" => tool_cancel_run(store, obj)
     "worker_list" => tool_worker_list(store, obj)
     "worker_heartbeat" => tool_worker_heartbeat(store, obj)
-    "knowledge_ingest" => tool_knowledge_ingest(store, obj)
-    "knowledge_search" => tool_knowledge_search(store, obj)
-    "knowledge_list" => tool_knowledge_list(store, obj)
-    "knowledge_get" => tool_knowledge_get(store, obj)
     _ => tool_validation("unknown tool: \{name}")
   }
 }

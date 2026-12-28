@@ -166,8 +166,8 @@ specs/
 
 ## 8. 当前迭代与历史规格包
 
-- **当前版本**：Sprint 24 / `v0.6.1` MCP Resources & Prompts（[规格](../specs/024-sprint-0.6.1-mcp-resources-prompts/spec.md)，[验证](../specs/024-sprint-0.6.1-mcp-resources-prompts/verification.md)，[质量报告](quality/sprint-0.6.1.md)）。
-- **全部已发布版本**：0.1.0–0.6.1 全部版本的设计过程见[设计过程概要](design-process-overview.md)，规格包索引见[路线图](../roadmap.md)、[0.3.x 路线图](../roadmap-0.3.md)、[0.4.x 路线图](../roadmap-0.4.md)、[0.5.x 路线图](../roadmap-0.5.md)与[0.6.x 路线图](../roadmap-0.6.md)。
+- **当前版本**：Sprint 25 / `v0.6.2` Agent 工作流与网关对齐（[规格](../specs/025-sprint-0.6.2-agent-workflow-gateway/spec.md)，[验证](../specs/025-sprint-0.6.2-agent-workflow-gateway/verification.md)，[质量报告](quality/sprint-0.6.2.md)）。
+- **全部已发布版本**：0.1.0–0.6.2 全部版本的设计过程见[设计过程概要](design-process-overview.md)，规格包索引见[路线图](../roadmap.md)、[0.3.x 路线图](../roadmap-0.3.md)、[0.4.x 路线图](../roadmap-0.4.md)、[0.5.x 路线图](../roadmap-0.5.md)与[0.6.x 路线图](../roadmap-0.6.md)。
 
 以下为 0.1.x 九个已完成规格包的历史记录：
 

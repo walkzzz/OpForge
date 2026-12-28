@@ -85,13 +85,18 @@ curl -X POST http://127.0.0.1:8080/api/v1/operators \
 | --- | --- | --- | --- |
 | POST | `/api/v1/pipelines/validate` | 校验流水线（返回报告，无论有效与否均 200） | 200 `ValidationReport` |
 | POST | `/api/v1/pipelines/plan` | 生成执行计划；语义非法 400 | 200 `ExecutionPlan` |
+| POST | `/api/v1/pipelines/suggest` | 按目标文本生成流水线草案（算子匹配 + 组合挖掘 + RAG 证据） | 200 `PipelineSuggestion` |
 | POST | `/api/v1/pipelines` | 创建并保存（保存前校验） | 201 `PipelineDefinition` |
 | GET | `/api/v1/pipelines` | 列出全部已保存流水线（按 id 字典序升序） | 200 `Array[PipelineDefinition]` |
 | GET | `/api/v1/pipelines/{id}` | 查看指定流水线 | 200 `PipelineDefinition` |
 | PUT | `/api/v1/pipelines/{id}` | 更新（body.id 必须等于路径 id，重新校验） | 200 `PipelineDefinition` |
 | DELETE | `/api/v1/pipelines/{id}` | 删除并返回被删定义 | 200 `PipelineDefinition` |
 
-持久化路径：`{data_dir}/pipelines/<id>.json`（临时文件 + 原子 rename）。保留 id `validate`、`plan` 与非安全路径 id 返回 `400 VALIDATION_ERROR`。
+持久化路径：`{data_dir}/pipelines/<id>.json`（临时文件 + 原子 rename）。保留 id `validate`、`plan`、`suggest` 与非安全路径 id 返回 `400 VALIDATION_ERROR`。
+
+流水线草案建议（0.6.2）：
+
+请求体：`{"target":"<目标>","pipeline_id":"<可选>","name":"<可选>","max_operators":3,"max_evidence":5}`；`target` 1..500 字符，`max_operators` 1..4（默认 3），`max_evidence` 1..20（默认 5），`pipeline_id` 需为安全 id（默认 `suggested-pipeline`）。响应 `PipelineSuggestion` 包含 `target`、`pipeline`（可直接 `pipeline validate` / `save` 的草案）、`selected_operators`、`operator_evidence`、`composition_evidence`、`knowledge_evidence` 与 `warnings`。仅使用状态为 Active 的已注册算子；只读，不自动保存草案。无匹配算子或参数越界返回 `400 VALIDATION_ERROR`；HTTP 与 MCP `suggest_pipeline` 返回同一 `data`。
 
 创建/更新错误语义：
 
@@ -219,7 +224,29 @@ curl "http://127.0.0.1:8080/api/v1/analytics/compositions?min_support=2"
 
 统计口径（support/occurrences、DAG 简单路径、确定性排序与截断）见 [composition-mining.md](composition-mining.md)。
 
-## 8. 远程 Worker 协议 API（0.4.0，回环 + 租约/回收/取消）
+## 8. 知识库 API（0.6.2）
+
+| 方法 | 路径 | 说明 | 成功 |
+| --- | --- | --- | --- |
+| GET | `/api/v1/knowledge` | 列出全部知识文档（id 升序，跳过损坏项） | 200 `Array[KnowledgeDocument]` |
+| POST | `/api/v1/knowledge` | 入库或更新知识文档（请求体同 `KnowledgeIngestRequest`） | 200 `KnowledgeDocument` |
+| POST | `/api/v1/knowledge/search` | 本地词法 RAG 检索，请求体 `{"query":"...","limit":5}` | 200 `KnowledgeSearchResult` |
+| GET | `/api/v1/knowledge/{id}` | 读取单个知识文档全文 | 200 `KnowledgeDocument` |
+
+知识 API 与 MCP `knowledge_ingest/search/list/get` 复用同一 `@runtime` 实现和存储路径；字段校验、NOT_FOUND / VALIDATION_ERROR 语义一致。仅 POST 的路径（如 `GET /api/v1/knowledge/search`）返回 `405 METHOD_NOT_ALLOWED`。
+
+```bash
+curl -X POST http://127.0.0.1:8080/api/v1/knowledge \
+  -H "Content-Type: application/json" \
+  -d '{"id":"kb-demo","title":"Demo","content":"OpForge knowledge body"}'
+curl http://127.0.0.1:8080/api/v1/knowledge
+curl http://127.0.0.1:8080/api/v1/knowledge/kb-demo
+curl -X POST http://127.0.0.1:8080/api/v1/knowledge/search \
+  -H "Content-Type: application/json" \
+  -d '{"query":"knowledge body","limit":3}'
+```
+
+## 9. 远程 Worker 协议 API（0.4.0，回环 + 租约/回收/取消）
 
 | 方法 | 路径 | 说明 | 成功 |
 | --- | --- | --- | --- |
@@ -235,13 +262,13 @@ curl "http://127.0.0.1:8080/api/v1/analytics/compositions?min_support=2"
 
 字段、状态机、租约/回收/取消语义与兼容性说明见 [remote-worker-protocol.md](remote-worker-protocol.md)。该协议不改变 `POST /api/v1/runs` 的 `worker_id` 本地执行语义；鉴权/TLS/多租户/真实远程执行仍明确推迟。
 
-## 9. 方法与路由边界
+## 10. 方法与路由边界
 
 - 已知路径使用了不支持的方法（例如 `GET /api/v1/pipelines/validate`、`DELETE /api/v1/runs`）返回 `405 METHOD_NOT_ALLOWED`（`ApiResponse` 包装）。
 - 未知路径返回 `404`（保留 `ApiErrorEnvelope` 兼容形状）。
 - 非法 JSON 请求体返回 `400 INVALID_JSON`；合法 JSON 但字段缺失/类型不符返回 `400 VALIDATION_ERROR`。
 
-## 10. 环境变量
+## 11. 环境变量
 
 | 变量 | 默认 | 说明 |
 | --- | --- | --- |
@@ -255,7 +282,7 @@ curl "http://127.0.0.1:8080/api/v1/analytics/compositions?min_support=2"
 | `OPFORGE_LOG_LEVEL` | `info` | stderr 结构化日志最低级别（`debug`/`info`/`warn`/`warning`/`error`，大小写不敏感） |
 | `OPFORGE_SERVER` | `http://127.0.0.1:8080` | CLI 默认服务端地址 |
 
-## 11. CLI 对应关系
+## 12. CLI 对应关系
 
 CLI 通过 `--server <url>`（或 `OPFORGE_SERVER`）访问上述 API，`--json` 原样输出 API 响应 JSON：
 
@@ -272,6 +299,10 @@ CLI 通过 `--server <url>`（或 `OPFORGE_SERVER`）访问上述 API，`--json`
 | `opforge pipeline validate --file <path>` | `POST /api/v1/pipelines/validate`（报告无效退出码 1） |
 | `opforge pipeline save --file <path>` | 先 `POST /api/v1/pipelines`，409 时自动 `PUT /api/v1/pipelines/{id}` |
 | `opforge pipeline list|get|delete` | `GET /api/v1/pipelines[/{id}]` / `DELETE /api/v1/pipelines/{id}` |
+| `opforge pipeline suggest --target <text>` | `POST /api/v1/pipelines/suggest`（可选 `--pipeline-id`、`--name`、`--max-operators`、`--max-evidence`） |
+| `opforge knowledge ingest --file <request.json>` | `POST /api/v1/knowledge` |
+| `opforge knowledge search <query> [--limit N]` | `POST /api/v1/knowledge/search` |
+| `opforge knowledge list|get <id>` | `GET /api/v1/knowledge[/{id}]` |
 | `opforge run start` | `POST /api/v1/runs`（支持 `--worker-id <id>` 透传 `worker_id`） |
 | `opforge run list|get|logs|cancel` | 对应运行接口（`run logs` 支持 `--offset`、`--step`） |
 | `opforge worker register --file <path>` | `POST /api/v1/workers` |

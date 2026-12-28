@@ -410,3 +410,38 @@ test "analytics compositions route resolves GET only" {
     resolve_route("GET", "/api/v1/analytics/compositions/extra") is NotFound(_),
   )
 }
+
+///|
+test "pipeline suggestion route resolves POST only" {
+  assert_true(
+    resolve_route("POST", "/api/v1/pipelines/suggest") is SuggestPipeline,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/pipelines/suggest") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/pipelines/suggest-id")
+    is GetPipeline("suggest-id"),
+  )
+}
+
+///|
+test "knowledge routes resolve collection search and item methods" {
+  assert_true(resolve_route("GET", "/api/v1/knowledge") is ListKnowledge)
+  assert_true(resolve_route("POST", "/api/v1/knowledge") is IngestKnowledge)
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/search") is SearchKnowledge,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/search") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/kb-1") is GetKnowledge("kb-1"),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/knowledge/kb-1") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/kb-1/extra") is NotFound(_),
+  )
+}

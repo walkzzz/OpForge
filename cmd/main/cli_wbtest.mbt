@@ -1189,3 +1189,180 @@ test "cli analytics compositions parses builds and formats" {
   )
   assert_eq(format_success_human(default_op, "not-json"), "not-json")
 }
+
+///|
+test "cli pipeline suggest parses builds and formats" {
+  let op = require_operation([
+    "pipeline", "suggest", "--target", "character length", "--pipeline-id", "draft-1",
+    "--name", "Draft One", "--max-operators", "2", "--max-evidence", "3",
+  ])
+  assert_eq(
+    op,
+    PipelineSuggest({
+      target: "character length",
+      pipeline_id: Some("draft-1"),
+      name: Some("Draft One"),
+      max_operators: Some(2),
+      max_evidence: Some(3),
+    }),
+  )
+  assert_eq(operation_file_path(op), None)
+  assert_eq(
+    expect_cli_failure([
+      "pipeline", "suggest", "--target", "x", "--max-operators", "abc",
+    ]),
+    "max-operators must be an integer",
+  )
+  assert_eq(
+    expect_cli_failure([
+      "pipeline", "suggest", "--target", "x", "--max-evidence", "abc",
+    ]),
+    "max-evidence must be an integer",
+  )
+  assert_true(expect_cli_failure(["pipeline", "suggest"]).length() > 0)
+  let req = require_build(op, None)
+  assert_eq(req.http_method, "POST")
+  assert_eq(req.path, "/api/v1/pipelines/suggest")
+  assert_true(req.body.contains("\"target\":\"character length\""))
+  let pipeline = @shared.PipelineDefinition::linear("draft-1", "Draft One", [
+    @shared.StepSpec::new(
+      "step_1",
+      @shared.OperatorRef::with_version("text.length", "1.0.0"),
+    ),
+  ])
+  let suggestion : @shared.PipelineSuggestion = {
+    target: "character length",
+    pipeline,
+    selected_operators: ["text.length"],
+    operator_evidence: [],
+    composition_evidence: [],
+    knowledge_evidence: [],
+    warnings: ["no RAG evidence matched target"],
+  }
+  let body = @json.ToJson::to_json(@shared.ApiResponse::success(suggestion)).stringify()
+  let text = format_success_human(op, body)
+  assert_true(text.contains("target: character length"))
+  assert_true(text.contains("selected: text.length"))
+  assert_true(text.contains("draft pipeline: draft-1 (1 step(s))"))
+  assert_true(text.contains("warning: no RAG evidence matched target"))
+  assert_eq(format_success_human(op, "bad-json"), "bad-json")
+}
+
+///|
+test "cli knowledge commands parse build and format" {
+  let ingest_op = require_operation(["knowledge", "ingest", "--file", "kb.json"])
+  assert_eq(ingest_op, KnowledgeIngest("kb.json"))
+  assert_eq(operation_file_path(ingest_op), Some("kb.json"))
+  let ingest_req = require_build(
+    ingest_op,
+    Some("{\"title\":\"T\",\"content\":\"B\"}"),
+  )
+  assert_eq(ingest_req.http_method, "POST")
+  assert_eq(ingest_req.path, "/api/v1/knowledge")
+  assert_eq(ingest_req.body, "{\"title\":\"T\",\"content\":\"B\"}")
+  match build_http_request(ingest_op, None) {
+    Err(message) => assert_true(message.contains("missing file content"))
+    Ok(_) => abort("expected missing knowledge file content")
+  }
+  let search_op = require_operation([
+    "knowledge", "search", "character length", "--limit", "2",
+  ])
+  assert_eq(
+    search_op,
+    KnowledgeSearch({ query: "character length", limit: Some(2), }),
+  )
+  let search_req = require_build(search_op, None)
+  assert_eq(search_req.http_method, "POST")
+  assert_eq(search_req.path, "/api/v1/knowledge/search")
+  assert_true(search_req.body.contains("\"query\":\"character length\""))
+  assert_eq(
+    expect_cli_failure(["knowledge", "search", "x", "--limit", "abc"]),
+    "limit must be an integer",
+  )
+  assert_eq(require_build(KnowledgeList, None).path, "/api/v1/knowledge")
+  let get_req = require_build(KnowledgeGet("kb-1"), None)
+  assert_eq(get_req.http_method, "GET")
+  assert_eq(get_req.path, "/api/v1/knowledge/kb-1")
+  let doc : @shared.KnowledgeDocument = {
+    schema_version: "1.0",
+    id: "kb-1",
+    title: "Doc One",
+    source: "docs/one.md",
+    tags: ["text"],
+    content: "Body",
+    chunk_count: 1,
+    created_at_ms: 1L,
+    updated_at_ms: 2L,
+  }
+  let doc_body = @json.ToJson::to_json(@shared.ApiResponse::success(doc)).stringify()
+  assert_eq(
+    format_success_human(KnowledgeGet("kb-1"), doc_body),
+    "knowledge kb-1: Doc One (chunks=1, updated_at_ms=2)",
+  )
+  let list_body = @json.ToJson::to_json(@shared.ApiResponse::success([doc])).stringify()
+  assert_true(
+    format_success_human(KnowledgeList, list_body).contains("total: 1"),
+  )
+  let result : @shared.KnowledgeSearchResult = {
+    query: "text",
+    hits: [
+      {
+        document_id: "kb-1",
+        title: "Doc One",
+        source: "docs/one.md",
+        chunk_index: 0,
+        score: 2.0,
+        snippet: "Body",
+      },
+    ],
+    total_documents: 1,
+    total_chunks: 1,
+  }
+  let result_body = @json.ToJson::to_json(@shared.ApiResponse::success(result)).stringify()
+  let search_text = format_success_human(search_op, result_body)
+  assert_true(search_text.contains("kb-1#0"))
+  assert_eq(format_success_human(KnowledgeList, "bad-json"), "bad-json")
+}
+
+///|
+test "cli workflow formatters tolerate invalid and empty responses" {
+  let empty_suggestion : @shared.ApiResponse[@shared.PipelineSuggestion] = {
+    ok: true,
+    data: None,
+    error: None,
+  }
+  let empty_doc : @shared.ApiResponse[@shared.KnowledgeDocument] = {
+    ok: true,
+    data: None,
+    error: None,
+  }
+  let empty_list : @shared.ApiResponse[Array[@shared.KnowledgeDocument]] = {
+    ok: true,
+    data: None,
+    error: None,
+  }
+  let empty_search : @shared.ApiResponse[@shared.KnowledgeSearchResult] = {
+    ok: true,
+    data: None,
+    error: None,
+  }
+  let bad_suggestion = "{"
+  let bad_doc = "{"
+  let bad_list = "{"
+  let bad_search = "{"
+  let suggestion_payload = @json.ToJson::to_json(empty_suggestion).stringify()
+  let doc_payload = @json.ToJson::to_json(empty_doc).stringify()
+  let list_payload = @json.ToJson::to_json(empty_list).stringify()
+  let search_payload = @json.ToJson::to_json(empty_search).stringify()
+  assert_eq(format_pipeline_suggestion_body(bad_suggestion), bad_suggestion)
+  assert_eq(
+    format_pipeline_suggestion_body(suggestion_payload),
+    suggestion_payload,
+  )
+  assert_eq(format_knowledge_document_body(bad_doc), bad_doc)
+  assert_eq(format_knowledge_document_body(doc_payload), doc_payload)
+  assert_eq(format_knowledge_list_body(bad_list), bad_list)
+  assert_eq(format_knowledge_list_body(list_payload), list_payload)
+  assert_eq(format_knowledge_search_body(bad_search), bad_search)
+  assert_eq(format_knowledge_search_body(search_payload), search_payload)
+}
