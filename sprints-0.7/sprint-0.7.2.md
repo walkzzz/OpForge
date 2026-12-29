@@ -42,7 +42,12 @@
 
 ## 发布
 
-- 主提交 / tag / push / publish / 回写提交：发布流程执行后回写（见 `specs/029-sprint-0.7.2-knowledge-export-import/verification.md` RELEASE）。
+- 主提交：`9f6c361078b3dca54658e76177baced73ad4b6cb`（`Sprint 29 (v0.7.2): knowledge export and import`）
+- tag：本地 annotated `v0.7.2`（对象 `1f2d1f16f4ad4de141730508c078041d4429bf6e`）→ `9f6c361078b3dca54658e76177baced73ad4b6cb`；GitHub tag `v0.7.2` → `9f6c361078b3dca54658e76177baced73ad4b6cb`
+- push：Git Data API 校验 tree `a6da20fb456d5be674a0e44e119ecc6cf61cd2bb` 与 commit 一致，41 blobs，`main -> 9f6c361078b3dca54658e76177baced73ad4b6cb`（exit 0）
+- publish：`moon publish` exit 0，`walkzzz-opforge-0.7.2.zip` 解包二次 check 通过，Server status 200 OK
+- 证据：`.csiv/s29-push-out.txt`、`.csiv/s29-push-rc.txt`、`.csiv/s29-publish-out.txt`、`.csiv/s29-publish-rc.txt`；详见 `specs/029-sprint-0.7.2-knowledge-export-import/verification.md` RELEASE。
+- 发布回写提交：见 `git log` 中 `Sprint 29 docs: record v0.7.2 release evidence`。
 
 ## 已知边界
 

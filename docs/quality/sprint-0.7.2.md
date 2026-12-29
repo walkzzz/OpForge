@@ -82,5 +82,7 @@
 
 ## 6. 发布记录
 
-- 主提交：待主提交后回写（见 `specs/029-sprint-0.7.2-knowledge-export-import/verification.md` RELEASE）。
-- tag / push / `moon publish`：发布流程执行后回写。
+- 主提交：`9f6c361078b3dca54658e76177baced73ad4b6cb`（`Sprint 29 (v0.7.2): knowledge export and import`）；annotated tag `v0.7.2`（对象 `1f2d1f16f4ad4de141730508c078041d4429bf6e`）→ `9f6c361078b3dca54658e76177baced73ad4b6cb`。
+- GitHub push（Git Data API）：remote main `a2e95b2247c078658e2f59ba6e160546a4b4b537` → `9f6c361078b3dca54658e76177baced73ad4b6cb`，41 blobs，tree `a6da20fb456d5be674a0e44e119ecc6cf61cd2bb` 与 commit 均逐字节一致，`v0.7.2` created -> `9f6c361078b3dca54658e76177baced73ad4b6cb`。
+- `moon publish`：exit 0，`walkzzz-opforge-0.7.2.zip` 解包复核 `moon check` 通过，Server status 200 OK。
+- 发布回写提交：见 `git log` 中 `Sprint 29 docs: record v0.7.2 release evidence`（在 `v0.7.2` tag 之后的文档证据提交）。

@@ -70,4 +70,9 @@
 
 ## RELEASE
 
-- 状态：发布流程执行中，完成后回写主提交 / tag / push / publish / 回写提交哈希。
+- 状态：已发布并完成回写（2026-12-29）
+- 主提交：`9f6c361078b3dca54658e76177baced73ad4b6cb`（`Sprint 29 (v0.7.2): knowledge export and import`）
+- 本地 annotated tag：`v0.7.2` → tag 对象 `1f2d1f16f4ad4de141730508c078041d4429bf6e` → 提交 `9f6c361078b3dca54658e76177baced73ad4b6cb`
+- push：Git Data API；remote main `a2e95b2247c078658e2f59ba6e160546a4b4b537` == local parent；41 blobs uploaded；tree `a6da20fb456d5be674a0e44e119ecc6cf61cd2bb` 与 commit `9f6c361078b3dca54658e76177baced73ad4b6cb` 均与本地一致；`main -> 9f6c361078b3dca54658e76177baced73ad4b6cb`；tag `v0.7.2 created -> 9f6c361078b3dca54658e76177baced73ad4b6cb`（.csiv/s29-push-out.txt、.csiv/s29-push-rc.txt=0）
+- moon publish：exit 0；`walkzzz-opforge-0.7.2.zip` 校验通过（`moon check` + 解包二次 check）、Server status 200 OK（.csiv/s29-publish-out.txt、.csiv/s29-publish-rc.txt=0）
+- 发布回写提交：见 `git log` 中 `Sprint 29 docs: record v0.7.2 release evidence`（在 v0.7.2 tag 之后的文档证据提交）
