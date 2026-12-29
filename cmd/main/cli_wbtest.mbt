@@ -1703,3 +1703,98 @@ test "cli knowledge export and import command contracts" {
     empty_export_body,
   )
 }
+
+///|
+test "cli knowledge purge command contracts" {
+  let preview = require_operation([
+    "knowledge", "purge", "--tag", " ops ", "--dry-run",
+  ])
+  let expected_preview : @shared.KnowledgePurgeRequest = {
+    tag: Some("ops"),
+    dry_run: Some(true),
+    confirm: Some(false),
+  }
+  assert_eq(preview, KnowledgePurge(expected_preview))
+  let preview_req = require_build(preview, None)
+  assert_eq(preview_req.http_method, "POST")
+  assert_eq(preview_req.path, "/api/v1/knowledge/purge")
+  assert_true(preview_req.body.contains("\"tag\":\"ops\""))
+  assert_true(preview_req.body.contains("\"dry_run\":true"))
+
+  let confirmed = require_operation(["knowledge", "purge", "--confirm"])
+  let expected_confirmed : @shared.KnowledgePurgeRequest = {
+    tag: None,
+    dry_run: Some(false),
+    confirm: Some(true),
+  }
+  assert_eq(confirmed, KnowledgePurge(expected_confirmed))
+  let confirmed_req = require_build(confirmed, None)
+  assert_true(confirmed_req.body.contains("\"dry_run\":false"))
+  assert_true(confirmed_req.body.contains("\"confirm\":true"))
+
+  assert_eq(
+    expect_cli_failure(["knowledge", "purge"]),
+    "knowledge purge requires confirm=true unless dry_run=true",
+  )
+  assert_eq(
+    expect_cli_failure(["knowledge", "purge", "--tag", "ops"]),
+    "knowledge purge requires confirm=true unless dry_run=true",
+  )
+  assert_eq(
+    expect_cli_failure(["knowledge", "purge", "--tag", " ", "--dry-run"]),
+    "knowledge tag filter must be 1..64 non-empty characters",
+  )
+  let long_tag_builder = StringBuilder()
+  for _ in 0..<65 {
+    long_tag_builder.write_string("a")
+  }
+  assert_eq(
+    expect_cli_failure([
+      "knowledge",
+      "purge",
+      "--tag",
+      long_tag_builder.to_string(),
+      "--confirm",
+    ]),
+    "knowledge tag filter must be 1..64 non-empty characters",
+  )
+
+  let preview_result : @shared.KnowledgePurgeResult = {
+    dry_run: true,
+    tag: Some("ops"),
+    matched_ids: ["kb-1", "kb-2"],
+    deleted_ids: [],
+    deleted_count: 0,
+    skipped_corrupt_count: 1,
+  }
+  let preview_body = @json.ToJson::to_json(
+    @shared.ApiResponse::success(preview_result),
+  ).stringify()
+  assert_eq(
+    format_success_human(preview, preview_body),
+    "knowledge purge: dry_run=true matched=2 deleted=0 skipped_corrupt=1\ntarget: kb-1\ntarget: kb-2",
+  )
+  let purge_result : @shared.KnowledgePurgeResult = {
+    dry_run: false,
+    tag: Some("ops"),
+    matched_ids: ["kb-1"],
+    deleted_ids: ["kb-1"],
+    deleted_count: 1,
+    skipped_corrupt_count: 0,
+  }
+  let purge_body = @json.ToJson::to_json(
+    @shared.ApiResponse::success(purge_result),
+  ).stringify()
+  assert_eq(
+    format_success_human(confirmed, purge_body),
+    "knowledge purge: dry_run=false matched=1 deleted=1 skipped_corrupt=0\ntarget: kb-1\ndeleted: kb-1",
+  )
+  assert_eq(format_success_human(preview, "bad"), "bad")
+  let empty_purge : @shared.ApiResponse[@shared.KnowledgePurgeResult] = {
+    ok: true,
+    data: None,
+    error: None,
+  }
+  let empty_body = @json.ToJson::to_json(empty_purge).stringify()
+  assert_eq(format_success_human(preview, empty_body), empty_body)
+}

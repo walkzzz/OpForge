@@ -737,3 +737,88 @@ test "knowledge import bundle validates documents and roundtrips" {
   )
   assert_eq(result_roundtrip, result)
 }
+
+///|
+test "knowledge purge request validates tag and confirmation" {
+  let preview : @shared.KnowledgePurgeRequest = {
+    tag: Some(" ops "),
+    dry_run: Some(true),
+    confirm: None,
+  }
+  let options = match @shared.validate_knowledge_purge_request(preview) {
+    Ok(value) => value
+    Err(_) => {
+      assert_true(false)
+      { tag: None, dry_run: false, }
+    }
+  }
+  assert_eq(options.tag, Some("ops"))
+  assert_eq(options.dry_run, true)
+  let confirmed : @shared.KnowledgePurgeRequest = {
+    tag: None,
+    dry_run: Some(false),
+    confirm: Some(true),
+  }
+  let confirmed_options = match
+    @shared.validate_knowledge_purge_request(confirmed) {
+    Ok(value) => value
+    Err(_) => {
+      assert_true(false)
+      { tag: None, dry_run: false, }
+    }
+  }
+  assert_eq(confirmed_options.tag, None)
+  assert_eq(confirmed_options.dry_run, false)
+  let default_request : @shared.KnowledgePurgeRequest = {
+    tag: None,
+    dry_run: None,
+    confirm: None,
+  }
+  match @shared.validate_knowledge_purge_request(default_request) {
+    Ok(_) => abort("unconfirmed purge must fail")
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+  }
+  let rejected : @shared.KnowledgePurgeRequest = {
+    tag: None,
+    dry_run: Some(false),
+    confirm: Some(false),
+  }
+  match @shared.validate_knowledge_purge_request(rejected) {
+    Ok(_) => abort("confirm=false purge must fail")
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+  }
+  let empty_tag : @shared.KnowledgePurgeRequest = {
+    tag: Some("   "),
+    dry_run: Some(true),
+    confirm: None,
+  }
+  match @shared.validate_knowledge_purge_request(empty_tag) {
+    Ok(_) => abort("blank purge tag must fail")
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+  }
+  let long_tag : @shared.KnowledgePurgeRequest = {
+    tag: Some("a".repeat(65)),
+    dry_run: Some(true),
+    confirm: None,
+  }
+  match @shared.validate_knowledge_purge_request(long_tag) {
+    Ok(_) => abort("overlong purge tag must fail")
+    Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+  }
+  let preview_roundtrip : @shared.KnowledgePurgeRequest = @json.from_json(
+    @json.parse(preview.to_json().stringify()),
+  )
+  assert_eq(preview_roundtrip, preview)
+  let result : @shared.KnowledgePurgeResult = {
+    dry_run: false,
+    tag: Some("ops"),
+    matched_ids: ["kb-a", "kb-b"],
+    deleted_ids: ["kb-a", "kb-b"],
+    deleted_count: 2,
+    skipped_corrupt_count: 1,
+  }
+  let result_roundtrip : @shared.KnowledgePurgeResult = @json.from_json(
+    @json.parse(result.to_json().stringify()),
+  )
+  assert_eq(result_roundtrip, result)
+}

@@ -69,7 +69,7 @@ pub const MAX_SUGGEST_MAX_OPERATORS : Int32 = 4
 
 pub const MAX_SUGGEST_TARGET_CHARS : Int32 = 500
 
-pub const OPFORGE_VERSION : String = "0.7.2"
+pub const OPFORGE_VERSION : String = "0.7.3"
 
 pub const REMOTE_TASK_LEASE_MS_MAX : Int32 = 3600000
 
@@ -148,6 +148,8 @@ pub fn validate_knowledge_hybrid_request(KnowledgeHybridSearchRequest) -> Result
 pub fn validate_knowledge_import_bundle(KnowledgeExportBundle) -> Result[Array[KnowledgeDocument], OpforgeError]
 
 pub fn validate_knowledge_list_options(Int32?, Int32?, String?) -> Result[KnowledgeListOptions, OpforgeError]
+
+pub fn validate_knowledge_purge_request(KnowledgePurgeRequest) -> Result[KnowledgePurgeOptions, OpforgeError]
 
 pub fn validate_param_value(ParamSpec, ParamValue) -> ParamValidationError?
 
@@ -521,6 +523,42 @@ pub fn KnowledgeListPage::from_json(@json.Json, @json.DecodeContext) -> Self rai
 pub fn KnowledgeListPage::not_equal(Self, Self) -> Bool
 pub fn KnowledgeListPage::to_json(Self) -> @json.Json
 pub fn KnowledgeListPage::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug)
+pub(all) struct KnowledgePurgeOptions {
+  tag : String?
+  dry_run : Bool
+}
+pub fn KnowledgePurgeOptions::equal(Self, Self) -> Bool
+pub fn KnowledgePurgeOptions::not_equal(Self, Self) -> Bool
+pub fn KnowledgePurgeOptions::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgePurgeRequest {
+  tag : String?
+  dry_run : Bool?
+  confirm : Bool?
+}
+pub fn KnowledgePurgeRequest::equal(Self, Self) -> Bool
+pub fn KnowledgePurgeRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgePurgeRequest::not_equal(Self, Self) -> Bool
+pub fn KnowledgePurgeRequest::to_json(Self) -> @json.Json
+pub fn KnowledgePurgeRequest::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgePurgeResult {
+  dry_run : Bool
+  tag : String?
+  matched_ids : Array[String]
+  deleted_ids : Array[String]
+  deleted_count : Int32
+  skipped_corrupt_count : Int32
+}
+pub fn KnowledgePurgeResult::equal(Self, Self) -> Bool
+pub fn KnowledgePurgeResult::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgePurgeResult::not_equal(Self, Self) -> Bool
+pub fn KnowledgePurgeResult::to_json(Self) -> @json.Json
+pub fn KnowledgePurgeResult::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct KnowledgeSearchHit {

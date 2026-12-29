@@ -300,6 +300,43 @@ async fn handle_knowledge_import(
 }
 
 ///|
+fn decode_knowledge_purge_request(
+  text : String,
+) -> Result[@shared.KnowledgePurgeRequest, @shared.OpforgeError] {
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let parsed : @shared.KnowledgePurgeRequest? = Some(@json.from_json(json)) catch {
+    _ => None
+  }
+  match parsed {
+    Some(request) => Ok(request)
+    None =>
+      Err(
+        @shared.OpforgeError::validation(
+          "request body is not a valid knowledge purge request",
+        ),
+      )
+  }
+}
+
+///|
+async fn handle_knowledge_purge(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let request = match decode_knowledge_purge_request(body) {
+    Err(error) => return error_response(error)
+    Ok(request) => request
+  }
+  match @runtime.purge_knowledge_documents(store.data_dir(), request) {
+    Err(error) => error_response(error)
+    Ok(result) => success_response(200, "OK", result)
+  }
+}
+
+///|
 fn decode_knowledge_batch_delete_request(
   text : String,
 ) -> Result[@shared.KnowledgeBatchDeleteRequest, @shared.OpforgeError] {
@@ -393,6 +430,7 @@ async fn handle_knowledge_post_route(
         HybridSearchKnowledge => handle_knowledge_hybrid_search(store, body)
         BatchDeleteKnowledge => handle_knowledge_batch_delete(store, body)
         ImportKnowledge => handle_knowledge_import(store, body)
+        PurgeKnowledge => handle_knowledge_purge(store, body)
         _ => internal_error_response()
       }
   }
@@ -411,7 +449,8 @@ async fn handle_knowledge_route(
     | AnswerKnowledge
     | HybridSearchKnowledge
     | BatchDeleteKnowledge
-    | ImportKnowledge => handle_knowledge_post_route(route, conn, store)
+    | ImportKnowledge
+    | PurgeKnowledge => handle_knowledge_post_route(route, conn, store)
     ListKnowledge => handle_knowledge_list(store)
     ListKnowledgePage => handle_knowledge_page(store, raw_path)
     GetKnowledge(id) => handle_knowledge_get(store, id)

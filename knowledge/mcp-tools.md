@@ -1,4 +1,4 @@
-# OpForge MCP 工具与资源参考（21 个工具 + Resources/Prompts）
+# OpForge MCP 工具与资源参考（22 个工具 + Resources/Prompts）
 
 OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get` 与 `ping`。当前协议版本优先 `2025-06-18`，兼容 `2025-03-26` 与 `2024-11-05`。`initialize` 的 `capabilities` 同时声明 `tools`、`resources` 与 `prompts`。
 
@@ -16,7 +16,7 @@ OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`�
 | `worker_list` | 列出 Worker 及派生存活状态 | 无 |
 | `worker_heartbeat` | 刷新 Worker 心跳使其恢复 active | `worker_id` |
 
-## 知识库工具（11 个，v0.6.0 起；v0.6.3 新增 grounded answer 与混合检索；v0.7.0 本地知识治理；v0.7.1 批量删除与统计；v0.7.2 导出与导入）
+## 知识库工具（12 个，v0.6.0 起；v0.6.3 新增 grounded answer 与混合检索；v0.7.0 本地知识治理；v0.7.1 批量删除与统计；v0.7.2 导出与导入；v0.7.3 按标签清理与清空）
 
 | 工具 | 作用 | 参数 |
 | --- | --- | --- |
@@ -31,6 +31,7 @@ OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`�
 | `knowledge_stats` | 返回文档数、分块总数、去重标签数及每标签文档计数 | 无参数（空对象或省略），拒绝未知字段；`tags` 按 tag 字典序升序，同文档重复 tag 只计一次 |
 | `knowledge_export` | 导出可移植知识文档包 | 可选 `tag`（trim 后 1..64 字符，精确过滤；省略全部），拒绝未知/重复参数与错误类型；返回 `KnowledgeExportBundle {bundle_version:"1.0",document_count,documents}` 按 id 升序 |
 | `knowledge_import` | 整包校验并导入知识文档包 | 必填 `bundle`（导出包 JSON 对象）、可选 `overwrite`（布尔，默认 false 跳过已有 id，true 覆盖）；返回 `KnowledgeImportResult {imported_documents,skipped_existing_ids,imported_count,skipped_count}`；非法文档包整包 `VALIDATION_ERROR` 且零写入 |
+| `knowledge_purge` | 预览或按标签/全量删除可读知识文档 | 均可选 `tag`（trim 后 1..64 字符精确过滤；省略全部可读文档）、`dry_run`（默认 false；true 只预览不删）、`confirm`（默认 false；非 dry-run 必须 true）；返回 `KnowledgePurgeResult {dry_run,tag?,matched_ids,deleted_ids,deleted_count,skipped_corrupt_count}`；未确认返回 `VALIDATION_ERROR` 且零删除，损坏文件跳过计数且保留 |
 
 ## 工作流工具（1 个，v0.6.2 新增）
 

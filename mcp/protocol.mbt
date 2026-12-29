@@ -178,7 +178,7 @@ pub fn initialize_result(params : Json?) -> Json {
       "prompts": { "listChanged": false },
     },
     "serverInfo": { "name": "opforge", "version": @shared.OPFORGE_VERSION },
-    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, ingest, search, answer, paginate, inspect stats, export, import, batch-delete or delete local knowledge documents, run hybrid lexical/embedding retrieval, list and read knowledge resources, and retrieve the OpForge Agent Skill and Rules prompts.",
+    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, ingest, search, answer, paginate, inspect stats, export, import, purge (dry-run preview then explicit confirm) or delete local knowledge documents, run hybrid lexical/embedding retrieval, list and read knowledge resources, and retrieve the OpForge Agent Skill and Rules prompts.",
   }
 }
 
@@ -640,6 +640,37 @@ fn knowledge_import_tool() -> Json {
 }
 
 ///|
+fn knowledge_purge_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    (
+      "tag",
+      string_property(
+        "Optional exact tag filter (1..64 chars); omitted purges all readable documents",
+      ),
+    ),
+    (
+      "dry_run",
+      {
+        "type": "boolean",
+        "description": "Preview matching ids without deleting anything (default false)",
+      },
+    ),
+    (
+      "confirm",
+      {
+        "type": "boolean",
+        "description": "Must be true for actual deletion when dry_run is false",
+      },
+    ),
+  ])
+  tool_definition(
+    "knowledge_purge",
+    "Preview or delete all readable knowledge documents, optionally filtered by an exact tag. Use dry_run=true to preview matched ids without writes; actual deletion requires confirm=true and leaves corrupt files untouched (counted in skipped_corrupt_count).",
+    schema_object(properties, []),
+  )
+}
+
+///|
 fn suggest_pipeline_tool() -> Json {
   let properties : Map[String, Json] = Map([
     (
@@ -697,6 +728,7 @@ pub fn tool_definitions() -> Array[Json] {
     knowledge_stats_tool(),
     knowledge_export_tool(),
     knowledge_import_tool(),
+    knowledge_purge_tool(),
     suggest_pipeline_tool(),
   ]
 }
@@ -725,6 +757,7 @@ pub fn is_known_tool(name : String) -> Bool {
     | "knowledge_stats"
     | "knowledge_export"
     | "knowledge_import"
+    | "knowledge_purge"
     | "suggest_pipeline" => true
     _ => false
   }

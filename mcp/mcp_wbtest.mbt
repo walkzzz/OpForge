@@ -292,7 +292,7 @@ test "mcp protocol parsing and version negotiation" {
 ///|
 test "mcp tool definitions and param schema derivation" {
   let defs = tool_definitions()
-  assert_eq(defs.length(), 21)
+  assert_eq(defs.length(), 22)
   let names : Array[String] = []
   for def in defs {
     match def {
@@ -314,7 +314,7 @@ test "mcp tool definitions and param schema derivation" {
     "get_run_logs", "cancel_run", "worker_list", "worker_heartbeat", "knowledge_ingest",
     "knowledge_search", "knowledge_answer", "knowledge_hybrid_search", "knowledge_list",
     "knowledge_get", "knowledge_delete", "knowledge_batch_delete", "knowledge_stats",
-    "knowledge_export", "knowledge_import", "suggest_pipeline",
+    "knowledge_export", "knowledge_import", "knowledge_purge", "suggest_pipeline",
   ])
   for name in names {
     assert_true(is_known_tool(name))
@@ -490,7 +490,7 @@ async test "mcp server handshake listing and error mapping" {
         handle_rpc_line(group, store, mcp_rpc_line(3, "tools/list", None)),
       )
       match mcp_response_result(list_response) {
-        { "tools": Array(tools), .. } => assert_eq(tools.length(), 21)
+        { "tools": Array(tools), .. } => assert_eq(tools.length(), 22)
         _ => abort("missing tools list")
       }
       let unknown_method = mcp_parse_response(
@@ -2575,6 +2575,157 @@ async test "mcp knowledge export and import roundtrip" {
       assert_true(!restored.is_error)
       assert_true(
         restored.payload is { "id": "kb-e2", "title": "Export Beta", .. },
+      )
+    })
+  })
+}
+
+///|
+async test "mcp knowledge purge preview confirms and filters tags" {
+  with_mcp_store(async fn(store, _dir) {
+    @async.with_task_group(group => {
+      let first = call_tool(group, store, "knowledge_ingest", {
+        "id": "kb-p1",
+        "title": "Purge One",
+        "tags": ["purge", "keep"],
+        "content": "purge content for the MCP test",
+      })
+      assert_true(!first.is_error)
+      let second = call_tool(group, store, "knowledge_ingest", {
+        "id": "kb-p2",
+        "title": "Purge Two",
+        "tags": ["keep"],
+        "content": "purge content for the MCP test",
+      })
+      assert_true(!second.is_error)
+      let third = call_tool(group, store, "knowledge_ingest", {
+        "id": "kb-p3",
+        "title": "Purge Three",
+        "tags": ["purge"],
+        "content": "purge content for the MCP test",
+      })
+      assert_true(!third.is_error)
+      let preview = call_tool(group, store, "knowledge_purge", {
+        "tag": " purge ",
+        "dry_run": true,
+      })
+      assert_true(!preview.is_error)
+      match preview.payload {
+        {
+          "dry_run": True,
+          "tag": String(tag),
+          "matched_ids": Array(matched),
+          "deleted_ids": Array(deleted),
+          "deleted_count": Number(deleted_count, ..),
+          "skipped_corrupt_count": Number(corrupt, ..),
+          ..
+        } => {
+          assert_eq(tag, "purge")
+          assert_eq(matched.length(), 2)
+          assert_eq(matched[0], Json::string("kb-p1"))
+          assert_eq(matched[1], Json::string("kb-p3"))
+          assert_eq(deleted.length(), 0)
+          assert_eq(deleted_count.to_int(), 0)
+          assert_eq(corrupt.to_int(), 0)
+        }
+        _ =>
+          abort(
+            "unexpected purge preview payload: \{preview.payload.stringify()}",
+          )
+      }
+      let still_there = call_tool(group, store, "knowledge_get", {
+        "id": "kb-p1",
+      })
+      assert_true(!still_there.is_error)
+
+      let unconfirmed = call_tool(group, store, "knowledge_purge", {
+        "tag": "purge",
+      })
+      assert_true(unconfirmed.is_error)
+      assert_true(
+        unconfirmed.payload
+        is { "error": { "code": "VALIDATION_ERROR", .. }, .. },
+      )
+      let unconfirmed_false = call_tool(group, store, "knowledge_purge", {
+        "tag": "purge",
+        "confirm": false,
+      })
+      assert_true(unconfirmed_false.is_error)
+      let wrong_dry_run = call_tool(group, store, "knowledge_purge", {
+        "dry_run": "yes",
+      })
+      assert_true(wrong_dry_run.is_error)
+      let wrong_confirm = call_tool(group, store, "knowledge_purge", {
+        "confirm": 1,
+      })
+      assert_true(wrong_confirm.is_error)
+      let extra_arg = call_tool(group, store, "knowledge_purge", {
+        "dry_run": true,
+        "force": true,
+      })
+      assert_true(extra_arg.is_error)
+      let blank_tag = call_tool(group, store, "knowledge_purge", {
+        "tag": " ",
+        "dry_run": true,
+      })
+      assert_true(blank_tag.is_error)
+      assert_true(
+        blank_tag.payload is { "error": { "code": "VALIDATION_ERROR", .. }, .. },
+      )
+
+      let purged = call_tool(group, store, "knowledge_purge", {
+        "tag": "purge",
+        "confirm": true,
+      })
+      assert_true(!purged.is_error)
+      match purged.payload {
+        {
+          "dry_run": False,
+          "tag": String(tag),
+          "matched_ids": Array(matched),
+          "deleted_ids": Array(deleted),
+          "deleted_count": Number(deleted_count, ..),
+          ..
+        } => {
+          assert_eq(tag, "purge")
+          assert_eq(matched.length(), 2)
+          assert_eq(deleted.length(), 2)
+          assert_eq(deleted[0], Json::string("kb-p1"))
+          assert_eq(deleted[1], Json::string("kb-p3"))
+          assert_eq(deleted_count.to_int(), 2)
+        }
+        _ => abort("unexpected purged payload: \{purged.payload.stringify()}")
+      }
+      let removed = call_tool(group, store, "knowledge_get", { "id": "kb-p1" })
+      assert_true(removed.is_error)
+      assert_true(
+        removed.payload is { "error": { "code": "NOT_FOUND", .. }, .. },
+      )
+      let remaining = call_tool(group, store, "knowledge_list", {})
+      assert_true(!remaining.is_error)
+      assert_true(remaining.payload is Array(items) && items.length() == 1)
+      let preview_all = call_tool(group, store, "knowledge_purge", {
+        "dry_run": true,
+      })
+      assert_true(!preview_all.is_error)
+      assert_true(
+        preview_all.payload
+        is { "dry_run": True, "matched_ids": Array(matched), .. } &&
+        matched.length() == 1 &&
+        matched[0] == Json::string("kb-p2"),
+      )
+      let purged_all = call_tool(group, store, "knowledge_purge", {
+        "confirm": true,
+      })
+      assert_true(!purged_all.is_error)
+      let empty_list = call_tool(group, store, "knowledge_list", {})
+      assert_true(!empty_list.is_error)
+      assert_true(empty_list.payload is Array(items) && items.length() == 0)
+      let stats = call_tool(group, store, "knowledge_stats", {})
+      assert_true(!stats.is_error)
+      assert_true(
+        stats.payload is { "document_count": Number(count, ..), .. } &&
+        count.to_int() == 0,
       )
     })
   })

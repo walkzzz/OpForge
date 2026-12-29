@@ -584,6 +584,219 @@ fi
 grep -Fq "knowledge import file must contain a valid knowledge export bundle JSON" "$DATA/kb-s29-import-malformed.txt"
 "$CLI" --server "$BASE" knowledge batch-delete --ids "kb-s29-1,kb-s29-2,kb-s29-3" --json >/dev/null
 
+echo "==> knowledge purge preview and clear (0.7.3)"
+cat >"$DATA/kb-s30-1.json" <<'EOF'
+{
+  "id": "kb-s30-1",
+  "title": "Purge One",
+  "source": "docs/purge.md",
+  "tags": ["s30tag", "s30keep"],
+  "content": "purge alpha marker"
+}
+EOF
+cat >"$DATA/kb-s30-2.json" <<'EOF'
+{
+  "id": "kb-s30-2",
+  "title": "Purge Two",
+  "source": "docs/purge.md",
+  "tags": ["s30other"],
+  "content": "purge beta marker"
+}
+EOF
+cat >"$DATA/kb-s30-3.json" <<'EOF'
+{
+  "id": "kb-s30-3",
+  "title": "Purge Three",
+  "source": "docs/purge.md",
+  "tags": ["s30tag"],
+  "content": "purge gamma marker"
+}
+EOF
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-s30-1.json" --json >/dev/null
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-s30-2.json" --json >/dev/null
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-s30-3.json" --json >/dev/null
+"$CLI" --server "$BASE" knowledge export --json >"$DATA/kb-s30-backup-api.json"
+python - "$DATA/kb-s30-backup-api.json" "$DATA/kb-s30-backup.json" <<'PY'
+import json, sys
+api = json.load(open(sys.argv[1], encoding="utf-8"))
+assert api["ok"], api
+bundle = api["data"]
+assert bundle["bundle_version"] == "1.0", bundle
+assert bundle["document_count"] == len(bundle["documents"]), bundle
+with open(sys.argv[2], "w", encoding="utf-8") as handle:
+    json.dump(bundle, handle)
+print("knowledge purge backup ok:", bundle["document_count"])
+PY
+printf '{' >"$DATA/knowledge/kb-s30-corrupt.json"
+if "$CLI" --server "$BASE" knowledge purge --tag s30tag --json >"$DATA/kb-s30-unconfirmed-cli.txt" 2>&1; then
+  echo "expected unconfirmed knowledge purge to fail" >&2
+  exit 1
+fi
+grep -Fq "knowledge purge requires confirm=true unless dry_run=true" "$DATA/kb-s30-unconfirmed-cli.txt"
+"$CLI" --server "$BASE" knowledge purge --tag " s30tag " --dry-run >"$DATA/kb-s30-preview.txt"
+grep -Fq "knowledge purge: dry_run=true matched=2 deleted=0 skipped_corrupt=1" "$DATA/kb-s30-preview.txt"
+grep -Fq "target: kb-s30-1" "$DATA/kb-s30-preview.txt"
+grep -Fq "target: kb-s30-3" "$DATA/kb-s30-preview.txt"
+"$CLI" --server "$BASE" knowledge purge --tag " s30tag " --dry-run --json >"$DATA/kb-s30-preview.json"
+python - "$BASE" "$DATA/kb-s30-preview.json" <<'PY'
+import json, sys, urllib.error, urllib.request
+
+base = sys.argv[1]
+preview = json.load(open(sys.argv[2], encoding="utf-8"))
+assert preview["ok"], preview
+data = preview["data"]
+assert data["dry_run"] is True, data
+assert data["tag"] == "s30tag", data
+assert data["matched_ids"] == ["kb-s30-1", "kb-s30-3"], data
+assert data["deleted_ids"] == [], data
+assert data["deleted_count"] == 0, data
+assert data["skipped_corrupt_count"] == 1, data
+
+def call(path, method="GET", payload=None, raw=None, expected=200):
+    data_bytes = raw
+    headers = {}
+    if payload is not None:
+        data_bytes = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    if method == "POST":
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(base + path, data=data_bytes, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            assert resp.status == expected, (path, resp.status)
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        body = err.read().decode("utf-8")
+        assert err.code == expected, (path, err.code, body)
+        return json.loads(body)
+
+for doc_id in ("kb-s30-1", "kb-s30-2", "kb-s30-3"):
+    assert call(f"/api/v1/knowledge/{doc_id}")["data"]["id"] == doc_id
+bad_unconfirmed = call("/api/v1/knowledge/purge", "POST", {"tag": "s30tag"}, expected=400)
+assert bad_unconfirmed["error"]["code"] == "VALIDATION_ERROR", bad_unconfirmed
+bad_confirm = call("/api/v1/knowledge/purge", "POST", {"tag": "s30tag", "confirm": False}, expected=400)
+assert bad_confirm["error"]["code"] == "VALIDATION_ERROR", bad_confirm
+bad_blank = call("/api/v1/knowledge/purge", "POST", {"tag": " ", "dry_run": True}, expected=400)
+assert bad_blank["error"]["code"] == "VALIDATION_ERROR", bad_blank
+bad_json = call("/api/v1/knowledge/purge", "POST", raw=b"{", expected=400)
+assert bad_json["error"]["code"] == "INVALID_JSON", bad_json
+bad_method = call("/api/v1/knowledge/purge", "GET", expected=405)
+assert bad_method["error"]["code"] == "METHOD_NOT_ALLOWED", bad_method
+assert call("/api/v1/knowledge/kb-s30-1")["data"]["id"] == "kb-s30-1"
+print("knowledge purge preview and validation ok")
+PY
+"$CLI" --server "$BASE" knowledge purge --tag s30tag --confirm --json >"$DATA/kb-s30-purge-tag.json"
+python - "$BASE" "$DATA/kb-s30-purge-tag.json" <<'PY'
+import json, sys, urllib.error, urllib.request
+
+base = sys.argv[1]
+result = json.load(open(sys.argv[2], encoding="utf-8"))
+assert result["ok"], result
+data = result["data"]
+assert data["dry_run"] is False, data
+assert data["tag"] == "s30tag", data
+assert data["matched_ids"] == ["kb-s30-1", "kb-s30-3"], data
+assert data["deleted_ids"] == ["kb-s30-1", "kb-s30-3"], data
+assert data["deleted_count"] == 2, data
+assert data["skipped_corrupt_count"] == 1, data
+
+def call(path, expected=200):
+    req = urllib.request.Request(base + path)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            assert resp.status == expected, (path, resp.status)
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        body = err.read().decode("utf-8")
+        assert err.code == expected, (path, err.code, body)
+        return json.loads(body)
+
+assert call("/api/v1/knowledge/kb-s30-1", 404)["error"]["code"] == "NOT_FOUND"
+assert call("/api/v1/knowledge/kb-s30-3", 404)["error"]["code"] == "NOT_FOUND"
+assert call("/api/v1/knowledge/kb-s30-2")["data"]["id"] == "kb-s30-2"
+search_req = urllib.request.Request(
+    base + "/api/v1/knowledge/search",
+    data=json.dumps({"query": "purge"}).encode("utf-8"),
+    method="POST",
+    headers={"Content-Type": "application/json"},
+)
+with urllib.request.urlopen(search_req, timeout=30) as resp:
+    search = json.loads(resp.read().decode("utf-8"))
+assert search["ok"] and "purge" in search["data"]["query"], search
+assert all(hit["document_id"] not in ("kb-s30-1", "kb-s30-3") for hit in search["data"]["hits"]), search
+listed = call("/api/v1/knowledge")["data"]
+ids = [doc["id"] for doc in listed]
+assert "kb-s30-2" in ids and "kb-s30-1" not in ids and "kb-s30-3" not in ids, ids
+print("knowledge purge tag deletion ok:", data["deleted_count"])
+PY
+python - "$BASE" "$DATA/kb-s30-all-preview.json" <<'PY'
+import json, sys, urllib.request
+base = sys.argv[1]
+req = urllib.request.Request(
+    base + "/api/v1/knowledge/purge",
+    data=json.dumps({"dry_run": True}).encode("utf-8"),
+    method="POST",
+    headers={"Content-Type": "application/json"},
+)
+with urllib.request.urlopen(req, timeout=30) as resp:
+    payload = json.loads(resp.read().decode("utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert data["dry_run"] is True and data["deleted_count"] == 0, data
+assert data["skipped_corrupt_count"] == 1, data
+assert "kb-s30-2" in data["matched_ids"], data
+assert "kb-s30-1" not in data["matched_ids"] and "kb-s30-3" not in data["matched_ids"], data
+with open(sys.argv[2], "w", encoding="utf-8") as handle:
+    json.dump(data, handle)
+print("knowledge purge all preview ok:", len(data["matched_ids"]))
+PY
+python - "$BASE" "$DATA/kb-s30-all-preview.json" "$DATA/kb-s30-purge-all.json" <<'PY'
+import json, sys, urllib.request
+base = sys.argv[1]
+preview = json.load(open(sys.argv[2], encoding="utf-8"))
+req = urllib.request.Request(
+    base + "/api/v1/knowledge/purge",
+    data=json.dumps({"confirm": True}).encode("utf-8"),
+    method="POST",
+    headers={"Content-Type": "application/json"},
+)
+with urllib.request.urlopen(req, timeout=30) as resp:
+    payload = json.loads(resp.read().decode("utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert data["dry_run"] is False, data
+assert data["matched_ids"] == preview["matched_ids"], (data, preview)
+assert data["deleted_ids"] == preview["matched_ids"], data
+assert data["deleted_count"] == len(preview["matched_ids"]), data
+assert data["skipped_corrupt_count"] == 1, data
+with urllib.request.urlopen(base + "/api/v1/knowledge", timeout=30) as resp:
+    listed = json.loads(resp.read().decode("utf-8"))["data"]
+assert listed == [], listed
+with urllib.request.urlopen(base + "/api/v1/knowledge/stats", timeout=30) as resp:
+    stats = json.loads(resp.read().decode("utf-8"))["data"]
+assert stats["document_count"] == 0 and stats["chunk_count"] == 0, stats
+with open(sys.argv[3], "w", encoding="utf-8") as handle:
+    json.dump(data, handle)
+print("knowledge purge all deletion ok:", data["deleted_count"])
+PY
+[ -f "$DATA/knowledge/kb-s30-corrupt.json" ] || { echo "corrupt knowledge file must be preserved" >&2; exit 1; }
+"$CLI" --server "$BASE" knowledge import --file "$DATA/kb-s30-backup.json" --json >"$DATA/kb-s30-restore.json"
+python - "$DATA/kb-s30-backup.json" "$DATA/kb-s30-restore.json" <<'PY'
+import json, sys
+bundle = json.load(open(sys.argv[1], encoding="utf-8"))
+restored = json.load(open(sys.argv[2], encoding="utf-8"))
+assert restored["ok"], restored
+data = restored["data"]
+assert data["imported_count"] == bundle["document_count"], (data, bundle)
+assert data["skipped_count"] == 0, data
+assert [doc["id"] for doc in data["imported_documents"]] == [
+    doc["id"] for doc in bundle["documents"]
+], data
+print("knowledge restore after purge ok:", data["imported_count"])
+PY
+rm -f "$DATA/knowledge/kb-s30-corrupt.json"
+"$CLI" --server "$BASE" knowledge batch-delete --ids "kb-s30-1,kb-s30-2,kb-s30-3" --json >/dev/null
+
 echo "==> parallel run with bounded concurrency"
 cat >"$DATA/parallel-pipeline.json" <<'EOF'
 {
@@ -1791,6 +2004,140 @@ if grep -F '"id":57,' "$DATA/mcp.out" | grep -Fq '"isError":true'; then
   echo "expected MCP knowledge_batch_delete cleanup success" >&2
   exit 1
 fi
+
+# Knowledge purge (0.7.3): MCP preview, confirmation, tag and clear-all parity.
+send_mcp '{"jsonrpc":"2.0","id":58,"method":"tools/call","params":{"name":"knowledge_ingest","arguments":{"id":"kb-mcp-s30-1","title":"MCP Purge One","tags":["mcp30","mcp30keep"],"content":"mcp purge alpha"}}}'
+wait_mcp_id 58
+send_mcp '{"jsonrpc":"2.0","id":59,"method":"tools/call","params":{"name":"knowledge_ingest","arguments":{"id":"kb-mcp-s30-2","title":"MCP Purge Two","tags":["mcp30keep"],"content":"mcp purge beta"}}}'
+wait_mcp_id 59
+send_mcp '{"jsonrpc":"2.0","id":60,"method":"tools/call","params":{"name":"knowledge_ingest","arguments":{"id":"kb-mcp-s30-3","title":"MCP Purge Three","tags":["mcp30"],"content":"mcp purge gamma"}}}'
+wait_mcp_id 60
+send_mcp '{"jsonrpc":"2.0","id":61,"method":"tools/call","params":{"name":"knowledge_purge","arguments":{"tag":" mcp30 ","dry_run":true}}}'
+wait_mcp_id 61
+python - "$DATA/mcp.out" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 61:
+            result = obj["result"]
+            assert not result.get("isError"), result
+            data = json.loads(result["content"][0]["text"])
+            assert data["dry_run"] is True, data
+            assert data["tag"] == "mcp30", data
+            assert data["matched_ids"] == ["kb-mcp-s30-1", "kb-mcp-s30-3"], data
+            assert data["deleted_ids"] == [] and data["deleted_count"] == 0, data
+            assert data["skipped_corrupt_count"] == 0, data
+            print("mcp knowledge_purge preview ok:", len(data["matched_ids"]))
+            sys.exit(0)
+raise SystemExit("missing MCP response id 61")
+PY
+send_mcp '{"jsonrpc":"2.0","id":62,"method":"tools/call","params":{"name":"knowledge_purge","arguments":{"tag":"mcp30"}}}'
+wait_mcp_id 62
+grep -F '"id":62,' "$DATA/mcp.out" | grep -Fq '"isError":true'
+grep -F '"id":62,' "$DATA/mcp.out" | grep -Fq 'VALIDATION_ERROR'
+send_mcp '{"jsonrpc":"2.0","id":63,"method":"tools/call","params":{"name":"knowledge_purge","arguments":{"tag":" mcp30 ","confirm":true}}}'
+wait_mcp_id 63
+python - "$DATA/mcp.out" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 63:
+            result = obj["result"]
+            assert not result.get("isError"), result
+            data = json.loads(result["content"][0]["text"])
+            assert data["dry_run"] is False and data["tag"] == "mcp30", data
+            assert data["matched_ids"] == ["kb-mcp-s30-1", "kb-mcp-s30-3"], data
+            assert data["deleted_ids"] == ["kb-mcp-s30-1", "kb-mcp-s30-3"], data
+            assert data["deleted_count"] == 2, data
+            print("mcp knowledge_purge tag delete ok:", data["deleted_count"])
+            sys.exit(0)
+raise SystemExit("missing MCP response id 63")
+PY
+send_mcp '{"jsonrpc":"2.0","id":64,"method":"tools/call","params":{"name":"knowledge_purge","arguments":{"dry_run":true}}}'
+wait_mcp_id 64
+python - "$DATA/mcp.out" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 64:
+            result = obj["result"]
+            assert not result.get("isError"), result
+            data = json.loads(result["content"][0]["text"])
+            assert data["dry_run"] is True and data["deleted_count"] == 0, data
+            assert "kb-mcp-s30-2" in data["matched_ids"], data
+            assert "kb-mcp-s30-1" not in data["matched_ids"], data
+            assert "kb-mcp-s30-3" not in data["matched_ids"], data
+            print("mcp knowledge_purge all preview ok:", len(data["matched_ids"]))
+            sys.exit(0)
+raise SystemExit("missing MCP response id 64")
+PY
+send_mcp '{"jsonrpc":"2.0","id":65,"method":"tools/call","params":{"name":"knowledge_purge","arguments":{"confirm":true}}}'
+wait_mcp_id 65
+python - "$DATA/mcp.out" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 65:
+            result = obj["result"]
+            assert not result.get("isError"), result
+            data = json.loads(result["content"][0]["text"])
+            assert data["dry_run"] is False, data
+            assert "kb-mcp-s30-2" in data["deleted_ids"], data
+            assert data["deleted_count"] == len(data["deleted_ids"]), data
+            print("mcp knowledge_purge all delete ok:", data["deleted_count"])
+            sys.exit(0)
+raise SystemExit("missing MCP response id 65")
+PY
+send_mcp '{"jsonrpc":"2.0","id":66,"method":"tools/call","params":{"name":"knowledge_list","arguments":{}}}'
+wait_mcp_id 66
+python - "$DATA/mcp.out" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 66:
+            result = obj["result"]
+            assert not result.get("isError"), result
+            data = json.loads(result["content"][0]["text"])
+            assert data == [], data
+            print("mcp knowledge_purge cleanup ok")
+            sys.exit(0)
+raise SystemExit("missing MCP response id 66")
+PY
 
 exec 3>&-
 wait "$MCP_PID" || true

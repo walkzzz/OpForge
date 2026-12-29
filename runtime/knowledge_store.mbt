@@ -446,3 +446,115 @@ pub async fn search_knowledge(
   }
   Ok(@shared.search_knowledge_documents(documents, query, limit))
 }
+
+///|
+priv struct KnowledgeScan {
+  documents : Array[@shared.KnowledgeDocument]
+  corrupt_count : Int32
+}
+
+///|
+async fn scan_knowledge_documents_for_purge(
+  data_dir : String,
+) -> Result[KnowledgeScan, @shared.OpforgeError] {
+  let root = knowledge_dir_path(data_dir)
+  let exists = @fs.exists(root) catch { _ => false }
+  if !exists {
+    return Ok({ documents: [], corrupt_count: 0, })
+  }
+  let names = @fs.readdir(root, sort=true) catch {
+    _ =>
+      return Err(
+        @shared.OpforgeError::internal("failed to list knowledge directory"),
+      )
+  }
+  let documents : Array[@shared.KnowledgeDocument] = []
+  let mut corrupt_count = 0
+  for name in names {
+    if name.has_suffix(".json") {
+      let id = name[:name.length() - 5].to_owned()
+      match load_knowledge_document(data_dir, id) {
+        Ok(document) => documents.push(document)
+        Err(_) => corrupt_count = corrupt_count + 1
+      }
+    }
+  }
+  documents.sort_by((a, b) => compare_knowledge_document_ids(a.id, b.id))
+  Ok({ documents, corrupt_count, })
+}
+
+///|
+fn knowledge_purge_match_ids(
+  documents : Array[@shared.KnowledgeDocument],
+  tag : String?,
+) -> Array[String] {
+  let ids : Array[String] = []
+  for document in documents {
+    let matches = match tag {
+      Some(value) => document.tags.contains(value)
+      None => true
+    }
+    if matches {
+      ids.push(document.id)
+    }
+  }
+  ids
+}
+
+///|
+/// Preview or delete knowledge documents matching an optional exact tag.
+/// Preview performs no lock or filesystem writes; actual deletion requires
+/// `confirm=true` and runs under one data-directory lock. Corrupt files are
+/// counted and left untouched.
+pub async fn purge_knowledge_documents(
+  data_dir : String,
+  request : @shared.KnowledgePurgeRequest,
+) -> Result[@shared.KnowledgePurgeResult, @shared.OpforgeError] {
+  let options = match @shared.validate_knowledge_purge_request(request) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  if options.dry_run {
+    let scan = match scan_knowledge_documents_for_purge(data_dir) {
+      Err(error) => return Err(error)
+      Ok(value) => value
+    }
+    let matched_ids = knowledge_purge_match_ids(scan.documents, options.tag)
+    return Ok({
+      dry_run: true,
+      tag: options.tag,
+      matched_ids,
+      deleted_ids: [],
+      deleted_count: 0,
+      skipped_corrupt_count: scan.corrupt_count,
+    })
+  }
+  with_data_lock(data_dir, () => {
+    let scan = match scan_knowledge_documents_for_purge(data_dir) {
+      Err(error) => return Err(error)
+      Ok(value) => value
+    }
+    let matched_ids = knowledge_purge_match_ids(scan.documents, options.tag)
+    let deleted_ids : Array[String] = []
+    for id in matched_ids {
+      let path = knowledge_file_path(data_dir, id)
+      @fs.remove(path, allow_missing=true) catch {
+        _ =>
+          return Err(
+            @shared.OpforgeError::internal(
+              "failed to delete knowledge document '\{id}'",
+            ),
+          )
+      }
+      deleted_ids.push(id)
+    }
+    Ok({
+      dry_run: false,
+      tag: options.tag,
+      matched_ids,
+      deleted_ids,
+      deleted_count: deleted_ids.length(),
+      skipped_corrupt_count: scan.corrupt_count,
+    })
+  })
+}

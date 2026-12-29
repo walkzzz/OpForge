@@ -119,6 +119,8 @@ pub fn pipeline_file_path(String, String) -> String
 
 pub fn process_program_base_name(String) -> String
 
+pub async fn purge_knowledge_documents(String, @shared.KnowledgePurgeRequest) -> Result[@shared.KnowledgePurgeResult, @shared.OpforgeError]
+
 pub async fn read_run_logs(String, String, Int32) -> Result[@shared.LogChunk, @shared.OpforgeError]
 
 pub async fn read_step_logs(String, String, String, Int32) -> Result[@shared.LogChunk, @shared.OpforgeError]

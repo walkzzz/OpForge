@@ -577,3 +577,203 @@ async test "knowledge export and import honor skip overwrite and validation" {
     assert_true(!exists_after_invalid)
   })
 }
+
+///|
+async test "knowledge purge previews deletes tags and skips corrupt files" {
+  with_knowledge_temp_dir(async fn(dir) {
+    let preview_empty = match
+      purge_knowledge_documents(dir, {
+        tag: None,
+        dry_run: Some(true),
+        confirm: None,
+      }) {
+      Ok(result) => result
+      Err(error) => abort("empty preview failed: \{error.message}")
+    }
+    assert_eq(preview_empty.dry_run, true)
+    assert_eq(preview_empty.matched_ids.length(), 0)
+    assert_eq(preview_empty.deleted_count, 0)
+    assert_eq(preview_empty.skipped_corrupt_count, 0)
+    assert_true(!(@fs.exists(knowledge_dir_path(dir)) catch { _ => false }))
+
+    let requests : Array[@shared.KnowledgeIngestRequest] = [
+      {
+        id: Some("kb-a"),
+        title: "Alpha Purge",
+        source: None,
+        tags: Some(["agent", "ops"]),
+        content: "alpha purge content",
+      },
+      {
+        id: Some("kb-b"),
+        title: "Beta Purge",
+        source: None,
+        tags: Some(["ops"]),
+        content: "beta purge content",
+      },
+      {
+        id: Some("kb-c"),
+        title: "Gamma Purge",
+        source: None,
+        tags: Some(["agent"]),
+        content: "gamma purge content",
+      },
+    ]
+    for request in requests {
+      match ingest_knowledge_document(dir, request, 10L) {
+        Ok(_) => ()
+        Err(error) => abort("ingest purge fixture failed: \{error.message}")
+      }
+    }
+    @fs.write_text(knowledge_file_path(dir, "kb-bad"), "not json")
+    let bad_path = knowledge_file_path(dir, "kb-bad")
+
+    match
+      purge_knowledge_documents(dir, {
+        tag: Some("agent"),
+        dry_run: None,
+        confirm: None,
+      }) {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Ok(_) => abort("unconfirmed purge must be rejected")
+    }
+    match
+      purge_knowledge_documents(dir, {
+        tag: Some(" "),
+        dry_run: Some(true),
+        confirm: None,
+      }) {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Ok(_) => abort("blank purge tag must be rejected")
+    }
+
+    let tag_preview = match
+      purge_knowledge_documents(dir, {
+        tag: Some(" agent "),
+        dry_run: Some(true),
+        confirm: None,
+      }) {
+      Ok(result) => result
+      Err(error) => abort("tag preview failed: \{error.message}")
+    }
+    assert_eq(tag_preview.dry_run, true)
+    assert_eq(tag_preview.tag, Some("agent"))
+    assert_eq(tag_preview.matched_ids, ["kb-a", "kb-c"])
+    assert_eq(tag_preview.deleted_ids.length(), 0)
+    assert_eq(tag_preview.deleted_count, 0)
+    assert_eq(tag_preview.skipped_corrupt_count, 1)
+    assert_true(
+      @fs.exists(knowledge_file_path(dir, "kb-a")) catch {
+        _ => false
+      },
+    )
+    assert_true(
+      @fs.exists(knowledge_file_path(dir, "kb-b")) catch {
+        _ => false
+      },
+    )
+    assert_true(
+      @fs.exists(knowledge_file_path(dir, "kb-c")) catch {
+        _ => false
+      },
+    )
+    assert_true(@fs.exists(bad_path) catch { _ => false })
+
+    let all_preview = match
+      purge_knowledge_documents(dir, {
+        tag: None,
+        dry_run: Some(true),
+        confirm: Some(false),
+      }) {
+      Ok(result) => result
+      Err(error) => abort("all preview failed: \{error.message}")
+    }
+    assert_eq(all_preview.matched_ids, ["kb-a", "kb-b", "kb-c"])
+    assert_eq(all_preview.deleted_ids.length(), 0)
+    assert_eq(all_preview.skipped_corrupt_count, 1)
+
+    let tag_purge = match
+      purge_knowledge_documents(dir, {
+        tag: Some("agent"),
+        dry_run: None,
+        confirm: Some(true),
+      }) {
+      Ok(result) => result
+      Err(error) => abort("tag purge failed: \{error.message}")
+    }
+    assert_eq(tag_purge.dry_run, false)
+    assert_eq(tag_purge.tag, Some("agent"))
+    assert_eq(tag_purge.matched_ids, ["kb-a", "kb-c"])
+    assert_eq(tag_purge.deleted_ids, ["kb-a", "kb-c"])
+    assert_eq(tag_purge.deleted_count, 2)
+    assert_eq(tag_purge.skipped_corrupt_count, 1)
+    assert_true(
+      !(@fs.exists(knowledge_file_path(dir, "kb-a")) catch { _ => false }),
+    )
+    assert_true(
+      !(@fs.exists(knowledge_file_path(dir, "kb-c")) catch { _ => false }),
+    )
+    assert_true(
+      @fs.exists(knowledge_file_path(dir, "kb-b")) catch {
+        _ => false
+      },
+    )
+    assert_true(@fs.exists(bad_path) catch { _ => false })
+    let remaining = match list_knowledge_documents(dir) {
+      Ok(documents) => documents
+      Err(error) => abort("list after tag purge failed: \{error.message}")
+    }
+    assert_eq(remaining.length(), 1)
+    assert_eq(remaining[0].id, "kb-b")
+
+    let repeat = match
+      purge_knowledge_documents(dir, {
+        tag: Some("agent"),
+        dry_run: None,
+        confirm: Some(true),
+      }) {
+      Ok(result) => result
+      Err(error) => abort("repeat purge failed: \{error.message}")
+    }
+    assert_eq(repeat.matched_ids.length(), 0)
+    assert_eq(repeat.deleted_count, 0)
+    assert_eq(repeat.skipped_corrupt_count, 1)
+
+    let all_purge = match
+      purge_knowledge_documents(dir, {
+        tag: None,
+        dry_run: Some(false),
+        confirm: Some(true),
+      }) {
+      Ok(result) => result
+      Err(error) => abort("all purge failed: \{error.message}")
+    }
+    assert_eq(all_purge.dry_run, false)
+    assert_eq(all_purge.tag, None)
+    assert_eq(all_purge.matched_ids, ["kb-b"])
+    assert_eq(all_purge.deleted_ids, ["kb-b"])
+    assert_eq(all_purge.deleted_count, 1)
+    assert_eq(all_purge.skipped_corrupt_count, 1)
+    assert_true(@fs.exists(bad_path) catch { _ => false })
+    let after_all = match list_knowledge_documents(dir) {
+      Ok(documents) => documents
+      Err(error) => abort("list after all purge failed: \{error.message}")
+    }
+    assert_eq(after_all.length(), 0)
+    @fs.remove(bad_path, allow_missing=true) catch {
+      _ => abort("remove corrupt fixture failed")
+    }
+    let clean_purge = match
+      purge_knowledge_documents(dir, {
+        tag: None,
+        dry_run: None,
+        confirm: Some(true),
+      }) {
+      Ok(result) => result
+      Err(error) => abort("clean purge failed: \{error.message}")
+    }
+    assert_eq(clean_purge.matched_ids.length(), 0)
+    assert_eq(clean_purge.deleted_count, 0)
+    assert_eq(clean_purge.skipped_corrupt_count, 0)
+  })
+}

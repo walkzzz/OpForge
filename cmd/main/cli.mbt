@@ -90,6 +90,7 @@ pub enum CliOperation {
   KnowledgeStats
   KnowledgeExport(String?)
   KnowledgeImport(String, Bool)
+  KnowledgePurge(@shared.KnowledgePurgeRequest)
 }
 
 ///|
@@ -408,6 +409,23 @@ fn knowledge_command() -> @argparse.Command {
           "overwrite",
           long="overwrite",
           about="Replace existing documents with the same id",
+        ),
+      ],
+    ),
+    @argparse.Command(
+      "purge",
+      about="Preview or delete knowledge documents by exact tag or all documents",
+      options=[cli_option("tag", "tag", "Exact tag filter (1..64 characters)")],
+      flags=[
+        @argparse.FlagArg(
+          "dry_run",
+          long="dry-run",
+          about="Preview matching ids without deleting any document",
+        ),
+        @argparse.FlagArg(
+          "confirm",
+          long="confirm",
+          about="Confirm actual deletion (required unless --dry-run)",
         ),
       ],
     ),
@@ -1109,16 +1127,44 @@ fn parse_knowledge_import(
 }
 
 ///|
+fn parse_knowledge_ingest(
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  match require_option(leaf, "file", "--file") {
+    Err(message) => Err(message)
+    Ok(file) => Ok(KnowledgeIngest(file))
+  }
+}
+
+///|
+fn parse_knowledge_purge(
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  let request : @shared.KnowledgePurgeRequest = {
+    tag: value_of(leaf, "tag"),
+    dry_run: Some(flag_of(leaf, "dry_run")),
+    confirm: Some(flag_of(leaf, "confirm")),
+  }
+  match @shared.validate_knowledge_purge_request(request) {
+    Err(error) => Err(error.message)
+    Ok(options) =>
+      Ok(
+        KnowledgePurge({
+          tag: options.tag,
+          dry_run: Some(options.dry_run),
+          confirm: Some(flag_of(leaf, "confirm")),
+        }),
+      )
+  }
+}
+
+///|
 fn parse_knowledge_operation(
   subcommand : String,
   leaf : @argparse.Matches,
 ) -> Result[CliOperation, String] {
   match subcommand {
-    "ingest" =>
-      match require_option(leaf, "file", "--file") {
-        Err(message) => Err(message)
-        Ok(file) => Ok(KnowledgeIngest(file))
-      }
+    "ingest" => parse_knowledge_ingest(leaf)
     "search" => parse_knowledge_search(leaf)
     "answer" => parse_knowledge_answer(leaf)
     "hybrid-search" => parse_knowledge_hybrid_search(leaf)
@@ -1137,6 +1183,7 @@ fn parse_knowledge_operation(
     "stats" => Ok(KnowledgeStats)
     "export" => parse_knowledge_export(leaf)
     "import" => parse_knowledge_import(leaf)
+    "purge" => parse_knowledge_purge(leaf)
     _ => Err("unknown knowledge command: \{subcommand}")
   }
 }
@@ -1462,6 +1509,21 @@ fn build_knowledge_import_request(
 }
 
 ///|
+fn build_knowledge_page_request(
+  options : @shared.KnowledgeListOptions,
+) -> CliHttpRequest {
+  let query : Array[(String, String)] = [
+    ("page", "\{options.page}"),
+    ("page_size", "\{options.page_size}"),
+  ]
+  match options.tag {
+    Some(tag) => query.push(("tag", tag))
+    None => ()
+  }
+  CliHttpRequest::new("GET", query_path("/api/v1/knowledge/page", query), "")
+}
+
+///|
 fn build_knowledge_http_request(
   operation : CliOperation,
   file_body : String?,
@@ -1497,23 +1559,7 @@ fn build_knowledge_http_request(
         ),
       )
     KnowledgeList => Ok(CliHttpRequest::new("GET", "/api/v1/knowledge", ""))
-    KnowledgeListPage(options) => {
-      let query : Array[(String, String)] = [
-        ("page", "\{options.page}"),
-        ("page_size", "\{options.page_size}"),
-      ]
-      match options.tag {
-        Some(tag) => query.push(("tag", tag))
-        None => ()
-      }
-      Ok(
-        CliHttpRequest::new(
-          "GET",
-          query_path("/api/v1/knowledge/page", query),
-          "",
-        ),
-      )
-    }
+    KnowledgeListPage(options) => Ok(build_knowledge_page_request(options))
     KnowledgeGet(id) =>
       Ok(CliHttpRequest::new("GET", "/api/v1/knowledge/\{id}", ""))
     KnowledgeDelete(id) =>
@@ -1531,6 +1577,14 @@ fn build_knowledge_http_request(
     KnowledgeExport(tag) => Ok(build_knowledge_export_request(tag))
     KnowledgeImport(_, overwrite) =>
       build_knowledge_import_request(overwrite, file_body)
+    KnowledgePurge(request) =>
+      Ok(
+        CliHttpRequest::new(
+          "POST",
+          "/api/v1/knowledge/purge",
+          request.to_json().stringify(),
+        ),
+      )
     _ => Err("not a knowledge operation")
   }
 }
@@ -1674,8 +1728,8 @@ pub fn build_http_request(
     | KnowledgeBatchDelete(_)
     | KnowledgeStats
     | KnowledgeExport(_)
-    | KnowledgeImport(_, _) =>
-      build_knowledge_http_request(operation, file_body)
+    | KnowledgeImport(_, _)
+    | KnowledgePurge(_) => build_knowledge_http_request(operation, file_body)
   }
 }
 
@@ -2406,6 +2460,35 @@ fn format_knowledge_import_body(body : String) -> String {
 }
 
 ///|
+fn format_knowledge_purge_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.KnowledgePurgeResult]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(result) => {
+          let builder = StringBuilder()
+          builder.write_string(
+            "knowledge purge: dry_run=\{result.dry_run} matched=\{result.matched_ids.length()} deleted=\{result.deleted_count} skipped_corrupt=\{result.skipped_corrupt_count}",
+          )
+          for id in result.matched_ids {
+            builder.write_string("\ntarget: \{id}")
+          }
+          for id in result.deleted_ids {
+            builder.write_string("\ndeleted: \{id}")
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
 fn format_knowledge_stats_body(body : String) -> String {
   let response : @shared.ApiResponse[@shared.KnowledgeStats]? = Some(
     @json.from_json(@json.parse(body)),
@@ -2514,6 +2597,7 @@ fn format_workflow_human(operation : CliOperation, body : String) -> String? {
     KnowledgeStats => Some(format_knowledge_stats_body(body))
     KnowledgeExport(_) => Some(format_knowledge_export_body(body))
     KnowledgeImport(_, _) => Some(format_knowledge_import_body(body))
+    KnowledgePurge(_) => Some(format_knowledge_purge_body(body))
     _ => None
   }
 }

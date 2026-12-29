@@ -11,6 +11,29 @@
 - 远程 Worker 鉴权/TLS、真实远程调度等（未承诺），见 `roadmap-0.4.md` 与 `docs/known-issues.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
 
+## [0.7.3] - 0.7.x Sprint 30：知识库按标签清理与清空
+
+### Added
+
+- `shared/knowledge.mbt`：`KnowledgePurgeRequest`、`KnowledgePurgeOptions`、`KnowledgePurgeResult` 与 `validate_knowledge_purge_request`（可选 tag 复用 `normalize_knowledge_tag_filter` 校验/trim；`dry_run` 缺省 false；实际删除要求 `confirm=true`，否则 `VALIDATION_ERROR`）
+- 运行时：`purge_knowledge_documents`（先 shared 校验且失败不进入锁不写盘；扫描 `knowledge/*.json` 跳过损坏条目并计数；按 tag 精确过滤或全量命中；`dry_run=true` 不加锁不删除仅返回命中 id 与计数；实际删除在单次 `with_data_lock` 内重新扫描并逐项移除，返回排序后的 `matched_ids`/`deleted_ids`/`deleted_count`/`skipped_corrupt_count`）
+- REST：`POST /api/v1/knowledge/purge`（200 `KnowledgePurgeResult`；非法 JSON 400 `INVALID_JSON`；结构/标签/未确认 400 `VALIDATION_ERROR`；非 POST 405）；`purge` 加入知识路由保留字
+- MCP：新增第 22 个工具 `knowledge_purge(tag?, dry_run?, confirm?)`，严格参数白名单与布尔类型校验，与 REST 共用 runtime 与相同载荷；`tools/list` 返回 22 个工具（9 平台 + 12 知识 + `suggest_pipeline`），`initialize.instructions` 同步
+- CLI：`opforge knowledge purge [--tag tag] [--dry-run] [--confirm]`（本地校验非法 tag/未确认非 dry-run 调用；POST `/api/v1/knowledge/purge`；人类输出首行 `knowledge purge: dry_run=<bool> matched=<n> deleted=<n> skipped_corrupt=<n>` 后接 `target:`/`deleted:` 行；`--json` 原样输出 API JSON）
+- 测试与 e2e：shared/runtime/backend/MCP/CLI 全分支测试；`scripts/e2e.sh` 覆盖预览零删除、未确认拒绝、按标签清理、全量预览与清空、损坏文件跳过计数与保留、导出备份→清空→恢复、HTTP/MCP/CLI 一致性及 MCP id 58–66
+- 文档与规格：`specs/030-sprint-0.7.3-knowledge-purge/`、`sprints-0.7/sprint-0.7.3.md`、`docs/quality/sprint-0.7.3.md`、`roadmap-0.7.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`、`shared/pkg.generated.mbti`：版本提升至 `0.7.3`
+- `backend/{router,app,workflow_api}.mbt`、`mcp/{protocol,tools}.mbt`、`cmd/main/cli.mbt`：接入知识库按标签清理与清空
+- 活动文档、Agent Skill 与随包知识语料同步工具面 22、清理预览/确认契约与 CLI 命令
+
+### Compatibility
+
+- 旧知识 REST/MCP/CLI 入口、`SCHEMA_VERSION="1.0"`、`<data_dir>/knowledge/<id>.json` 布局与既有 21 个 MCP 工具保持兼容；`purge` 为知识路由保留字不作文档 id
+- `dry_run=true` 不获取数据目录锁、不写盘、不删文件；实际删除未带 `confirm=true` 返回 `VALIDATION_ERROR` 且零删除；损坏文件不参与删除，仅计入 `skipped_corrupt_count`
+
 ## [0.7.2] - 0.7.x Sprint 29：知识库导出与导入
 
 ### Added

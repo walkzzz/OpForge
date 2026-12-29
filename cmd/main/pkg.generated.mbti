@@ -107,6 +107,7 @@ pub enum CliOperation {
   KnowledgeStats
   KnowledgeExport(String?)
   KnowledgeImport(String, Bool)
+  KnowledgePurge(@shared.KnowledgePurgeRequest)
 }
 
 #derive(Eq, @debug.Debug)

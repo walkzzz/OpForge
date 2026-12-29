@@ -555,3 +555,25 @@ test "knowledge export and import routes resolve reserved methods" {
     resolve_route("GET", "/api/v1/knowledge/export/extra") is NotFound(_),
   )
 }
+
+///|
+test "knowledge purge route resolves reserved post method" {
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/purge") is PurgeKnowledge,
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/purge?dry_run=1") is PurgeKnowledge,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/purge") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/knowledge/purge") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/purge/extra") is NotFound(_),
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/purge/extra") is NotFound(_),
+  )
+}

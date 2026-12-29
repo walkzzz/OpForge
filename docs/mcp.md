@@ -1,4 +1,4 @@
-# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具，v0.6.1 增补 Resources/Prompts，v0.6.2 增补工作流建议，v0.6.3 增补 grounded answer/混合检索，v0.7.0 增补知识库分页/标签过滤与删除，v0.7.1 增补知识库批量删除与统计，v0.7.2 增补知识库导出与导入）
+# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具，v0.6.1 增补 Resources/Prompts，v0.6.2 增补工作流建议，v0.6.3 增补 grounded answer/混合检索，v0.7.0 增补知识库分页/标签过滤与删除，v0.7.1 增补知识库批量删除与统计，v0.7.2 增补知识库导出与导入，v0.7.3 增补知识库按标签清理与清空）
 
 opforge 提供标准 MCP（Model Context Protocol）服务端，通过 **JSON-RPC 2.0 over stdio** 暴露算子查询、流水线校验、异步运行、状态/日志查询、取消、Worker 状态、本地知识库/RAG/grounded answer/混合检索工具，以及知识 Resources 与 Skill/Rules Prompts，供大模型/Agent 与标准 MCP 客户端调用。
 
@@ -49,7 +49,7 @@ Windows 路径请使用 `mcp.exe` 绝对路径；无 `--data-dir` 参数时使�
 | `initialize` | 返回协商后的 `protocolVersion`（支持 `2025-06-18`/`2025-03-26`/`2024-11-05`，未知回落 `2025-06-18`）、`capabilities.{tools,resources,prompts}`、`serverInfo {name:"opforge", version}`、`instructions` |
 | `notifications/initialized` | 通知，无响应 |
 | `ping` | 返回 `{}` |
-| `tools/list` | 返回 21 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
+| `tools/list` | 返回 22 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
 | `tools/call` | 调用工具，返回 `{content:[{type:"text", text}], isError}` |
 | `resources/list` | 返回持久化知识资源与随包 `knowledge/*.md` 资源（见 §5） |
 | `resources/read` | 按 URI 读取知识资源原文并返回 `{contents:[{uri,mimeType,text}]}`（见 §5） |
@@ -209,6 +209,10 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 
 参数：`bundle`（必填 JSON 对象，`KnowledgeExportBundle`；缺失/`null`/非对象/字段类型错误返回 `isError` `VALIDATION_ERROR`）、`overwrite`（可选布尔，缺省 false；非布尔值返回 `VALIDATION_ERROR`）；仅接受这两个字段并拒绝未知参数。行为：与 `POST /api/v1/knowledge/import` 共用 `@runtime.import_knowledge_bundle`；先整包校验 `bundle_version="1.0"`、`document_count==documents.length()`、文档数 1..100、逐文档 `schema_version`/合法 id/时间戳/`title`/`source`/`tags`/`content`/`chunk_count` 及包内 id 唯一，任一失败整包返回 `VALIDATION_ERROR` 且不写入任何文件；校验通过后在单次数据目录锁内按包内顺序处理：不存在 id 原子写入并进入 `imported_documents`，已存在且 `overwrite=false` 进入 `skipped_existing_ids`，`overwrite=true` 原子覆盖（可修复同 id 损坏文件）并进入 `imported_documents`。返回 `KnowledgeImportResult {imported_documents,skipped_existing_ids,imported_count,skipped_count}`，与 REST `data` 相同。
 
+### 4.22 `knowledge_purge`（0.7.3）
+
+参数：可选 `tag`（字符串，trim 后 1..64 字符，精确匹配文档 tags；省略清空全部可读文档）、`dry_run`（可选布尔，缺省 false）、`confirm`（可选布尔，缺省 false）；仅接受这三个字段，未知参数/错误类型返回 `isError` `VALIDATION_ERROR`。行为：与 `POST /api/v1/knowledge/purge` 共用 `@runtime.purge_knowledge_documents`；`dry_run=true` 只扫描返回命中 id、不删文件不加锁，允许省略 `confirm`；实际删除要求 `confirm=true`，否则 `VALIDATION_ERROR` 且零删除。扫描跳过损坏 `.json` 并计入 `skipped_corrupt_count`，损坏文件不被删除。返回 `KnowledgePurgeResult {dry_run,tag,matched_ids,deleted_ids,deleted_count,skipped_corrupt_count}`，与 REST `data` 相同；`matched_ids` 按 id 升序，dry-run 的 `deleted_ids=[]`/`deleted_count=0`，实际删除在单次数据目录锁内执行且 `deleted_ids==matched_ids`。
+
 ## 5. Resources 与 Prompts（0.6.1）
 
 `initialize` 在 `capabilities` 中声明：
@@ -312,7 +316,7 @@ printf '%s\n' \
 
 - 仅 stdio 传输；已实现 Resources（仅 `resources/list|read`）与 Prompts（仅 `prompts/list|get`），未实现 Resource 订阅/变更通知、分页 cursor、`resources/templates/list`、二进制 Blob、提示词参数模板与 Sampling/Elicitation。
 - `resources/list` 每次调用实时扫描 `<data_dir>/knowledge/` 与 `<agent_root>/knowledge/`；跨进程入库后无需重启即可见，但依赖正确的 `OPFORGE_AGENT_ROOT`/cwd 才能看到随包知识与提示词。
-- RAG 为本地词法检索（英文小写词 + 中文单字/二元组 + 标题/标签加权），不使用外部 Embedding/向量库/LLM；0.7.0 已提供分页/标签过滤与单条删除，0.7.1 已提供批量删除（1..100，部分缺失报告）与文档/分块/标签统计，0.7.2 已提供可移植文档包导出/导入（整包校验、默认跳过/可选覆盖），但仍无清空/按标签批删/回收站、更新历史、全文过滤、配额管理、压缩/加密导出与后台索引缓存。
+- RAG 为本地词法检索（英文小写词 + 中文单字/二元组 + 标题/标签加权），不使用外部 Embedding/向量库/LLM；0.7.0 已提供分页/标签过滤与单条删除，0.7.1 已提供批量删除（1..100，部分缺失报告）与文档/分块/标签统计，0.7.2 已提供可移植文档包导出/导入（整包校验、默认跳过/可选覆盖），0.7.3 已提供带 dry-run 预览与显式 confirm 的按标签清理/清空（损坏文件跳过计数且保留），但仍无回收站/恢复、更新历史、全文过滤、配额管理、压缩/加密导出与后台索引缓存。
 - 不暴露算子生成/批量注册端点（`POST /api/v1/operators/generate`、`/batch`，v0.3.3）：MCP 保持只读算子查询契约，仅新增知识库写入工具 `knowledge_ingest`；生成/批量写入请走 REST 或 CLI（见 [operator-generation.md](operator-generation.md)）。
 - 客户端关闭 stdin（EOF）时服务退出，未完成的后台运行会被取消；请保持会话开启直到轮询到终态。
 - 工具输入拒绝未知字段与错误类型；请参考 `tools/list` 返回的 `inputSchema`；资源与提示词参数错误分别返回 `-32602`/`-32002`/`-32603`。

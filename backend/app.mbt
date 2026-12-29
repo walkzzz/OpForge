@@ -275,7 +275,8 @@ async fn handle_api_route(
     | GetKnowledgeStats
     | BatchDeleteKnowledge
     | ExportKnowledge
-    | ImportKnowledge => handle_knowledge_route(route, raw_path, conn, store)
+    | ImportKnowledge
+    | PurgeKnowledge => handle_knowledge_route(route, raw_path, conn, store)
     MineCompositions => handle_composition_mining(store, raw_path)
     _ => internal_error_response()
   }

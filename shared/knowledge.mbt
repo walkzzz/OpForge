@@ -1168,3 +1168,94 @@ pub fn validate_knowledge_import_bundle(
   }
   Ok(normalized)
 }
+
+///|
+/// Request payload for previewing or purging knowledge documents by tag.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgePurgeRequest {
+  tag : String?
+  dry_run : Bool?
+  confirm : Bool?
+}
+
+///|
+pub extend KnowledgePurgeRequest with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgePurgeRequest with Debug::{to_repr}
+
+///|
+pub extend KnowledgePurgeRequest with ToJson::{to_json}
+
+///|
+pub extend KnowledgePurgeRequest with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+/// Normalized purge options after request validation.
+#derive(Eq, Debug)
+pub(all) struct KnowledgePurgeOptions {
+  tag : String?
+  dry_run : Bool
+}
+
+///|
+pub extend KnowledgePurgeOptions with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgePurgeOptions with Debug::{to_repr}
+
+///|
+/// Result of previewing or executing a knowledge purge.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgePurgeResult {
+  dry_run : Bool
+  tag : String?
+  matched_ids : Array[String]
+  deleted_ids : Array[String]
+  deleted_count : Int32
+  skipped_corrupt_count : Int32
+}
+
+///|
+pub extend KnowledgePurgeResult with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgePurgeResult with Debug::{to_repr}
+
+///|
+pub extend KnowledgePurgeResult with ToJson::{to_json}
+
+///|
+pub extend KnowledgePurgeResult with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+/// Validate and normalize a purge request. Actual deletion requires
+/// `confirm=true`; dry-run previews are allowed without confirmation.
+pub fn validate_knowledge_purge_request(
+  request : KnowledgePurgeRequest,
+) -> Result[KnowledgePurgeOptions, OpforgeError] {
+  let normalized_tag = match normalize_knowledge_tag_filter(request.tag) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let dry_run = match request.dry_run {
+    Some(value) => value
+    None => false
+  }
+  let confirm = match request.confirm {
+    Some(value) => value
+    None => false
+  }
+  if !dry_run && !confirm {
+    return Err(
+      OpforgeError::validation(
+        "knowledge purge requires confirm=true unless dry_run=true",
+      ),
+    )
+  }
+  Ok({ tag: normalized_tag, dry_run, })
+}

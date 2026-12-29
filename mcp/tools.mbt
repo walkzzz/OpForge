@@ -876,6 +876,34 @@ async fn tool_knowledge_import(
 }
 
 ///|
+async fn tool_knowledge_purge(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["tag", "dry_run", "confirm"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let tag = match opt_string_field(obj, "tag") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let dry_run = match opt_bool_field(obj, "dry_run") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let confirm = match opt_bool_field(obj, "confirm") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let request : @shared.KnowledgePurgeRequest = { tag, dry_run, confirm, }
+  match @runtime.purge_knowledge_documents(store.data_dir(), request) {
+    Ok(result) => tool_ok(@json.ToJson::to_json(result))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
 async fn tool_knowledge_get(
   store : @runtime.FileOperatorStore,
   obj : Map[String, Json],
@@ -957,6 +985,7 @@ async fn call_extended_tool(
     "knowledge_stats" => Some(tool_knowledge_stats(store, obj))
     "knowledge_export" => Some(tool_knowledge_export(store, obj))
     "knowledge_import" => Some(tool_knowledge_import(store, obj))
+    "knowledge_purge" => Some(tool_knowledge_purge(store, obj))
     "suggest_pipeline" => Some(tool_suggest_pipeline(store, obj))
     _ => None
   }

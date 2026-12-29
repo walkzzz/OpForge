@@ -166,8 +166,8 @@ specs/
 
 ## 8. 当前迭代与历史规格包
 
-- **当前版本**：Sprint 29 / `v0.7.2` 知识库导出与导入（[规格](../specs/029-sprint-0.7.2-knowledge-export-import/spec.md)，[验证](../specs/029-sprint-0.7.2-knowledge-export-import/verification.md)，[质量报告](quality/sprint-0.7.2.md)）。
-- **全部已发布版本**：0.1.0–0.7.2 全部版本的设计过程见[设计过程概要](design-process-overview.md)，规格包索引见[路线图](../roadmap.md)、[0.3.x 路线图](../roadmap-0.3.md)、[0.4.x 路线图](../roadmap-0.4.md)、[0.5.x 路线图](../roadmap-0.5.md)、[0.6.x 路线图](../roadmap-0.6.md)与[0.7.x 路线图](../roadmap-0.7.md)。
+- **当前版本**：Sprint 30 / `v0.7.3` 知识库按标签清理与清空（[规格](../specs/030-sprint-0.7.3-knowledge-purge/spec.md)，[验证](../specs/030-sprint-0.7.3-knowledge-purge/verification.md)，[质量报告](quality/sprint-0.7.3.md)）。
+- **全部已发布版本**：0.1.0–0.7.3 全部版本的设计过程见[设计过程概要](design-process-overview.md)，规格包索引见[路线图](../roadmap.md)、[0.3.x 路线图](../roadmap-0.3.md)、[0.4.x 路线图](../roadmap-0.4.md)、[0.5.x 路线图](../roadmap-0.5.md)、[0.6.x 路线图](../roadmap-0.6.md)与[0.7.x 路线图](../roadmap-0.7.md)。
 
 以下为 0.1.x 九个已完成规格包的历史记录：
 

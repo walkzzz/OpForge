@@ -60,6 +60,7 @@ pub enum Route {
   BatchDeleteKnowledge
   ExportKnowledge
   ImportKnowledge
+  PurgeKnowledge
   CreatePipeline
   ListPipelines
   GetPipeline(String)
@@ -393,7 +394,8 @@ fn is_knowledge_reserved_id(id : String) -> Bool {
   id == "stats" ||
   id == "batch-delete" ||
   id == "export" ||
-  id == "import"
+  id == "import" ||
+  id == "purge"
 }
 
 ///|
@@ -425,6 +427,7 @@ fn resolve_knowledge_reserved_route(
     "batch-delete" => post_only_route(http_method, BatchDeleteKnowledge)
     "export" => get_only_route(http_method, ExportKnowledge)
     "import" => post_only_route(http_method, ImportKnowledge)
+    "purge" => post_only_route(http_method, PurgeKnowledge)
     "search" => post_only_route(http_method, SearchKnowledge)
     "answer" => post_only_route(http_method, AnswerKnowledge)
     "hybrid-search" => post_only_route(http_method, HybridSearchKnowledge)

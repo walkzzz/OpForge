@@ -76,6 +76,7 @@ pub enum Route {
   BatchDeleteKnowledge
   ExportKnowledge
   ImportKnowledge
+  PurgeKnowledge
   CreatePipeline
   ListPipelines
   GetPipeline(String)

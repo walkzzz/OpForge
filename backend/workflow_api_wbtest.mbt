@@ -537,3 +537,156 @@ async test "knowledge export and import REST gateway roundtrip" {
     assert_eq(deleted_get_header.code, 200)
   })
 }
+
+///|
+async test "knowledge purge REST gateway previews and confirms deletion" {
+  let dir = @fs.tmpdir(prefix="opforge-knowledge-purge-api-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  let store = @runtime.FileOperatorStore::empty(dir)
+  with_api_server(store, async fn(base) {
+    for
+      payload in [
+        "{\"id\":\"kb-p1\",\"title\":\"Purge One\",\"content\":\"purge alpha\",\"tags\":[\"ops\",\"keep\"]}",
+        "{\"id\":\"kb-p2\",\"title\":\"Purge Two\",\"content\":\"purge beta\",\"tags\":[\"keep\"]}",
+        "{\"id\":\"kb-p3\",\"title\":\"Purge Three\",\"content\":\"purge gamma\",\"tags\":[\"ops\"]}",
+      ] {
+      let (header, _) = @http.post_text("\{base}/api/v1/knowledge", payload)
+      assert_eq(header.code, 200)
+    }
+    let preview_request : @shared.KnowledgePurgeRequest = {
+      tag: Some(" ops "),
+      dry_run: Some(true),
+      confirm: None,
+    }
+    let (preview_header, preview_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/purge",
+      preview_request.to_json().stringify(),
+    )
+    assert_eq(preview_header.code, 200)
+    let parsed_preview : @shared.ApiResponse[@shared.KnowledgePurgeResult] = @json.from_json(
+      @json.parse(preview_body.text()),
+    )
+    match parsed_preview.data {
+      Some(result) => {
+        assert_eq(result.dry_run, true)
+        assert_eq(result.tag, Some("ops"))
+        assert_eq(result.matched_ids, ["kb-p1", "kb-p3"])
+        assert_eq(result.deleted_ids.length(), 0)
+        assert_eq(result.deleted_count, 0)
+        assert_eq(result.skipped_corrupt_count, 0)
+      }
+      None => abort("expected purge preview result")
+    }
+    let (still_header, still_body) = @http.get("\{base}/api/v1/knowledge/kb-p1")
+    assert_eq(still_header.code, 200)
+    assert_true(still_body.text().contains("Purge One"))
+
+    let unconfirmed_request : @shared.KnowledgePurgeRequest = {
+      tag: Some("ops"),
+      dry_run: None,
+      confirm: None,
+    }
+    let (unconfirmed_header, unconfirmed_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/purge",
+      unconfirmed_request.to_json().stringify(),
+    )
+    assert_eq(unconfirmed_header.code, 400)
+    assert_true(unconfirmed_body.text().contains("VALIDATION_ERROR"))
+    let (false_confirm_header, false_confirm_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/purge",
+      "{\"tag\":\"ops\",\"confirm\":false}",
+    )
+    assert_eq(false_confirm_header.code, 400)
+    assert_true(false_confirm_body.text().contains("VALIDATION_ERROR"))
+    let (blank_header, blank_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/purge",
+      "{\"tag\":\" \",\"dry_run\":true}",
+    )
+    assert_eq(blank_header.code, 400)
+    assert_true(blank_body.text().contains("VALIDATION_ERROR"))
+    let (bad_shape_header, bad_shape_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/purge",
+      "{\"tag\":1,\"dry_run\":true}",
+    )
+    assert_eq(bad_shape_header.code, 400)
+    assert_true(bad_shape_body.text().contains("VALIDATION_ERROR"))
+    let (bad_json_header, bad_json_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/purge",
+      "{",
+    )
+    assert_eq(bad_json_header.code, 400)
+    assert_true(bad_json_body.text().contains("INVALID_JSON"))
+    let (get_header, _) = @http.get("\{base}/api/v1/knowledge/purge")
+    assert_eq(get_header.code, 405)
+    let (delete_header, _) = @http.request_text(
+      @http.RequestMethod::Delete,
+      "\{base}/api/v1/knowledge/purge",
+      "",
+    )
+    assert_eq(delete_header.code, 405)
+    let (still_after_reject_header, _) = @http.get(
+      "\{base}/api/v1/knowledge/kb-p1",
+    )
+    assert_eq(still_after_reject_header.code, 200)
+
+    let confirmed_request : @shared.KnowledgePurgeRequest = {
+      tag: Some("ops"),
+      dry_run: None,
+      confirm: Some(true),
+    }
+    let (purge_header, purge_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/purge",
+      confirmed_request.to_json().stringify(),
+    )
+    assert_eq(purge_header.code, 200)
+    let parsed_purge : @shared.ApiResponse[@shared.KnowledgePurgeResult] = @json.from_json(
+      @json.parse(purge_body.text()),
+    )
+    match parsed_purge.data {
+      Some(result) => {
+        assert_eq(result.dry_run, false)
+        assert_eq(result.tag, Some("ops"))
+        assert_eq(result.matched_ids, ["kb-p1", "kb-p3"])
+        assert_eq(result.deleted_ids, ["kb-p1", "kb-p3"])
+        assert_eq(result.deleted_count, 2)
+      }
+      None => abort("expected purge result")
+    }
+    let (removed_header, _) = @http.get("\{base}/api/v1/knowledge/kb-p1")
+    assert_eq(removed_header.code, 404)
+    let (list_header, list_body) = @http.get("\{base}/api/v1/knowledge")
+    assert_eq(list_header.code, 200)
+    assert_true(list_body.text().contains("kb-p2"))
+    assert_true(!list_body.text().contains("kb-p1"))
+    let (stats_header, stats_body) = @http.get("\{base}/api/v1/knowledge/stats")
+    assert_eq(stats_header.code, 200)
+    assert_true(stats_body.text().contains("\"document_count\":1"))
+
+    let (all_preview_header, all_preview_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/purge",
+      "{\"dry_run\":true}",
+    )
+    assert_eq(all_preview_header.code, 200)
+    let parsed_all_preview : @shared.ApiResponse[@shared.KnowledgePurgeResult] = @json.from_json(
+      @json.parse(all_preview_body.text()),
+    )
+    match parsed_all_preview.data {
+      Some(result) => {
+        assert_eq(result.dry_run, true)
+        assert_eq(result.tag, None)
+        assert_eq(result.matched_ids, ["kb-p2"])
+        assert_eq(result.deleted_count, 0)
+      }
+      None => abort("expected all purge preview result")
+    }
+    let (all_purge_header, all_purge_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/purge",
+      "{\"confirm\":true}",
+    )
+    assert_eq(all_purge_header.code, 200)
+    assert_true(all_purge_body.text().contains("\"deleted_count\":1"))
+    let (empty_header, empty_body) = @http.get("\{base}/api/v1/knowledge")
+    assert_eq(empty_header.code, 200)
+    assert_eq(empty_body.text(), "{\"ok\":true,\"data\":[]}")
+  })
+}

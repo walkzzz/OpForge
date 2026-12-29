@@ -1,6 +1,6 @@
-# OpForge 各版本设计过程概要（0.1.0–0.7.2）
+# OpForge 各版本设计过程概要（0.1.0–0.7.3）
 
-- 覆盖范围：`v0.1.0` 基线至 `v0.7.2`（Sprint 29）全部已发布版本，共 31 个版本条目。
+- 覆盖范围：`v0.1.0` 基线至 `v0.7.3`（Sprint 30）全部已发布版本，共 32 个版本条目。
 - 文档目的：把散落在规格包 `plan.md`、Sprint 文档、`CHANGELOG.md` 与质量报告中的设计背景、设计过程、关键取舍和边界收拢到一处，便于追溯「为什么这样设计」以及各版本之间的演进关系。
 - 阅读边界：本文是**设计过程概要**，不是完整规格或实现文档；字段、契约、验收细节以对应规格包与正式文档为准。
 
@@ -41,6 +41,7 @@
 | `0.7.0` | Sprint 27 | 知识库生命周期治理 | 知识列表分页/标签精确过滤与锁内删除；旧数组/旧 schema 兼容，删除后检索/回答/Resources 一致清理 | [plan](../specs/027-sprint-0.7.0-knowledge-lifecycle/plan.md) |
 | `0.7.1` | Sprint 28 | 知识库批量删除与统计 | 单次锁内按序批量删除（1..100 唯一 id，部分缺失报告）与文档/分块/去重标签统计；工具面 17→19，旧列表/单删/schema 兼容 | [plan](../specs/028-sprint-0.7.1-knowledge-batch-stats/plan.md) |
 | `0.7.2` | Sprint 29 | 知识库导出与导入 | 可移植文档包导出（标签过滤）/整包校验/单次锁内跳过或覆盖导入；非法整包零写入，工具面 19→21，旧入口与 schema 兼容 | [plan](../specs/029-sprint-0.7.2-knowledge-export-import/plan.md) |
+| `0.7.3` | Sprint 30 | 知识库按标签清理与清空 | 按 tag 精确过滤或清空全部可读文档：dry-run 预览零写入、实际删除必须 confirm=true、损坏文件跳过计数且保留、锁内删除；工具面 21→22，旧入口与 schema 兼容 | [plan](../specs/030-sprint-0.7.3-knowledge-purge/plan.md) |
 
 ### 1.2 设计主线
 
@@ -294,6 +295,13 @@
 - **关键决策**：导入采用「整包先校验、单次锁内顺序应用、默认跳过、显式覆盖」——校验失败零副作用，默认模式避免误覆盖已有语料，覆盖模式支持备份恢复与修复损坏文件；顺序与计数全部由包内数组派生，不引入额外排序或半成功语义。导出按 id 升序且跳过损坏项，单包上限 100 篇以匹配批删/导入边界，超出由调用方用标签分组；`export`/`import` 保留为路由字延续既有 `/page`、`/stats`、`/batch-delete` 风格。CLI 导入兼容 API 包装与原始 bundle，使 `knowledge export --json` 文件可直接作为备份回灌；REST/MCP 直接传递 `KnowledgeExportBundle` 载荷保持契约单一。
 - **边界与影响**：提供 1..100 篇可移植包的导出、整包校验与跳过/覆盖导入，仍无清空/按标签批量删除、回收站、更新历史/版本、全文过滤、配额管理、压缩/加密导出、多文件分片与后台索引缓存；`export`/`import` 保留为路由字不可作文档 id。工具面 21（9 平台 + 11 知识 + `suggest_pipeline`）；旧 REST/MCP/CLI 行为、既有 19 工具与 `SCHEMA_VERSION="1.0"` 保持兼容；新增接口/工具/CLI 均为 additive。
 
+### 0.7.3 知识库按标签清理与清空
+
+- **问题与约束**：0.7.0–0.7.2 已具备分页/标签过滤、单条删除、最多 100 个显式 id 的批量删除、统计与导出/导入，但清理某个标签下全部文档或清空整个知识库仍需客户端先分页遍历再分批删除；期间缺少统一的“预览命中 → 显式确认 → 单次锁内删除”语义，也没有对损坏 `.json` 的统一跳过口径，误删与部分清理风险高。同时必须保持旧知识 REST/MCP/CLI 行为、`SCHEMA_VERSION="1.0"`、`<data_dir>/knowledge/<id>.json` 布局与既有 21 个 MCP 工具兼容。
+- **设计过程**：在 `shared/knowledge.mbt` 新增 `KnowledgePurgeRequest {tag?,dry_run?,confirm?}`、`KnowledgePurgeOptions {tag?,dry_run}`、`KnowledgePurgeResult {dry_run,tag?,matched_ids,deleted_ids,deleted_count,skipped_corrupt_count}` 与 `validate_knowledge_purge_request`（复用 `normalize_knowledge_tag_filter` 对 tag trim 并校验 1..64 字符；`dry_run`/`confirm` 缺省 false；非 dry-run 必须 `confirm=true`，否则 `VALIDATION_ERROR`）。`runtime/knowledge_store.mbt` 新增 `purge_knowledge_documents` 与私有 `KnowledgeScan`/扫描 helper：先 shared 校验且失败不进入锁不写盘；扫描 `knowledge/*.json` 时跳过加载失败条目并累计 `corrupt_count`、文档按 id 升序；`dry_run=true` 不加锁不删除，只返回命中 id、`deleted_ids=[]`、`deleted_count=0` 与损坏计数；实际删除在单次 `with_data_lock` 内重新扫描并按 tag 精确过滤或全量匹配，逐项 `@fs.remove(..., allow_missing=true)` 删除命中可读文档，删除失败返回 `INTERNAL_ERROR`。后端新增 `POST /api/v1/knowledge/purge` 路由、保留字 `purge`、`decode_knowledge_purge_request` 与 handler；非法 JSON 映射 `INVALID_JSON`，结构/标签/确认失败 `VALIDATION_ERROR`，非 POST 405。MCP 新增第 22 个工具 `knowledge_purge(tag?, dry_run?, confirm?)`（工具面 21→22，严格白名单与布尔类型校验），复用 runtime 返回与 REST 相同载荷并更新 instructions。CLI 新增 `knowledge purge [--tag] [--dry-run] [--confirm]`，解析阶段调用 shared 校验提前拒绝非法 tag 与未确认非 dry-run 调用、规范化 tag，构造 POST 请求并定义人类输出首行与 `target:`/`deleted:` 行；为控制复杂度抽取 `parse_knowledge_ingest` 与 `build_knowledge_page_request` 两个 helper。e2e 覆盖预览零删除、未确认拒绝、按标签清理、全量预览与清空、损坏文件跳过计数与保留、导出备份→清空→恢复及 HTTP/MCP/CLI 一致（MCP id 58–66）。
+- **关键决策**：清理采用「默认安全、显式确认」——`dry_run=true` 允许无 confirm 仅预览，实际删除必须 `confirm=true`，把破坏性默认值反转；预览无锁无写盘，实际删除单次锁内重扫避免 TOCTOU；损坏文件不参与删除、只计数并保留，避免把不可读文件误当垃圾永久删除；按标签精确匹配与无 tag 全量清空共用同一结果模型与计数口径。MCP/CLI/REST 共用 shared 校验与 runtime 扫描/删除实现，避免三套语义；`purge` 保留为路由字延续 `/page`、`/stats`、`/batch-delete` 风格。为控制复杂度新增 CLI 解析与列表分页请求 helper，但不改旧命令行为。
+- **边界与影响**：提供带 dry-run 预览与显式 confirm 的按标签清理/清空（损坏文件保留并计数），仍无回收站/恢复、更新历史/版本、全文过滤、配额管理、压缩/加密导出、多文件分片与后台索引缓存；`purge` 为路由字不可作文档 id。工具面 22（9 平台 + 12 知识 + `suggest_pipeline`）；旧 REST/MCP/CLI 行为、既有 21 工具与 `SCHEMA_VERSION="1.0"` 保持兼容；新增接口/工具/CLI 均为 additive。
+
 ---
 
 ## 8. 跨版本设计方法与受控修订
@@ -328,6 +336,7 @@
 | `0.7.0` | 知识库只能整表读取和增改，无单条删除/分页过滤，语料增长后无法治理 | 新增分页/标签过滤与锁内单条删除，新增 `/knowledge/page`、`DELETE /knowledge/{id}`、MCP `knowledge_delete` 与 CLI 选项；保留旧数组端点与 schema，e2e 校验分页一致与删除后检索/Resources 清理 |
 | `0.7.1` | 批量清理需逐条 DELETE 且 Agent 无法快速获知文档/分块/标签规模 | 新增单次锁内批量删除（1..100 唯一 id、部分缺失报告）与实时统计，`/knowledge/batch-delete`、`/knowledge/stats`、MCP 两工具（17→19）与 CLI 两命令；非法/重复/空 ids 先校验零删除，保留旧端点与 schema |
 | `0.7.2` | 知识文档缺少可移植备份/迁移格式，坏包或重复 id 易造成半导入；CLI `--json` 导出与导入文件格式需打通 | 新增 1..100 篇可移植文档包、整包校验与单次锁内默认跳过/可选覆盖导入，`/knowledge/export`、`/knowledge/import`、MCP 两工具（19→21）与 CLI 两命令；CLI 导入同时接受原始 bundle 与 `--json` API 包装；非法整包不进入锁零写入，保留旧入口与 schema |
+| `0.7.3` | 清理某个标签下全部文档或清空整个知识库需要客户端分页遍历再分批删除；缺少预览、显式确认与损坏文件统一跳过口径，误删风险高 | 新增 `KnowledgePurgeRequest`/`KnowledgePurgeResult` 与 `POST /api/v1/knowledge/purge`、MCP `knowledge_purge`、CLI `knowledge purge [--tag] [--dry-run] [--confirm]`；dry-run 只预览不写盘不加锁，实际删除必须 `confirm=true`，单次锁内重扫并删除命中可读项，损坏文件跳过计数且保留；工具面 21→22，保留旧入口与 schema |
 
 ### 8.3 维护规则
 
