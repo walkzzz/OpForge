@@ -2,7 +2,7 @@
 
 基线：v0.6.3（`560a2881`）。0.6.x 已交付知识库/RAG、MCP Resources/Prompts、工作流建议、可选 LLM 适配与混合检索；0.7.x 聚焦知识库生命周期治理与后续 Agent 运维闭环。
 
-状态：Sprint 28 已于 2026-12-29 交付（v0.7.1；[规格](specs/028-sprint-0.7.1-knowledge-batch-stats/spec.md)、[验证](specs/028-sprint-0.7.1-knowledge-batch-stats/verification.md)、[质量报告](docs/quality/sprint-0.7.1.md)）；Sprint 27 已于 2026-12-28 交付（v0.7.0，主提交 `dca4bb7`；[规格](specs/027-sprint-0.7.0-knowledge-lifecycle/spec.md)、[验证](specs/027-sprint-0.7.0-knowledge-lifecycle/verification.md)、[质量报告](docs/quality/sprint-0.7.0.md)）。
+状态：Sprint 28 已于 2026-12-29 交付（v0.7.1，主提交 `c98e5f7`，annotated tag `5d10c46`，已推送 `walkzzz/OpForge` 并发布至 MoonBit 注册表 200 OK；[规格](specs/028-sprint-0.7.1-knowledge-batch-stats/spec.md)、[验证](specs/028-sprint-0.7.1-knowledge-batch-stats/verification.md)、[质量报告](docs/quality/sprint-0.7.1.md)）；Sprint 27 已于 2026-12-28 交付（v0.7.0，主提交 `dca4bb7`；[规格](specs/027-sprint-0.7.0-knowledge-lifecycle/spec.md)、[验证](specs/027-sprint-0.7.0-knowledge-lifecycle/verification.md)、[质量报告](docs/quality/sprint-0.7.0.md)）。
 
 | Sprint | 版本 | 主题 | 核心交付 | 退出标志 |
 | --- | --- | --- | --- | --- |

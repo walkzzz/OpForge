@@ -43,7 +43,11 @@
 
 ## 发布
 
-- 待发布步骤完成后回写主提交、tag、push 与 publish 证据（详见 `specs/028-sprint-0.7.1-knowledge-batch-stats/verification.md` RELEASE）。
+- 主提交：`c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`（`Sprint 28 (v0.7.1): knowledge batch delete and stats`）
+- tag：本地 annotated `v0.7.1`（对象 `5d10c467b39e1e91ec062a67e6defecd5cbc57a4`）→ `c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`；GitHub tag `v0.7.1` → `c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`
+- push：Git Data API 校验 tree `8f654d19013f102442b9f16ff9474461f3bc29bf` 与 commit 一致，41 blobs，`main -> c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`（exit 0）
+- publish：`moon publish` exit 0，`walkzzz-opforge-0.7.1.zip` 解包二次 check 通过，Server status 200 OK
+- 证据：`.csiv/s28-push-out.txt`、`.csiv/s28-push-rc.txt`、`.csiv/s28-publish-out.txt`、`.csiv/s28-publish-rc.txt`；详见 `specs/028-sprint-0.7.1-knowledge-batch-stats/verification.md` RELEASE。
 
 ## 已知边界
 

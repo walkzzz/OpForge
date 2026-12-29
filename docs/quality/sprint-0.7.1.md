@@ -79,3 +79,9 @@
 | 复杂度首轮 `handle_knowledge_route` 16>15 | 抽取 `handle_knowledge_post_route`；最终 68 文件/1036 函数 max=15 violations=0 | closed（resolved） |
 | 变异首轮 max_count 存活（夹具全重复） | 夹具改为 101 个唯一 id 后 KILLED | closed（resolved） |
 | 变异首轮 duplicate/runtime 分支 INVALID（测试 panic 无统计） | 调整变异为正常断言失败；共享统计夹具加两段正文保证分块求和可区分 | closed（resolved） |
+
+## 6. 发布记录
+
+- 主提交：`c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`；annotated tag `v0.7.1`（对象 `5d10c467b39e1e91ec062a67e6defecd5cbc57a4`）→ `c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`。
+- GitHub push（Git Data API）：remote main `565ec27` → `c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`，41 blobs，tree `8f654d19013f102442b9f16ff9474461f3bc29bf` 与 commit 均逐字节一致，`v0.7.1` created -> `c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`。
+- `moon publish`：exit 0，`walkzzz-opforge-0.7.1.zip` 解包复核通过，Server status 200 OK。

@@ -69,4 +69,9 @@
 
 ## RELEASE
 
-- 状态：待发布步骤完成后回写主提交、tag、push 与 publish 证据。
+- 状态：已发布并完成回写（2026-12-29）
+- 主提交：`c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`（`Sprint 28 (v0.7.1): knowledge batch delete and stats`）
+- 本地 annotated tag：`v0.7.1` → tag 对象 `5d10c467b39e1e91ec062a67e6defecd5cbc57a4` → 提交 `c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`
+- push：Git Data API；remote main `565ec27dd9bd54a9aa32503fd1769c195d7ae74e` == local parent；41 blobs uploaded；tree `8f654d19013f102442b9f16ff9474461f3bc29bf` 与 commit `c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f` 均与本地一致；`main -> c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`；tag `v0.7.1 created -> c98e5f794a0b2d2600bb21c7a12a6d702be4ad7f`（.csiv/s28-push-out.txt、.csiv/s28-push-rc.txt=0）
+- moon publish：exit 0；`walkzzz-opforge-0.7.1.zip` 校验通过（`moon check` + 解包二次 check）、Server status 200 OK（.csiv/s28-publish-out.txt、.csiv/s28-publish-rc.txt=0）
+- 发布回写提交：见 `git log` 中 `Sprint 28 docs: record v0.7.1 release evidence`（在 v0.7.1 tag 之后的文档证据提交）
