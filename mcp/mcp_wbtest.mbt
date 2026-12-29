@@ -292,7 +292,7 @@ test "mcp protocol parsing and version negotiation" {
 ///|
 test "mcp tool definitions and param schema derivation" {
   let defs = tool_definitions()
-  assert_eq(defs.length(), 17)
+  assert_eq(defs.length(), 19)
   let names : Array[String] = []
   for def in defs {
     match def {
@@ -313,7 +313,8 @@ test "mcp tool definitions and param schema derivation" {
     "list_operators", "get_operator", "validate_pipeline", "run_pipeline", "get_run",
     "get_run_logs", "cancel_run", "worker_list", "worker_heartbeat", "knowledge_ingest",
     "knowledge_search", "knowledge_answer", "knowledge_hybrid_search", "knowledge_list",
-    "knowledge_get", "knowledge_delete", "suggest_pipeline",
+    "knowledge_get", "knowledge_delete", "knowledge_batch_delete", "knowledge_stats",
+    "suggest_pipeline",
   ])
   for name in names {
     assert_true(is_known_tool(name))
@@ -489,7 +490,7 @@ async test "mcp server handshake listing and error mapping" {
         handle_rpc_line(group, store, mcp_rpc_line(3, "tools/list", None)),
       )
       match mcp_response_result(list_response) {
-        { "tools": Array(tools), .. } => assert_eq(tools.length(), 17)
+        { "tools": Array(tools), .. } => assert_eq(tools.length(), 19)
         _ => abort("missing tools list")
       }
       let unknown_method = mcp_parse_response(
@@ -1650,6 +1651,178 @@ async test "mcp knowledge ingest search list and get roundtrip" {
         mcp_response_error_code(resource_after_delete),
         RPC_RESOURCE_NOT_FOUND,
       )
+    })
+  })
+}
+
+///|
+async test "mcp knowledge batch delete and stats roundtrip" {
+  with_mcp_store(async fn(store, _dir) {
+    @async.with_task_group(group => {
+      let first = call_tool(group, store, "knowledge_ingest", {
+        "id": "kb-a",
+        "title": "Alpha",
+        "tags": ["ops", "rag"],
+        "content": "Alpha body.",
+      })
+      assert_true(!first.is_error)
+      let second = call_tool(group, store, "knowledge_ingest", {
+        "id": "kb-b",
+        "title": "Beta",
+        "tags": ["ops"],
+        "content": "Beta body.",
+      })
+      assert_true(!second.is_error)
+      let third = call_tool(group, store, "knowledge_ingest", {
+        "id": "kb-c",
+        "title": "Gamma",
+        "tags": ["rag"],
+        "content": "Gamma body.",
+      })
+      assert_true(!third.is_error)
+      let initial_stats = call_tool(group, store, "knowledge_stats", {})
+      assert_true(!initial_stats.is_error)
+      match initial_stats.payload {
+        {
+          "document_count": Number(documents, ..),
+          "chunk_count": Number(chunks, ..),
+          "tag_count": Number(tag_count, ..),
+          "tags": Array(tags),
+          ..
+        } => {
+          assert_eq(documents.to_int(), 3)
+          assert_eq(chunks.to_int(), 3)
+          assert_eq(tag_count.to_int(), 2)
+          assert_eq(tags.length(), 2)
+          assert_true(
+            tags[0] is { "tag": "ops", "document_count": Number(2, ..), .. },
+          )
+          assert_true(
+            tags[1] is { "tag": "rag", "document_count": Number(2, ..), .. },
+          )
+        }
+        _ =>
+          abort(
+            "unexpected stats payload: \{initial_stats.payload.stringify()}",
+          )
+      }
+      let extra_stats = call_tool(group, store, "knowledge_stats", { "x": 1 })
+      assert_true(extra_stats.is_error)
+      assert_true(
+        extra_stats.payload
+        is { "error": { "code": "VALIDATION_ERROR", .. }, .. },
+      )
+      let missing_ids = call_tool(group, store, "knowledge_batch_delete", {})
+      assert_true(missing_ids.is_error)
+      assert_true(
+        missing_ids.payload
+        is { "error": { "code": "VALIDATION_ERROR", .. }, .. },
+      )
+      let wrong_type = call_tool(group, store, "knowledge_batch_delete", {
+        "ids": "kb-a",
+      })
+      assert_true(wrong_type.is_error)
+      let wrong_item = call_tool(group, store, "knowledge_batch_delete", {
+        "ids": ["kb-a", 1],
+      })
+      assert_true(wrong_item.is_error)
+      let empty_batch = call_tool(group, store, "knowledge_batch_delete", {
+        "ids": [],
+      })
+      assert_true(empty_batch.is_error)
+      assert_true(
+        empty_batch.payload
+        is { "error": { "code": "VALIDATION_ERROR", .. }, .. },
+      )
+      let duplicate_batch = call_tool(group, store, "knowledge_batch_delete", {
+        "ids": ["kb-a", "kb-a"],
+      })
+      assert_true(duplicate_batch.is_error)
+      let invalid_batch = call_tool(group, store, "knowledge_batch_delete", {
+        "ids": ["bad/id"],
+      })
+      assert_true(invalid_batch.is_error)
+      let too_many : Array[Json] = []
+      for index in 0..<101 {
+        too_many.push(Json::string("kb-\{index}"))
+      }
+      let overflow_batch = call_tool(group, store, "knowledge_batch_delete", {
+        "ids": Json::array(too_many),
+      })
+      assert_true(overflow_batch.is_error)
+      let extra_batch = call_tool(group, store, "knowledge_batch_delete", {
+        "ids": ["kb-a"],
+        "force": true,
+      })
+      assert_true(extra_batch.is_error)
+      let batch = call_tool(group, store, "knowledge_batch_delete", {
+        "ids": ["kb-b", "kb-missing", "kb-a"],
+      })
+      assert_true(!batch.is_error)
+      match batch.payload {
+        {
+          "deleted_documents": Array(deleted),
+          "missing_ids": Array(missing),
+          "deleted_count": Number(deleted_count, ..),
+          "missing_count": Number(missing_count, ..),
+          ..
+        } => {
+          assert_eq(deleted_count.to_int(), 2)
+          assert_eq(missing_count.to_int(), 1)
+          assert_eq(deleted.length(), 2)
+          assert_true(deleted[0] is { "id": "kb-b", .. })
+          assert_true(deleted[1] is { "id": "kb-a", .. })
+          assert_eq(missing.length(), 1)
+          assert_eq(missing[0], Json::string("kb-missing"))
+        }
+        _ =>
+          abort("unexpected batch delete payload: \{batch.payload.stringify()}")
+      }
+      let after_stats = call_tool(group, store, "knowledge_stats", {})
+      assert_true(!after_stats.is_error)
+      match after_stats.payload {
+        {
+          "document_count": Number(documents, ..),
+          "chunk_count": Number(chunks, ..),
+          "tag_count": Number(tag_count, ..),
+          "tags": Array(tags),
+          ..
+        } => {
+          assert_eq(documents.to_int(), 1)
+          assert_eq(chunks.to_int(), 1)
+          assert_eq(tag_count.to_int(), 1)
+          assert_eq(tags.length(), 1)
+          assert_true(
+            tags[0] is { "tag": "rag", "document_count": Number(1, ..), .. },
+          )
+        }
+        _ =>
+          abort(
+            "unexpected stats payload after delete: \{after_stats.payload.stringify()}",
+          )
+      }
+      let repeated_batch = call_tool(group, store, "knowledge_batch_delete", {
+        "ids": ["kb-b", "kb-a"],
+      })
+      assert_true(!repeated_batch.is_error)
+      match repeated_batch.payload {
+        {
+          "deleted_documents": Array(deleted),
+          "missing_ids": Array(missing),
+          "deleted_count": Number(deleted_count, ..),
+          "missing_count": Number(missing_count, ..),
+          ..
+        } => {
+          assert_eq(deleted.length(), 0)
+          assert_eq(deleted_count.to_int(), 0)
+          assert_eq(missing.length(), 2)
+          assert_eq(missing_count.to_int(), 2)
+        }
+        _ =>
+          abort(
+            "unexpected repeated batch delete payload: \{repeated_batch.payload.stringify()}",
+          )
+      }
     })
   })
 }

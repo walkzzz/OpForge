@@ -296,6 +296,64 @@ pub async fn delete_knowledge_document(
 }
 
 ///|
+/// Delete multiple persisted knowledge documents in one lock acquisition.
+/// Existing documents are removed in request order and returned; missing ids
+/// are reported in `missing_ids` without failing the whole batch.
+pub async fn batch_delete_knowledge_documents(
+  data_dir : String,
+  ids : Array[String],
+) -> Result[@shared.KnowledgeBatchDeleteResult, @shared.OpforgeError] {
+  let validated = match @shared.validate_knowledge_batch_delete_ids(ids) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  with_data_lock(data_dir, () => {
+    let deleted : Array[@shared.KnowledgeDocument] = []
+    let missing : Array[String] = []
+    for id in validated {
+      match load_knowledge_document(data_dir, id) {
+        Err(error) =>
+          if error.code == @shared.ErrorCode::NotFound {
+            missing.push(id)
+          } else {
+            return Err(error)
+          }
+        Ok(document) => {
+          let path = knowledge_file_path(data_dir, id)
+          @fs.remove(path, allow_missing=true) catch {
+            _ =>
+              return Err(
+                @shared.OpforgeError::internal(
+                  "failed to delete knowledge document '\{id}'",
+                ),
+              )
+          }
+          deleted.push(document)
+        }
+      }
+    }
+    Ok({
+      deleted_documents: deleted,
+      missing_ids: missing,
+      deleted_count: deleted.length(),
+      missing_count: missing.length(),
+    })
+  })
+}
+
+///|
+/// Aggregate statistics over all readable persisted knowledge documents.
+pub async fn get_knowledge_stats(
+  data_dir : String,
+) -> Result[@shared.KnowledgeStats, @shared.OpforgeError] {
+  let documents = match list_knowledge_documents(data_dir) {
+    Err(error) => return Err(error)
+    Ok(documents) => documents
+  }
+  Ok(@shared.summarize_knowledge_documents(documents))
+}
+
+///|
 /// Search persisted knowledge documents through the local lexical RAG scorer.
 pub async fn search_knowledge(
   data_dir : String,

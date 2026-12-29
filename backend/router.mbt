@@ -56,6 +56,8 @@ pub enum Route {
   HybridSearchKnowledge
   GetKnowledge(String)
   DeleteKnowledge(String)
+  GetKnowledgeStats
+  BatchDeleteKnowledge
   CreatePipeline
   ListPipelines
   GetPipeline(String)
@@ -382,7 +384,12 @@ fn resolve_analytics_route(
 
 ///|
 fn is_knowledge_reserved_id(id : String) -> Bool {
-  id == "search" || id == "answer" || id == "hybrid-search" || id == "page"
+  id == "search" ||
+  id == "answer" ||
+  id == "hybrid-search" ||
+  id == "page" ||
+  id == "stats" ||
+  id == "batch-delete"
 }
 
 ///|
@@ -412,6 +419,14 @@ fn resolve_knowledge_route(
       } else {
         None
       }
+    ["api", "v1", "knowledge", "stats"] =>
+      if http_method == "GET" {
+        Some(GetKnowledgeStats)
+      } else {
+        None
+      }
+    ["api", "v1", "knowledge", "batch-delete"] =>
+      post_only_route(http_method, BatchDeleteKnowledge)
     ["api", "v1", "knowledge", "search"] =>
       if http_method == "POST" {
         Some(SearchKnowledge)

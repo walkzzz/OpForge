@@ -766,6 +766,41 @@ async fn tool_knowledge_delete(
 }
 
 ///|
+async fn tool_knowledge_batch_delete(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["ids"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let ids = match opt_string_array_field(obj, "ids") {
+    Err(message) => return tool_validation(message)
+    Ok(None) => return tool_validation("argument 'ids' is required")
+    Ok(Some(values)) => values
+  }
+  match @runtime.batch_delete_knowledge_documents(store.data_dir(), ids) {
+    Ok(result) => tool_ok(@json.ToJson::to_json(result))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+async fn tool_knowledge_stats(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, []) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  match @runtime.get_knowledge_stats(store.data_dir()) {
+    Ok(stats) => tool_ok(@json.ToJson::to_json(stats))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
 async fn tool_knowledge_get(
   store : @runtime.FileOperatorStore,
   obj : Map[String, Json],
@@ -843,6 +878,8 @@ async fn call_extended_tool(
     "knowledge_list" => Some(tool_knowledge_list(store, obj))
     "knowledge_get" => Some(tool_knowledge_get(store, obj))
     "knowledge_delete" => Some(tool_knowledge_delete(store, obj))
+    "knowledge_batch_delete" => Some(tool_knowledge_batch_delete(store, obj))
+    "knowledge_stats" => Some(tool_knowledge_stats(store, obj))
     "suggest_pipeline" => Some(tool_suggest_pipeline(store, obj))
     _ => None
   }

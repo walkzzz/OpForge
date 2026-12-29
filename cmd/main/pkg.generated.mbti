@@ -101,6 +101,8 @@ pub enum CliOperation {
   KnowledgeListPage(@shared.KnowledgeListOptions)
   KnowledgeGet(String)
   KnowledgeDelete(String)
+  KnowledgeBatchDelete(@shared.KnowledgeBatchDeleteRequest)
+  KnowledgeStats
 }
 
 #derive(Eq, @debug.Debug)

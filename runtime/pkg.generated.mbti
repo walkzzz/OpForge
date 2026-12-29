@@ -23,6 +23,8 @@ pub async fn append_step_log(String, String, String, String) -> Unit
 
 pub fn apply_migrations(@json.Json, String, String, Array[SchemaMigration]) -> Result[@json.Json, @shared.OpforgeError]
 
+pub async fn batch_delete_knowledge_documents(String, Array[String]) -> Result[@shared.KnowledgeBatchDeleteResult, @shared.OpforgeError]
+
 pub fn builtin_operator_exists(String) -> Bool
 
 pub async fn cancel_remote_task(String, String, @shared.RemoteTaskCancelRequest, Int64) -> Result[@shared.RemoteTask, @shared.OpforgeError]
@@ -54,6 +56,8 @@ pub async fn generate_run_id(String) -> String
 pub fn generated_script_path(String, String) -> String
 
 pub fn generated_scripts_dir(String) -> String
+
+pub async fn get_knowledge_stats(String) -> Result[@shared.KnowledgeStats, @shared.OpforgeError]
 
 pub async fn get_remote_task(String, String) -> Result[@shared.RemoteTask, @shared.OpforgeError]
 

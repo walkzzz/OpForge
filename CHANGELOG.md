@@ -11,6 +11,29 @@
 - 远程 Worker 鉴权/TLS、真实远程调度等（未承诺），见 `roadmap-0.4.md` 与 `docs/known-issues.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
 
+## [0.7.1] - 0.7.x Sprint 28：知识库批量删除与统计
+
+### Added
+
+- `shared/knowledge.mbt`：`MAX_KNOWLEDGE_BATCH_DELETE=100`、`KnowledgeBatchDeleteRequest` / `KnowledgeBatchDeleteResult`、`validate_knowledge_batch_delete_ids`（1..100 唯一合法 id、不 trim、空/重复/非法返回 `VALIDATION_ERROR`）、`KnowledgeTagSummary` / `KnowledgeStats` 与纯函数 `summarize_knowledge_documents`（同文档重复 tag 只计一次、tag 字典序升序）
+- 运行时：`batch_delete_knowledge_documents`（先校验，再在单次数据目录锁内按请求顺序删除，缺失 id 进入 `missing_ids`，部分缺失仍成功）与 `get_knowledge_stats`（复用列表读取并跳过损坏项）
+- REST：`POST /api/v1/knowledge/batch-delete`（body `{"ids":[...]}`，200 `KnowledgeBatchDeleteResult`）与 `GET /api/v1/knowledge/stats`（200 `KnowledgeStats`）；`stats`、`batch-delete` 为知识路由保留字；非法 JSON 400 `INVALID_JSON`、结构/ids 非法 400 `VALIDATION_ERROR`、非对应方法 405
+- MCP：新增第 18 个工具 `knowledge_batch_delete(ids)`（字符串数组 schema，1..100；部分缺失正常返回）与第 19 个工具 `knowledge_stats`（无参数、拒绝未知字段）；`tools/list` 返回 19 个工具（9 平台 + 9 知识 + `suggest_pipeline`）
+- CLI：`opforge knowledge batch-delete --ids id1,id2`（逗号分段 trim 后非空并本地校验；人类输出 `deleted: X missing: Y` + 被删文档摘要 + `missing: <id>` 行）与 `opforge knowledge stats`（人类输出 `documents: X chunks: Y tags: Z` + 每标签一行 `tag: count`）
+- 测试与 e2e：shared/runtime/backend/MCP/CLI 全分支测试；`scripts/e2e.sh` 覆盖 0.7.1 CLI 批删部分缺失与重复拒绝、stats 前后收敛、MCP 两工具与 HTTP/MCP 逐字段一致、批删后清理
+- 文档与规格：`specs/028-sprint-0.7.1-knowledge-batch-stats/`、`sprints-0.7/sprint-0.7.1.md`、`docs/quality/sprint-0.7.1.md`、`roadmap-0.7.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`、`shared/pkg.generated.mbti`：版本提升至 `0.7.1`
+- `backend/{router,app,workflow_api}.mbt`、`mcp/{protocol,tools}.mbt`、`cmd/main/cli.mbt`：接入知识批量删除与统计
+- 活动文档、Agent Skill 与随包知识语料同步工具面 19、批量删除与统计契约
+
+### Compatibility
+
+- 旧 `GET /api/v1/knowledge`、无参 `knowledge_list`、单条删除/分页行为、`SCHEMA_VERSION="1.0"` 与知识持久化布局不变；`stats`/`batch-delete` 为路由保留字不作文档 id
+- 批量删除失败请求不删除任何文档；已保存流水线与运行记录不因删除回溯修改
+
 ## [0.7.0] - 0.7.x Sprint 27：知识库生命周期治理
 
 ### Added

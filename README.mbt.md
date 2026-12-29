@@ -2,7 +2,7 @@
 
 opforge 是一个使用 MoonBit 全栈开发的通用异构数据处理算子库与智能编排平台（`0.7.x` 迭代中）。
 
-当前版本（`0.7.0`）：交付 **知识库生命周期治理**——新增列表分页与标签精确过滤（`KnowledgeListOptions`/`KnowledgeListPage`、`GET /api/v1/knowledge/page?page=&page_size=&tag=`、MCP `knowledge_list` 可选分页参数、CLI `knowledge list --page/--page-size/--tag`）以及知识文档删除（`DELETE /api/v1/knowledge/{id}`、MCP `knowledge_delete`、CLI `knowledge delete`），删除后文档从列表、分页、检索、混合检索、回答引用与 MCP Resources 中一致移除。旧 `GET /api/v1/knowledge` 无参数仍返回全部文档数组，MCP 无分页参数保持旧数组行为；MCP 工具面扩展至 17 个（9 个平台工具 + 7 个知识工具 + `suggest_pipeline`），e2e 校验分页 HTTP/MCP 逐字段一致与删除后检索/资源清理（详见 [docs/agent.md](docs/agent.md) 与 [docs/mcp.md](docs/mcp.md)）。
+当前版本（`0.7.1`）：交付 **知识库批量删除与统计**——新增批量删除（`KnowledgeBatchDeleteRequest`/`KnowledgeBatchDeleteResult`、`MAX_KNOWLEDGE_BATCH_DELETE=100`、`POST /api/v1/knowledge/batch-delete`、MCP `knowledge_batch_delete`、CLI `knowledge batch-delete --ids`），单次数据目录锁内按请求顺序处理 1..100 个唯一合法 id，缺失 id 报告在 `missing_ids`、部分缺失仍成功；新增知识统计（`KnowledgeStats`/`KnowledgeTagSummary`、`GET /api/v1/knowledge/stats`、MCP `knowledge_stats`、CLI `knowledge stats`），返回文档数、分块总数、去重标签数及按 tag 字典序升序的每标签文档计数（同文档重复 tag 只计一次）。旧 `GET /api/v1/knowledge`、无参 `knowledge_list`、单条删除与 `SCHEMA_VERSION="1.0"` 保持兼容；`stats`、`batch-delete` 为知识路由保留字；MCP 工具面扩展至 19 个（9 个平台工具 + 9 个知识工具 + `suggest_pipeline`），e2e 校验批删部分缺失、非法请求、stats 收敛与 HTTP/MCP 逐字段一致（详见 [docs/agent.md](docs/agent.md) 与 [docs/mcp.md](docs/mcp.md)）。
 
 0.5.0：在 0.4.0 已补齐远程任务租约、显式续租、超时回收重排/失败与取消终态的基础上，**新增生成算子输出名可配置（`OpGenRequest` / `GeneratedOperator` 的 `output_name`，缺省仍为 `output.txt`）并支持两个生成算子按不同输出名直接串联**（旧请求、默认脚本与既有流水线保持兼容，见 [docs/operator-generation.md](docs/operator-generation.md)）。0.3.x 已延续 0.2.x 的安全与一致性底座——0.3.1 完成算子注册表跨进程 RMW 一致性，0.3.2 补齐 IO 故障夹具并去除静默 JSON 降级，0.3.3 引入模板驱动算子自动生成，0.3.4 增加只读组合子挖掘，0.3.5 新增远程 Worker 协议骨架（`remote-tasks.json` 任务队列与 HTTP 领取/完成/失败端点、`examples/remote_worker/loopback_worker.py` 本地回环参考实现）；0.4.0 在协议骨架上补齐任务租约、显式续租、超时回收重排/失败与取消终态 `Cancelled`（旧 0.3.5 快照兼容，鉴权/TLS/多租户/真实远程调度仍明确推迟，见 [docs/remote-worker-protocol.md](docs/remote-worker-protocol.md)）。在 0.1.x 稳定版（安全、可观测性、兼容性、性能基线）基础上，0.2.1 引入 DAG 并行调度（`ExecutionPlan.parallel_groups` 拓扑分层 + 引擎按层并行，`max_parallel_steps` 可配，缺省串行零回归）；0.2.2 引入 Worker 注册与健康检查（`WorkerDescriptor` 模型、`workers.json` 生命周期存储、心跳/读时派生健康/超时摘除、运行准入路由 `worker_id`，准入与执行分离），API/CLI/MCP 三形态接入；0.2.3 定义外部算子适配协议（`Process` 进程边界契约形式化 + Python 参考包装器，注册→校验→并行运行端到端，见 [docs/external-adapter.md](docs/external-adapter.md)）。子进程 direct argv/无 shell、程序路径与参数 NUL/`..` 校验、cwd 词法规范化、`OPFORGE_ALLOWED_PROGRAMS` 白名单；HTTP 请求超时（`OPFORGE_REQUEST_TIMEOUT_MS`）、并发上限（`OPFORGE_MAX_CONCURRENCY`）与内部错误脱敏；统一 JSON 深度/大小限制（1 MiB / 64 层）；结构化 JSON 日志（stderr、`OPFORGE_LOG_LEVEL`、请求/运行 id 与错误码）；持久化数据 `schema_version` 严格校验与损坏备份；性能基线工具 `tools/perf`；`make e2e` 覆盖成功/校验失败/执行失败/超时/取消/并行/Worker/外部 Python 算子/MCP/远程 Worker 回环。安全审计见 [docs/security.md](docs/security.md)，性能基线见 [docs/performance.md](docs/performance.md)，已知限制见 [docs/known-issues.md](docs/known-issues.md)，MCP 接入见 [docs/mcp.md](docs/mcp.md)，Web 手测见 [docs/web-manual-test.md](docs/web-manual-test.md)，全接口见 [docs/api.md](docs/api.md)，执行模型见 [docs/execution.md](docs/execution.md)，Worker 生命周期见 [docs/workers.md](docs/workers.md)，DSL 见 [docs/pipeline-dsl.md](docs/pipeline-dsl.md)，算子接口见 [docs/api-operators.md](docs/api-operators.md)，组合子挖掘见 [docs/composition-mining.md](docs/composition-mining.md)。
 
@@ -185,7 +185,7 @@ sh scripts/push.sh
 
 - 迭代路线图：[roadmap.md](roadmap.md)（0.1.x）· [roadmap-0.2.md](roadmap-0.2.md) · [roadmap-0.3.md](roadmap-0.3.md) · [roadmap-0.4.md](roadmap-0.4.md) · [roadmap-0.5.md](roadmap-0.5.md) · [roadmap-0.6.md](roadmap-0.6.md) · [roadmap-0.7.md](roadmap-0.7.md)
 - SDD 开发流程：[docs/sdd.md](docs/sdd.md)
-- 各版本设计过程概要（0.1.0–0.7.0）：[docs/design-process-overview.md](docs/design-process-overview.md)
+- 各版本设计过程概要（0.1.0–0.7.1）：[docs/design-process-overview.md](docs/design-process-overview.md)
 - 共享协议文档：[docs/protocol.md](docs/protocol.md)
 - 完整 REST API 文档：[docs/api.md](docs/api.md)
 - 算子 API 文档：[docs/api-operators.md](docs/api-operators.md)
@@ -196,7 +196,7 @@ sh scripts/push.sh
 - 外部算子适配协议：[docs/external-adapter.md](docs/external-adapter.md)
 - 算子自动生成（0.3.3 起，0.5.0 输出名可配置）：[docs/operator-generation.md](docs/operator-generation.md)
 - MCP 服务端接入文档：[docs/mcp.md](docs/mcp.md)
-- Agent 能力交付（MCP + Skills + Rules + 知识库/RAG + Resources/Prompts + 工作流建议 + grounded answer/混合检索 + 知识库治理，0.7.0）：[docs/agent.md](docs/agent.md)
+- Agent 能力交付（MCP + Skills + Rules + 知识库/RAG + Resources/Prompts + 工作流建议 + grounded answer/混合检索 + 知识库批量治理/统计，0.7.1）：[docs/agent.md](docs/agent.md)
 - Web 控制台手测清单：[docs/web-manual-test.md](docs/web-manual-test.md)
 - 测试系统规范：[docs/testing-system.md](docs/testing-system.md)
 - 架构说明：[docs/architecture.md](docs/architecture.md)
@@ -204,8 +204,8 @@ sh scripts/push.sh
 - 性能基线：[docs/performance.md](docs/performance.md)
 - 已知问题与限制：[docs/known-issues.md](docs/known-issues.md)
 - 架构决策记录：[docs/adr/](docs/adr/)
-- 当前迭代规格：[specs/027-sprint-0.7.0-knowledge-lifecycle/spec.md](specs/027-sprint-0.7.0-knowledge-lifecycle/spec.md)
-- 当前质量报告：[docs/quality/sprint-0.7.0.md](docs/quality/sprint-0.7.0.md)
+- 当前迭代规格：[specs/028-sprint-0.7.1-knowledge-batch-stats/spec.md](specs/028-sprint-0.7.1-knowledge-batch-stats/spec.md)
+- 当前质量报告：[docs/quality/sprint-0.7.1.md](docs/quality/sprint-0.7.1.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 
 ## 版本与质量门禁

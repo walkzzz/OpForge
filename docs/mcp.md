@@ -1,4 +1,4 @@
-# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具，v0.6.1 增补 Resources/Prompts，v0.6.2 增补工作流建议，v0.6.3 增补 grounded answer/混合检索，v0.7.0 增补知识库分页/标签过滤与删除）
+# MCP 服务端接入文档（v0.1.8 起，v0.2.2 增补 Worker 工具，v0.6.0 增补知识库/RAG 工具，v0.6.1 增补 Resources/Prompts，v0.6.2 增补工作流建议，v0.6.3 增补 grounded answer/混合检索，v0.7.0 增补知识库分页/标签过滤与删除，v0.7.1 增补知识库批量删除与统计）
 
 opforge 提供标准 MCP（Model Context Protocol）服务端，通过 **JSON-RPC 2.0 over stdio** 暴露算子查询、流水线校验、异步运行、状态/日志查询、取消、Worker 状态、本地知识库/RAG/grounded answer/混合检索工具，以及知识 Resources 与 Skill/Rules Prompts，供大模型/Agent 与标准 MCP 客户端调用。
 
@@ -49,7 +49,7 @@ Windows 路径请使用 `mcp.exe` 绝对路径；无 `--data-dir` 参数时使�
 | `initialize` | 返回协商后的 `protocolVersion`（支持 `2025-06-18`/`2025-03-26`/`2024-11-05`，未知回落 `2025-06-18`）、`capabilities.{tools,resources,prompts}`、`serverInfo {name:"opforge", version}`、`instructions` |
 | `notifications/initialized` | 通知，无响应 |
 | `ping` | 返回 `{}` |
-| `tools/list` | 返回 17 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
+| `tools/list` | 返回 19 个工具定义与输入 JSON Schema（`additionalProperties:false`） |
 | `tools/call` | 调用工具，返回 `{content:[{type:"text", text}], isError}` |
 | `resources/list` | 返回持久化知识资源与随包 `knowledge/*.md` 资源（见 §5） |
 | `resources/read` | 按 URI 读取知识资源原文并返回 `{contents:[{uri,mimeType,text}]}`（见 §5） |
@@ -193,6 +193,14 @@ ParamSpec 类型映射：String→`string`、Int→`integer`、Float→`number`�
 
 参数：`id`（必填，知识文档 id；拒绝未知/重复参数）。行为：与 `DELETE /api/v1/knowledge/{id}` 共用 `@runtime.delete_knowledge_document`，在数据目录锁内加载并删除 `<data_dir>/knowledge/<id>.json`，成功返回被删除的 `KnowledgeDocument`；不存在返回 `isError` `NOT_FOUND`，非法 id 返回 `VALIDATION_ERROR`。删除后文档不再出现在 `knowledge_list`、`knowledge_search`、`knowledge_hybrid_search`、`knowledge_answer` 引用与 `opforge://knowledge/<id>` 资源中；已保存流水线/运行记录不回溯修改。
 
+### 4.18 `knowledge_batch_delete`（0.7.1）
+
+参数：`ids`（必填，1..100 个唯一合法知识文档 id 的字符串数组；拒绝未知/重复参数与错误类型/非字符串元素）。行为：与 `POST /api/v1/knowledge/batch-delete` 共用 `@runtime.batch_delete_knowledge_documents`，先做 shared 校验（空数组、超过 100、重复 id、非法 id 返回 `isError` `VALIDATION_ERROR`，不删除任何文档），随后在单次数据目录锁内按请求顺序删除已存在文档并收集缺失 id。返回 `KnowledgeBatchDeleteResult`：`{deleted_documents,missing_ids,deleted_count,missing_count}`；缺失 id 只进入 `missing_ids` 而非 `isError`，部分缺失视为成功且不回滚已删项。结果与 REST 相同，删除后各入口一致不可见。
+
+### 4.19 `knowledge_stats`（0.7.1）
+
+参数：无；仅接受空对象或省略 `arguments`，未知字段返回 `isError` `VALIDATION_ERROR`。行为：与 `GET /api/v1/knowledge/stats` 共用 `@runtime.get_knowledge_stats`，复用列表读取（损坏文档跳过并告警）后返回 `KnowledgeStats`：`{document_count,chunk_count,tag_count,tags}`，其中 `tags` 为 `{tag,document_count}` 数组，同一文档内重复 tag 只计一次，按 tag 字典序升序。
+
 ## 5. Resources 与 Prompts（0.6.1）
 
 `initialize` 在 `capabilities` 中声明：
@@ -296,7 +304,7 @@ printf '%s\n' \
 
 - 仅 stdio 传输；已实现 Resources（仅 `resources/list|read`）与 Prompts（仅 `prompts/list|get`），未实现 Resource 订阅/变更通知、分页 cursor、`resources/templates/list`、二进制 Blob、提示词参数模板与 Sampling/Elicitation。
 - `resources/list` 每次调用实时扫描 `<data_dir>/knowledge/` 与 `<agent_root>/knowledge/`；跨进程入库后无需重启即可见，但依赖正确的 `OPFORGE_AGENT_ROOT`/cwd 才能看到随包知识与提示词。
-- RAG 为本地词法检索（英文小写词 + 中文单字/二元组 + 标题/标签加权），不使用外部 Embedding/向量库/LLM；0.7.0 已提供分页/标签过滤与删除，但仍无批量删除/清空、更新历史、全文过滤与后台索引缓存。
+- RAG 为本地词法检索（英文小写词 + 中文单字/二元组 + 标题/标签加权），不使用外部 Embedding/向量库/LLM；0.7.0 已提供分页/标签过滤与单条删除，0.7.1 已提供批量删除（1..100，部分缺失报告）与文档/分块/标签统计，但仍无清空/按标签批删/回收站、更新历史、全文过滤、配额管理与后台索引缓存。
 - 不暴露算子生成/批量注册端点（`POST /api/v1/operators/generate`、`/batch`，v0.3.3）：MCP 保持只读算子查询契约，仅新增知识库写入工具 `knowledge_ingest`；生成/批量写入请走 REST 或 CLI（见 [operator-generation.md](operator-generation.md)）。
 - 客户端关闭 stdin（EOF）时服务退出，未完成的后台运行会被取消；请保持会话开启直到轮询到终态。
 - 工具输入拒绝未知字段与错误类型；请参考 `tools/list` 返回的 `inputSchema`；资源与提示词参数错误分别返回 `-32602`/`-32002`/`-32603`。

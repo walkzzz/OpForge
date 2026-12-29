@@ -237,6 +237,30 @@ fn parse_knowledge_list_options(
 }
 
 ///|
+fn decode_knowledge_batch_delete_request(
+  text : String,
+) -> Result[@shared.KnowledgeBatchDeleteRequest, @shared.OpforgeError] {
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let parsed : @shared.KnowledgeBatchDeleteRequest? = Some(
+    @json.from_json(json),
+  ) catch {
+    _ => None
+  }
+  match parsed {
+    Some(request) => Ok(request)
+    None =>
+      Err(
+        @shared.OpforgeError::validation(
+          "request body is not a valid knowledge batch delete request",
+        ),
+      )
+  }
+}
+
+///|
 async fn handle_knowledge_page(
   store : @runtime.FileOperatorStore,
   raw_path : String,
@@ -263,6 +287,54 @@ async fn handle_knowledge_delete(
 }
 
 ///|
+async fn handle_knowledge_stats(
+  store : @runtime.FileOperatorStore,
+) -> HttpResponseSpec {
+  match @runtime.get_knowledge_stats(store.data_dir()) {
+    Err(error) => error_response(error)
+    Ok(stats) => success_response(200, "OK", stats)
+  }
+}
+
+///|
+async fn handle_knowledge_batch_delete(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let request = match decode_knowledge_batch_delete_request(body) {
+    Err(error) => return error_response(error)
+    Ok(request) => request
+  }
+  match
+    @runtime.batch_delete_knowledge_documents(store.data_dir(), request.ids) {
+    Err(error) => error_response(error)
+    Ok(result) => success_response(200, "OK", result)
+  }
+}
+
+///|
+
+///|
+async fn handle_knowledge_post_route(
+  route : Route,
+  conn : @http.ServerConnection,
+  store : @runtime.FileOperatorStore,
+) -> HttpResponseSpec {
+  match read_request_body(conn) {
+    Err(error) => error_response(error)
+    Ok(body) =>
+      match route {
+        IngestKnowledge => handle_knowledge_ingest(store, body)
+        SearchKnowledge => handle_knowledge_search(store, body)
+        AnswerKnowledge => handle_knowledge_answer(store, body)
+        HybridSearchKnowledge => handle_knowledge_hybrid_search(store, body)
+        BatchDeleteKnowledge => handle_knowledge_batch_delete(store, body)
+        _ => internal_error_response()
+      }
+  }
+}
+
+///|
 async fn handle_knowledge_route(
   route : Route,
   raw_path : String,
@@ -270,30 +342,16 @@ async fn handle_knowledge_route(
   store : @runtime.FileOperatorStore,
 ) -> HttpResponseSpec {
   match route {
-    IngestKnowledge =>
-      match read_request_body(conn) {
-        Err(error) => error_response(error)
-        Ok(body) => handle_knowledge_ingest(store, body)
-      }
+    IngestKnowledge
+    | SearchKnowledge
+    | AnswerKnowledge
+    | HybridSearchKnowledge
+    | BatchDeleteKnowledge => handle_knowledge_post_route(route, conn, store)
     ListKnowledge => handle_knowledge_list(store)
     ListKnowledgePage => handle_knowledge_page(store, raw_path)
-    SearchKnowledge =>
-      match read_request_body(conn) {
-        Err(error) => error_response(error)
-        Ok(body) => handle_knowledge_search(store, body)
-      }
-    AnswerKnowledge =>
-      match read_request_body(conn) {
-        Err(error) => error_response(error)
-        Ok(body) => handle_knowledge_answer(store, body)
-      }
-    HybridSearchKnowledge =>
-      match read_request_body(conn) {
-        Err(error) => error_response(error)
-        Ok(body) => handle_knowledge_hybrid_search(store, body)
-      }
     GetKnowledge(id) => handle_knowledge_get(store, id)
     DeleteKnowledge(id) => handle_knowledge_delete(store, id)
+    GetKnowledgeStats => handle_knowledge_stats(store)
     _ => internal_error_response()
   }
 }

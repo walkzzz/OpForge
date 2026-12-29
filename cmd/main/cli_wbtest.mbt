@@ -1423,6 +1423,83 @@ test "cli knowledge commands parse build and format" {
   assert_true(answer_text.contains("[1] kb-1#0"))
   let hybrid_text = format_success_human(hybrid_op, result_body)
   assert_true(hybrid_text.contains("kb-1#0"))
+  let batch_op = require_operation([
+    "knowledge", "batch-delete", "--ids", " kb-2 , kb-1 ",
+  ])
+  assert_eq(batch_op, KnowledgeBatchDelete({ ids: ["kb-2", "kb-1"], }))
+  let batch_req = require_build(batch_op, None)
+  assert_eq(batch_req.http_method, "POST")
+  assert_eq(batch_req.path, "/api/v1/knowledge/batch-delete")
+  assert_eq(batch_req.body, "{\"ids\":[\"kb-2\",\"kb-1\"]}")
+  assert_eq(
+    expect_cli_failure(["knowledge", "batch-delete"]),
+    "missing required option --ids",
+  )
+  assert_eq(
+    expect_cli_failure(["knowledge", "batch-delete", "--ids", "kb-1,"]),
+    "--ids must contain non-empty knowledge ids",
+  )
+  assert_eq(
+    expect_cli_failure(["knowledge", "batch-delete", "--ids", "kb-1,kb-1"]),
+    "knowledge batch delete ids must be unique",
+  )
+  assert_true(
+    expect_cli_failure(["knowledge", "batch-delete", "--ids", "bad/id"]).contains(
+      "invalid knowledge id 'bad/id'",
+    ),
+  )
+  let too_many_builder = StringBuilder()
+  for index in 0..<101 {
+    if index > 0 {
+      too_many_builder.write_string(",")
+    }
+    too_many_builder.write_string("kb-\{index}")
+  }
+  assert_eq(
+    expect_cli_failure([
+      "knowledge",
+      "batch-delete",
+      "--ids",
+      too_many_builder.to_string(),
+    ]),
+    "knowledge batch delete requires 1..100 ids",
+  )
+  let stats_op = require_operation(["knowledge", "stats"])
+  assert_eq(stats_op, KnowledgeStats)
+  let stats_req = require_build(stats_op, None)
+  assert_eq(stats_req.http_method, "GET")
+  assert_eq(stats_req.path, "/api/v1/knowledge/stats")
+  assert_eq(stats_req.body, "")
+  assert_true(!expect_cli_failure(["knowledge", "stats", "extra"]).is_empty())
+  let batch_result : @shared.KnowledgeBatchDeleteResult = {
+    deleted_documents: [doc],
+    missing_ids: ["kb-missing"],
+    deleted_count: 1,
+    missing_count: 1,
+  }
+  let batch_body = @json.ToJson::to_json(
+    @shared.ApiResponse::success(batch_result),
+  ).stringify()
+  assert_eq(
+    format_success_human(batch_op, batch_body),
+    "deleted: 1 missing: 1\ndeleted: kb-1 Doc One\nmissing: kb-missing",
+  )
+  let stats_result : @shared.KnowledgeStats = {
+    document_count: 2,
+    chunk_count: 5,
+    tag_count: 2,
+    tags: [
+      { tag: "agent", document_count: 1, },
+      { tag: "text", document_count: 2, },
+    ],
+  }
+  let stats_body = @json.ToJson::to_json(
+    @shared.ApiResponse::success(stats_result),
+  ).stringify()
+  assert_eq(
+    format_success_human(stats_op, stats_body),
+    "documents: 2 chunks: 5 tags: 2\nagent: 1\ntext: 2",
+  )
   assert_eq(format_success_human(KnowledgeList, "bad-json"), "bad-json")
 }
 
@@ -1475,4 +1552,20 @@ test "cli workflow formatters tolerate invalid and empty responses" {
   let answer_payload = @json.ToJson::to_json(empty_answer).stringify()
   assert_eq(format_knowledge_answer_body(bad_search), bad_search)
   assert_eq(format_knowledge_answer_body(answer_payload), answer_payload)
+  let empty_batch : @shared.ApiResponse[@shared.KnowledgeBatchDeleteResult] = {
+    ok: true,
+    data: None,
+    error: None,
+  }
+  let empty_stats : @shared.ApiResponse[@shared.KnowledgeStats] = {
+    ok: true,
+    data: None,
+    error: None,
+  }
+  let batch_payload = @json.ToJson::to_json(empty_batch).stringify()
+  let stats_payload = @json.ToJson::to_json(empty_stats).stringify()
+  assert_eq(format_knowledge_batch_delete_body(bad_search), bad_search)
+  assert_eq(format_knowledge_batch_delete_body(batch_payload), batch_payload)
+  assert_eq(format_knowledge_stats_body(bad_search), bad_search)
+  assert_eq(format_knowledge_stats_body(stats_payload), stats_payload)
 }

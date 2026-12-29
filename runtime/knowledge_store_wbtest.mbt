@@ -307,3 +307,98 @@ async test "knowledge paginated list and delete lifecycle" {
     }
   })
 }
+
+///|
+async test "knowledge batch delete reports missing ids and stats stay consistent" {
+  with_knowledge_temp_dir(async fn(dir) {
+    let requests : Array[@shared.KnowledgeIngestRequest] = [
+      {
+        id: Some("kb-a"),
+        title: "Alpha",
+        source: None,
+        tags: Some(["agent", "rag"]),
+        content: "alpha batch content",
+      },
+      {
+        id: Some("kb-b"),
+        title: "Beta",
+        source: None,
+        tags: Some(["ops"]),
+        content: "beta batch content",
+      },
+      {
+        id: Some("kb-c"),
+        title: "Gamma",
+        source: None,
+        tags: Some(["agent"]),
+        content: "gamma batch content",
+      },
+    ]
+    for request in requests {
+      match ingest_knowledge_document(dir, request, 10L) {
+        Ok(_) => ()
+        Err(error) => abort("ingest failed: \{error.message}")
+      }
+    }
+    let stats = match get_knowledge_stats(dir) {
+      Ok(stats) => stats
+      Err(error) => abort("stats failed: \{error.message}")
+    }
+    assert_eq(stats.document_count, 3)
+    assert_eq(stats.chunk_count, 3)
+    assert_eq(stats.tag_count, 3)
+    assert_eq(stats.tags.length(), 3)
+    assert_eq(stats.tags[0].tag, "agent")
+    assert_eq(stats.tags[0].document_count, 2)
+    assert_eq(stats.tags[1].tag, "ops")
+    assert_eq(stats.tags[1].document_count, 1)
+    assert_eq(stats.tags[2].tag, "rag")
+    assert_eq(stats.tags[2].document_count, 1)
+
+    let result = match
+      batch_delete_knowledge_documents(dir, ["kb-b", "kb-missing", "kb-a"]) {
+      Ok(result) => result
+      Err(error) => abort("batch delete failed: \{error.message}")
+    }
+    assert_eq(result.deleted_count, 2)
+    assert_eq(result.missing_count, 1)
+    assert_eq(result.missing_ids, ["kb-missing"])
+    assert_eq(result.deleted_documents.length(), 2)
+    assert_eq(result.deleted_documents[0].id, "kb-b")
+    assert_eq(result.deleted_documents[1].id, "kb-a")
+    let listed = match list_knowledge_documents(dir) {
+      Ok(documents) => documents
+      Err(error) => abort("list failed: \{error.message}")
+    }
+    assert_eq(listed.length(), 1)
+    assert_eq(listed[0].id, "kb-c")
+    let after_stats = match get_knowledge_stats(dir) {
+      Ok(stats) => stats
+      Err(error) => abort("stats after failed: \{error.message}")
+    }
+    assert_eq(after_stats.document_count, 1)
+    assert_eq(after_stats.chunk_count, 1)
+    assert_eq(after_stats.tag_count, 1)
+    assert_eq(after_stats.tags[0].tag, "agent")
+    assert_eq(after_stats.tags[0].document_count, 1)
+    let repeated = match batch_delete_knowledge_documents(dir, ["kb-a"]) {
+      Ok(result) => result
+      Err(error) => abort("repeated batch delete failed: \{error.message}")
+    }
+    assert_eq(repeated.deleted_count, 0)
+    assert_eq(repeated.missing_count, 1)
+    assert_eq(repeated.missing_ids, ["kb-a"])
+
+    let invalid_batches : Array[Array[String]] = [
+      [],
+      ["kb-c", "kb-c"],
+      ["../escape"],
+    ]
+    for ids in invalid_batches {
+      match batch_delete_knowledge_documents(dir, ids) {
+        Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+        Ok(_) => abort("expected batch delete validation error")
+      }
+    }
+  })
+}

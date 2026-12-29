@@ -451,3 +451,93 @@ test "knowledge pagination handles 25 tagged documents across pages" {
   assert_eq(page2.documents[1].id, "kb-23")
   assert_eq(page2.documents[2].id, "kb-25")
 }
+
+///|
+test "knowledge batch delete validates ids and roundtrips" {
+  let valid = match
+    @shared.validate_knowledge_batch_delete_ids(["kb-1", "kb-2"]) {
+    Ok(ids) => ids
+    Err(_) => abort("expected valid batch ids")
+  }
+  assert_eq(valid, ["kb-1", "kb-2"])
+  let too_many : Array[String] = []
+  let mut index = 0
+  while index <= 100 {
+    too_many.push("kb-\{index}")
+    index = index + 1
+  }
+  assert_true(@shared.validate_knowledge_batch_delete_ids([]) is Err(_))
+  assert_true(@shared.validate_knowledge_batch_delete_ids(too_many) is Err(_))
+  assert_true(
+    @shared.validate_knowledge_batch_delete_ids(["kb-1", "kb-1"]) is Err(_),
+  )
+  assert_true(
+    @shared.validate_knowledge_batch_delete_ids(["../escape"]) is Err(_),
+  )
+  assert_true(@shared.validate_knowledge_batch_delete_ids([" kb-1 "]) is Err(_))
+  let request : @shared.KnowledgeBatchDeleteRequest = { ids: ["kb-1"], }
+  let request_roundtrip : @shared.KnowledgeBatchDeleteRequest = @json.from_json(
+    @json.parse(request.to_json().stringify()),
+  )
+  assert_eq(request_roundtrip, request)
+  let result : @shared.KnowledgeBatchDeleteResult = {
+    deleted_documents: [],
+    missing_ids: ["kb-2"],
+    deleted_count: 0,
+    missing_count: 1,
+  }
+  let result_roundtrip : @shared.KnowledgeBatchDeleteResult = @json.from_json(
+    @json.parse(result.to_json().stringify()),
+  )
+  assert_eq(result_roundtrip, result)
+}
+
+///|
+test "knowledge stats summarize documents tags and chunks" {
+  let build = fn(
+    id : String,
+    tags : Array[String],
+    content : String,
+  ) -> @shared.KnowledgeDocument {
+    match
+      @shared.build_knowledge_document(
+        { id: None, title: "Stats", source: None, tags: Some(tags), content, },
+        id,
+        0L,
+        0L,
+      ) {
+      Ok(document) => document
+      Err(error) => abort("build stats doc failed: \{error.message}")
+    }
+  }
+  let documents = [
+    build("kb-1", ["rag", "agent", "rag"], "statistics content"),
+    build("kb-2", ["agent", "ops"], "statistics content"),
+    build("kb-3", ["agent"], "first chunk\n\nsecond chunk"),
+  ]
+  let stats = @shared.summarize_knowledge_documents(documents)
+  assert_eq(stats.document_count, 3)
+  assert_eq(
+    stats.chunk_count,
+    documents[0].chunk_count +
+    documents[1].chunk_count +
+    documents[2].chunk_count,
+  )
+  assert_eq(stats.tag_count, 3)
+  assert_eq(stats.tags.length(), 3)
+  assert_eq(stats.tags[0].tag, "agent")
+  assert_eq(stats.tags[0].document_count, 3)
+  assert_eq(stats.tags[1].tag, "ops")
+  assert_eq(stats.tags[1].document_count, 1)
+  assert_eq(stats.tags[2].tag, "rag")
+  assert_eq(stats.tags[2].document_count, 1)
+  let roundtrip : @shared.KnowledgeStats = @json.from_json(
+    @json.parse(stats.to_json().stringify()),
+  )
+  assert_eq(roundtrip, stats)
+  let empty = @shared.summarize_knowledge_documents([])
+  assert_eq(empty.document_count, 0)
+  assert_eq(empty.chunk_count, 0)
+  assert_eq(empty.tag_count, 0)
+  assert_eq(empty.tags.length(), 0)
+}

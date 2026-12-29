@@ -1,6 +1,6 @@
-# OpForge 各版本设计过程概要（0.1.0–0.7.0）
+# OpForge 各版本设计过程概要（0.1.0–0.7.1）
 
-- 覆盖范围：`v0.1.0` 基线至 `v0.7.0`（Sprint 27）全部已发布版本，共 29 个版本条目。
+- 覆盖范围：`v0.1.0` 基线至 `v0.7.1`（Sprint 28）全部已发布版本，共 30 个版本条目。
 - 文档目的：把散落在规格包 `plan.md`、Sprint 文档、`CHANGELOG.md` 与质量报告中的设计背景、设计过程、关键取舍和边界收拢到一处，便于追溯「为什么这样设计」以及各版本之间的演进关系。
 - 阅读边界：本文是**设计过程概要**，不是完整规格或实现文档；字段、契约、验收细节以对应规格包与正式文档为准。
 
@@ -39,6 +39,7 @@
 | `0.6.2` | Sprint 25 | Agent 工作流与网关对齐 | 目标→算子/组合/RAG 证据→确定性流水线草案；知识 REST/CLI 与 MCP 共用运行时；HTTP/MCP 行为一致 | [plan](../specs/025-sprint-0.6.2-agent-workflow-gateway/plan.md) |
 | `0.6.3` | Sprint 26 | 可选模型适配与混合检索 | 显式配置的 OpenAI-compatible 适配层与本地抽取式回答；确定性 hashed embedding 混合检索；REST/MCP/CLI 一致 | [plan](../specs/026-sprint-0.6.3-model-adapter-hybrid-retrieval/plan.md) |
 | `0.7.0` | Sprint 27 | 知识库生命周期治理 | 知识列表分页/标签精确过滤与锁内删除；旧数组/旧 schema 兼容，删除后检索/回答/Resources 一致清理 | [plan](../specs/027-sprint-0.7.0-knowledge-lifecycle/plan.md) |
+| `0.7.1` | Sprint 28 | 知识库批量删除与统计 | 单次锁内按序批量删除（1..100 唯一 id，部分缺失报告）与文档/分块/去重标签统计；工具面 17→19，旧列表/单删/schema 兼容 | [plan](../specs/028-sprint-0.7.1-knowledge-batch-stats/plan.md) |
 
 ### 1.2 设计主线
 
@@ -278,6 +279,13 @@
 - **关键决策**：分页/过滤不改变旧端点响应类型，新增专用 `/page` 路由与「有参数才返回分页对象」的 MCP 契约以保持 additive；分页与删除均为确定性、离线、无索引缓存的内存/磁盘操作，删除沿用数据目录锁避免与并发写冲突；删除只影响后续读取，已保存流水线/运行中的 RAG 证据快照不回溯修改；删除后检索/回答/Resources 因每次读盘而自然一致，无需额外缓存失效机制。
 - **边界与影响**：提供单条删除与标签精确过滤分页，仍无批量删除/清空、删除确认、更新历史/版本、全文过滤、配额与后台索引缓存；`page` 保留为路由字。工具面 17（9 平台 + 7 知识 + `suggest_pipeline`）；旧 REST/CLI/MCP 无参数行为、既有 16 工具与 `SCHEMA_VERSION="1.0"` 保持兼容；新增接口/工具/CLI 均为 additive。
 
+### 0.7.1 知识库批量删除与统计
+
+- **问题与约束**：0.7.0 只提供单条 DELETE 删除，客户端清理多文档需逐条请求且无法获知哪些 id 缺失；Agent 也无法在不拉取全部文档的情况下得到文档/分块/标签规模。批量操作必须避免部分规则失败导致误删，同时保持旧 `GET /api/v1/knowledge`、无参 `knowledge_list`、单条删除与 `SCHEMA_VERSION="1.0"` 兼容。
+- **设计过程**：在 `shared/knowledge.mbt` 新增 `MAX_KNOWLEDGE_BATCH_DELETE=100`、`KnowledgeBatchDeleteRequest`/`KnowledgeBatchDeleteResult`、`validate_knowledge_batch_delete_ids`（数量 1..100、逐项严格 id、拒绝重复，且不做 trim）、`KnowledgeTagSummary`/`KnowledgeStats` 与 `summarize_knowledge_documents`（同一文档重复 tag 只计一次、tag 字典序升序）。`runtime/knowledge_store.mbt` 新增 `batch_delete_knowledge_documents`（先校验，再在单次 `with_data_lock` 内按请求顺序读取/删除，缺失 id 收集到 `missing_ids`，其他错误直接返回）与 `get_knowledge_stats`（复用 `list_knowledge_documents` 跳过损坏项后汇总）。后端新增 `POST /api/v1/knowledge/batch-delete` 与 `GET /api/v1/knowledge/stats`，并将 `stats`/`batch-delete` 设为知识保留字；MCP 新增 `knowledge_batch_delete(ids)`（数组 schema `minItems=1`/`maxItems=100`）与 `knowledge_stats`（空 schema，拒绝未知字段），工具面 17→19；CLI 新增 `knowledge batch-delete --ids a,b`（逗号分段 trim 后非空并本地校验）与 `knowledge stats`，定义人类输出格式。e2e 覆盖 CLI/HTTP 批量删除部分缺失、非human 输出、stats 前后收敛、非法重复 id、MCP/CLI 逐字段一致与删除后清理。
+- **关键决策**：批量删除采用「结构校验全部先过、单次锁内逐项处理、缺失只报告不回滚」，既保证非法请求零副作用又允许幂等清理；不新增按标签批量删除/清空等更宽授权操作，控制危险面；统计作为列表读取的纯派生视图，不维护缓存/索引，保证与单删/批删实时一致；路由保留字与无参数 MCP stats 延续 `knowledge_list`/`knowledge_delete` 的 additive 风格。
+- **边界与影响**：提供 1..100 批量删除与文档/分块/标签统计，仍无清空/按标签批量删除、回收站/确认、更新历史、全文过滤、配额与持久化索引；`stats`/`batch-delete` 保留为路由字不可作文档 id。工具面 19（9 平台 + 9 知识 + `suggest_pipeline`）；旧数组端点、无参 `knowledge_list`、单条删除与既有 schema 保持兼容；新增接口/工具/CLI 均为 additive。
+
 ---
 
 ## 8. 跨版本设计方法与受控修订
@@ -310,6 +318,7 @@
 | `0.6.2` | 知识库仅 MCP 可访问，且缺少从目标到可运行流水线的证据驱动入口 | 新增共享建议器与运行时编排、`POST /api/v1/pipelines/suggest`/MCP `suggest_pipeline`/CLI `pipeline suggest`，知识 REST/CLI 与 MCP 共用实现；e2e 贯通建议→校验→运行并校验 HTTP/MCP 逐字段一致 |
 | `0.6.3` | 知识能力只有词法检索与证据片段，缺少可拔插模型适配与融合召回，且需避免默认外部依赖 | 新增显式配置 LLM 适配层与本地 `local-extractive` 回退、确定性本地 hashed embedding 混合检索、REST/MCP/CLI 三形态及 HTTP/MCP 一致性 e2e；既有词法检索与 14 工具零回归 |
 | `0.7.0` | 知识库只能整表读取和增改，无单条删除/分页过滤，语料增长后无法治理 | 新增分页/标签过滤与锁内单条删除，新增 `/knowledge/page`、`DELETE /knowledge/{id}`、MCP `knowledge_delete` 与 CLI 选项；保留旧数组端点与 schema，e2e 校验分页一致与删除后检索/Resources 清理 |
+| `0.7.1` | 批量清理需逐条 DELETE 且 Agent 无法快速获知文档/分块/标签规模 | 新增单次锁内批量删除（1..100 唯一 id、部分缺失报告）与实时统计，`/knowledge/batch-delete`、`/knowledge/stats`、MCP 两工具（17→19）与 CLI 两命令；非法/重复/空 ids 先校验零删除，保留旧端点与 schema |
 
 ### 8.3 维护规则
 

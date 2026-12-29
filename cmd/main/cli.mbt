@@ -86,6 +86,8 @@ pub enum CliOperation {
   KnowledgeListPage(@shared.KnowledgeListOptions)
   KnowledgeGet(String)
   KnowledgeDelete(String)
+  KnowledgeBatchDelete(@shared.KnowledgeBatchDeleteRequest)
+  KnowledgeStats
 }
 
 ///|
@@ -374,6 +376,16 @@ fn knowledge_command() -> @argparse.Command {
     @argparse.Command("delete", about="Delete one stored knowledge document", positionals=[
       cli_positional("id", "Knowledge document id"),
     ]),
+    @argparse.Command(
+      "batch-delete",
+      about="Delete multiple stored knowledge documents",
+      options=[
+        cli_option(
+          "ids", "ids", "Comma-separated unique knowledge document ids (1..100)",
+        ),
+      ],
+    ),
+    @argparse.Command("stats", about="Show knowledge base statistics"),
   ])
 }
 
@@ -1025,6 +1037,32 @@ fn parse_knowledge_list(
 }
 
 ///|
+fn parse_knowledge_batch_delete(
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  let raw = match require_option(leaf, "ids", "--ids") {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  let parts : Array[String] = raw
+    .split(",")
+    .map(fn(part) { part.to_owned() })
+    .collect()
+  let ids : Array[String] = []
+  for part in parts {
+    let trimmed = part.trim().to_owned()
+    if trimmed.is_empty() {
+      return Err("--ids must contain non-empty knowledge ids")
+    }
+    ids.push(trimmed)
+  }
+  match @shared.validate_knowledge_batch_delete_ids(ids) {
+    Err(error) => Err(error.message)
+    Ok(value) => Ok(KnowledgeBatchDelete({ ids: value, }))
+  }
+}
+
+///|
 fn parse_knowledge_operation(
   subcommand : String,
   leaf : @argparse.Matches,
@@ -1049,6 +1087,8 @@ fn parse_knowledge_operation(
         Err(message) => Err(message)
         Ok(id) => Ok(KnowledgeDelete(id))
       }
+    "batch-delete" => parse_knowledge_batch_delete(leaf)
+    "stats" => Ok(KnowledgeStats)
     _ => Err("unknown knowledge command: \{subcommand}")
   }
 }
@@ -1392,6 +1432,16 @@ fn build_knowledge_http_request(
       Ok(CliHttpRequest::new("GET", "/api/v1/knowledge/\{id}", ""))
     KnowledgeDelete(id) =>
       Ok(CliHttpRequest::new("DELETE", "/api/v1/knowledge/\{id}", ""))
+    KnowledgeBatchDelete(request) =>
+      Ok(
+        CliHttpRequest::new(
+          "POST",
+          "/api/v1/knowledge/batch-delete",
+          request.to_json().stringify(),
+        ),
+      )
+    KnowledgeStats =>
+      Ok(CliHttpRequest::new("GET", "/api/v1/knowledge/stats", ""))
     _ => Err("not a knowledge operation")
   }
 }
@@ -1531,7 +1581,9 @@ pub fn build_http_request(
     | KnowledgeList
     | KnowledgeListPage(_)
     | KnowledgeGet(_)
-    | KnowledgeDelete(_) => build_knowledge_http_request(operation, file_body)
+    | KnowledgeDelete(_)
+    | KnowledgeBatchDelete(_)
+    | KnowledgeStats => build_knowledge_http_request(operation, file_body)
   }
 }
 
@@ -2143,6 +2195,61 @@ fn format_knowledge_page_body(body : String) -> String {
 }
 
 ///|
+fn format_knowledge_batch_delete_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.KnowledgeBatchDeleteResult]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(result) => {
+          let builder = StringBuilder()
+          builder.write_string(
+            "deleted: \{result.deleted_count} missing: \{result.missing_count}",
+          )
+          for document in result.deleted_documents {
+            builder.write_string("\ndeleted: \{document.id} \{document.title}")
+          }
+          for id in result.missing_ids {
+            builder.write_string("\nmissing: \{id}")
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
+fn format_knowledge_stats_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.KnowledgeStats]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(stats) => {
+          let builder = StringBuilder()
+          builder.write_string(
+            "documents: \{stats.document_count} chunks: \{stats.chunk_count} tags: \{stats.tag_count}",
+          )
+          for tag in stats.tags {
+            builder.write_string("\n\{tag.tag}: \{tag.document_count}")
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
 fn format_knowledge_search_body(body : String) -> String {
   let response : @shared.ApiResponse[@shared.KnowledgeSearchResult]? = Some(
     @json.from_json(@json.parse(body)),
@@ -2221,6 +2328,8 @@ fn format_workflow_human(operation : CliOperation, body : String) -> String? {
     KnowledgeSearch(_) | KnowledgeHybridSearch(_) =>
       Some(format_knowledge_search_body(body))
     KnowledgeAnswer(_) => Some(format_knowledge_answer_body(body))
+    KnowledgeBatchDelete(_) => Some(format_knowledge_batch_delete_body(body))
+    KnowledgeStats => Some(format_knowledge_stats_body(body))
     _ => None
   }
 }

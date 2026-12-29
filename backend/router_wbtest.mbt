@@ -477,3 +477,45 @@ test "knowledge routes resolve collection search and item methods" {
     resolve_route("GET", "/api/v1/knowledge/kb-1/extra") is NotFound(_),
   )
 }
+
+///|
+test "knowledge stats and batch delete routes resolve reserved methods" {
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/stats") is GetKnowledgeStats,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/stats?unused=1")
+    is GetKnowledgeStats,
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/stats") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/knowledge/stats") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("PUT", "/api/v1/knowledge/stats") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/batch-delete")
+    is BatchDeleteKnowledge,
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/batch-delete?force=1")
+    is BatchDeleteKnowledge,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/batch-delete")
+    is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/knowledge/batch-delete")
+    is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/batch-delete/extra") is NotFound(_),
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/stats/extra") is NotFound(_),
+  )
+}

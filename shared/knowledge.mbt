@@ -305,6 +305,184 @@ pub fn paginate_knowledge_documents(
 }
 
 ///|
+/// Maximum number of ids accepted by one batch delete request.
+pub const MAX_KNOWLEDGE_BATCH_DELETE : Int32 = 100
+
+///|
+/// Request payload for deleting multiple knowledge documents at once.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeBatchDeleteRequest {
+  ids : Array[String]
+}
+
+///|
+pub extend KnowledgeBatchDeleteRequest with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeBatchDeleteRequest with Debug::{to_repr}
+
+///|
+pub extend KnowledgeBatchDeleteRequest with ToJson::{to_json}
+
+///|
+pub extend KnowledgeBatchDeleteRequest with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+/// Result of a batch delete request: removed documents in request order plus
+/// missing ids in request order.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeBatchDeleteResult {
+  deleted_documents : Array[KnowledgeDocument]
+  missing_ids : Array[String]
+  deleted_count : Int32
+  missing_count : Int32
+}
+
+///|
+pub extend KnowledgeBatchDeleteResult with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeBatchDeleteResult with Debug::{to_repr}
+
+///|
+pub extend KnowledgeBatchDeleteResult with ToJson::{to_json}
+
+///|
+pub extend KnowledgeBatchDeleteResult with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+/// Validate batch delete ids: 1..100 unique valid knowledge ids.
+pub fn validate_knowledge_batch_delete_ids(
+  ids : Array[String],
+) -> Result[Array[String], OpforgeError] {
+  let count = ids.length()
+  if count < 1 || count > MAX_KNOWLEDGE_BATCH_DELETE {
+    return Err(
+      OpforgeError::validation(
+        "knowledge batch delete requires 1..\{MAX_KNOWLEDGE_BATCH_DELETE} ids",
+      ),
+    )
+  }
+  let normalized : Array[String] = []
+  for id in ids {
+    if !is_valid_knowledge_id(id) {
+      return Err(
+        OpforgeError::validation(
+          "invalid knowledge id '\{id}': allowed characters are [A-Za-z0-9._-], must not start with '.' or contain '..', and must be 1..128 characters",
+        ),
+      )
+    }
+    for existing in normalized {
+      if existing == id {
+        return Err(
+          OpforgeError::validation("knowledge batch delete ids must be unique"),
+        )
+      }
+    }
+    normalized.push(id)
+  }
+  Ok(normalized)
+}
+
+///|
+/// Per-tag document count for knowledge statistics.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeTagSummary {
+  tag : String
+  document_count : Int32
+}
+
+///|
+pub extend KnowledgeTagSummary with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeTagSummary with Debug::{to_repr}
+
+///|
+pub extend KnowledgeTagSummary with ToJson::{to_json}
+
+///|
+pub extend KnowledgeTagSummary with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+/// Aggregate knowledge base statistics over readable documents.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeStats {
+  document_count : Int32
+  chunk_count : Int32
+  tag_count : Int32
+  tags : Array[KnowledgeTagSummary]
+}
+
+///|
+pub extend KnowledgeStats with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeStats with Debug::{to_repr}
+
+///|
+pub extend KnowledgeStats with ToJson::{to_json}
+
+///|
+pub extend KnowledgeStats with @moonbitlang/core/json.FromJson::{from_json}
+
+///|
+fn compare_knowledge_tag_summaries(
+  a : KnowledgeTagSummary,
+  b : KnowledgeTagSummary,
+) -> Int32 {
+  compare_knowledge_strings(a.tag, b.tag)
+}
+
+///|
+/// Summarize documents into counts by tag (deduplicated within one document)
+/// sorted by tag. Chunk counts are summed across all documents.
+pub fn summarize_knowledge_documents(
+  documents : Array[KnowledgeDocument],
+) -> KnowledgeStats {
+  let summaries : Array[KnowledgeTagSummary] = []
+  let mut chunk_count = 0
+  for document in documents {
+    chunk_count = chunk_count + document.chunk_count
+    for index, tag in document.tags {
+      let mut duplicate_in_document = false
+      for prior = 0; prior < index; prior = prior + 1 {
+        if document.tags[prior] == tag {
+          duplicate_in_document = true
+        }
+      }
+      if duplicate_in_document {
+        continue
+      }
+      let mut found = false
+      for summary_index, summary in summaries {
+        if summary.tag == tag {
+          summaries[summary_index] = {
+            tag: summary.tag,
+            document_count: summary.document_count + 1,
+          }
+          found = true
+        }
+      }
+      if !found {
+        summaries.push({ tag, document_count: 1, })
+      }
+    }
+  }
+  summaries.sort_by(compare_knowledge_tag_summaries)
+  {
+    document_count: documents.length(),
+    chunk_count,
+    tag_count: summaries.length(),
+    tags: summaries,
+  }
+}
+
+///|
 fn validate_knowledge_tags(
   raw_tags : Array[String],
 ) -> Result[Array[String], OpforgeError] {

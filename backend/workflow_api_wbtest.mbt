@@ -251,5 +251,98 @@ async test "workflow and knowledge REST gateway end to end" {
     )
     assert_eq(after_delete_page_header.code, 200)
     assert_true(!after_delete_page_body.text().contains("kb-api-3"))
+    let (stats_header, stats_body) = @http.get("\{base}/api/v1/knowledge/stats")
+    assert_eq(stats_header.code, 200)
+    let parsed_stats : @shared.ApiResponse[@shared.KnowledgeStats] = @json.from_json(
+      @json.parse(stats_body.text()),
+    )
+    match parsed_stats.data {
+      Some(stats) => {
+        assert_eq(stats.document_count, 2)
+        assert_eq(stats.chunk_count, 2)
+        assert_eq(stats.tag_count, 2)
+        assert_eq(stats.tags.length(), 2)
+        assert_eq(stats.tags[0].tag, "agent")
+        assert_eq(stats.tags[0].document_count, 1)
+        assert_eq(stats.tags[1].tag, "text")
+        assert_eq(stats.tags[1].document_count, 2)
+      }
+      None => abort("expected knowledge stats")
+    }
+    let (stats_post_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge/stats",
+      "{}",
+    )
+    assert_eq(stats_post_header.code, 405)
+    let (batch_bad_json_header, batch_bad_json_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/batch-delete",
+      "{",
+    )
+    assert_eq(batch_bad_json_header.code, 400)
+    assert_true(batch_bad_json_body.text().contains("INVALID_JSON"))
+    let (batch_bad_shape_header, batch_bad_shape_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/batch-delete",
+      "{\"ids\":\"kb-api\"}",
+    )
+    assert_eq(batch_bad_shape_header.code, 400)
+    assert_true(batch_bad_shape_body.text().contains("VALIDATION_ERROR"))
+    let (batch_empty_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge/batch-delete",
+      "{\"ids\":[]}",
+    )
+    assert_eq(batch_empty_header.code, 400)
+    let (batch_dup_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge/batch-delete",
+      "{\"ids\":[\"kb-api\",\"kb-api\"]}",
+    )
+    assert_eq(batch_dup_header.code, 400)
+    let (batch_bad_id_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge/batch-delete",
+      "{\"ids\":[\" bad\"]}",
+    )
+    assert_eq(batch_bad_id_header.code, 400)
+    let (batch_get_header, _) = @http.get(
+      "\{base}/api/v1/knowledge/batch-delete",
+    )
+    assert_eq(batch_get_header.code, 405)
+    let (batch_header, batch_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/batch-delete",
+      "{\"ids\":[\"kb-api-2\",\"kb-missing\",\"kb-api\"]}",
+    )
+    assert_eq(batch_header.code, 200)
+    let parsed_batch : @shared.ApiResponse[@shared.KnowledgeBatchDeleteResult] = @json.from_json(
+      @json.parse(batch_body.text()),
+    )
+    match parsed_batch.data {
+      Some(result) => {
+        assert_eq(result.deleted_count, 2)
+        assert_eq(result.missing_count, 1)
+        assert_eq(result.deleted_documents.length(), 2)
+        assert_eq(result.deleted_documents[0].id, "kb-api-2")
+        assert_eq(result.deleted_documents[1].id, "kb-api")
+        assert_eq(result.missing_ids, ["kb-missing"])
+      }
+      None => abort("expected knowledge batch delete result")
+    }
+    let (after_batch_stats_header, after_batch_stats_body) = @http.get(
+      "\{base}/api/v1/knowledge/stats",
+    )
+    assert_eq(after_batch_stats_header.code, 200)
+    let parsed_empty_stats : @shared.ApiResponse[@shared.KnowledgeStats] = @json.from_json(
+      @json.parse(after_batch_stats_body.text()),
+    )
+    match parsed_empty_stats.data {
+      Some(stats) => {
+        assert_eq(stats.document_count, 0)
+        assert_eq(stats.chunk_count, 0)
+        assert_eq(stats.tag_count, 0)
+        assert_eq(stats.tags.length(), 0)
+      }
+      None => abort("expected empty knowledge stats")
+    }
+    let (after_batch_get_header, _) = @http.get(
+      "\{base}/api/v1/knowledge/kb-api",
+    )
+    assert_eq(after_batch_get_header.code, 404)
   })
 }

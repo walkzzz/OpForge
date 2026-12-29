@@ -72,6 +72,8 @@ pub enum Route {
   HybridSearchKnowledge
   GetKnowledge(String)
   DeleteKnowledge(String)
+  GetKnowledgeStats
+  BatchDeleteKnowledge
   CreatePipeline
   ListPipelines
   GetPipeline(String)

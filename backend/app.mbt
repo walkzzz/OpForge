@@ -271,7 +271,10 @@ async fn handle_api_route(
     | AnswerKnowledge
     | HybridSearchKnowledge
     | GetKnowledge(_)
-    | DeleteKnowledge(_) => handle_knowledge_route(route, raw_path, conn, store)
+    | DeleteKnowledge(_)
+    | GetKnowledgeStats
+    | BatchDeleteKnowledge =>
+      handle_knowledge_route(route, raw_path, conn, store)
     MineCompositions => handle_composition_mining(store, raw_path)
     _ => internal_error_response()
   }

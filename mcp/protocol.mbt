@@ -178,7 +178,7 @@ pub fn initialize_result(params : Json?) -> Json {
       "prompts": { "listChanged": false },
     },
     "serverInfo": { "name": "opforge", "version": @shared.OPFORGE_VERSION },
-    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, ingest, search, answer, paginate or delete local knowledge documents, run hybrid lexical/embedding retrieval, list and read knowledge resources, and retrieve the OpForge Agent Skill and Rules prompts.",
+    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, ingest, search, answer, paginate, inspect stats, batch-delete or delete local knowledge documents, run hybrid lexical/embedding retrieval, list and read knowledge resources, and retrieve the OpForge Agent Skill and Rules prompts.",
   }
 }
 
@@ -567,6 +567,37 @@ fn knowledge_delete_tool() -> Json {
 }
 
 ///|
+fn knowledge_batch_delete_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    (
+      "ids",
+      {
+        "type": "array",
+        "items": { "type": "string" },
+        "minItems": 1,
+        "maxItems": @shared.MAX_KNOWLEDGE_BATCH_DELETE,
+        "description": "Unique knowledge document ids to delete (1..100)",
+      },
+    ),
+  ])
+  tool_definition(
+    "knowledge_batch_delete",
+    "Delete up to 100 stored knowledge documents in one task. Existing documents are returned in request order; missing ids are reported in missing_ids without failing the batch. Invalid, empty or duplicate ids return VALIDATION_ERROR.",
+    schema_object(properties, ["ids"]),
+  )
+}
+
+///|
+fn knowledge_stats_tool() -> Json {
+  let properties : Map[String, Json] = Map([])
+  tool_definition(
+    "knowledge_stats",
+    "Return readable knowledge base statistics: document count, total chunks, distinct tag count and per-tag document counts sorted by tag.",
+    schema_object(properties, []),
+  )
+}
+
+///|
 fn suggest_pipeline_tool() -> Json {
   let properties : Map[String, Json] = Map([
     (
@@ -620,6 +651,8 @@ pub fn tool_definitions() -> Array[Json] {
     knowledge_list_tool(),
     knowledge_get_tool(),
     knowledge_delete_tool(),
+    knowledge_batch_delete_tool(),
+    knowledge_stats_tool(),
     suggest_pipeline_tool(),
   ]
 }
@@ -644,6 +677,8 @@ pub fn is_known_tool(name : String) -> Bool {
     | "knowledge_list"
     | "knowledge_get"
     | "knowledge_delete"
+    | "knowledge_batch_delete"
+    | "knowledge_stats"
     | "suggest_pipeline" => true
     _ => false
   }

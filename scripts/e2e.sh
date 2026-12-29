@@ -327,6 +327,96 @@ assert [d["id"] for d in data["documents"]] == ["kb-life-1"], data["documents"]
 print("knowledge delete list cleanup ok:", data["total"])
 PY
 
+echo "==> knowledge batch delete and stats (0.7.1)"
+cat >"$DATA/kb-batch-1.json" <<'EOF'
+{
+  "id": "kb-batch-1",
+  "title": "Batch One",
+  "source": "docs/batch.md",
+  "tags": ["s28tag", "s28extra"],
+  "content": "batch alpha marker"
+}
+EOF
+cat >"$DATA/kb-batch-2.json" <<'EOF'
+{
+  "id": "kb-batch-2",
+  "title": "Batch Two",
+  "source": "docs/batch.md",
+  "tags": ["s28only"],
+  "content": "batch beta marker"
+}
+EOF
+cat >"$DATA/kb-batch-3.json" <<'EOF'
+{
+  "id": "kb-batch-3",
+  "title": "Batch Three",
+  "source": "docs/batch.md",
+  "tags": ["s28tag"],
+  "content": "batch gamma marker"
+}
+EOF
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-batch-1.json" --json >/dev/null
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-batch-2.json" --json >/dev/null
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-batch-3.json" --json >/dev/null
+"$CLI" --server "$BASE" knowledge stats --json >"$DATA/kb-stats-before.json"
+"$CLI" --server "$BASE" knowledge list --json >"$DATA/kb-stats-list.json"
+python - "$DATA/kb-stats-before.json" "$DATA/kb-stats-list.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+documents = json.load(open(sys.argv[2], encoding="utf-8"))["data"]
+assert data["document_count"] == len(documents), (data, documents)
+assert data["chunk_count"] >= 3, data
+tags = {entry["tag"]: entry["document_count"] for entry in data["tags"]}
+assert tags.get("s28tag") == 2, tags
+assert tags.get("s28only") == 1, tags
+assert tags.get("s28extra") == 1, tags
+assert data["tag_count"] == len(data["tags"]), data
+assert [entry["tag"] for entry in data["tags"]] == sorted(tags), data["tags"]
+print("knowledge stats ok:", data["document_count"], data["chunk_count"], data["tag_count"])
+PY
+"$CLI" --server "$BASE" knowledge stats >"$DATA/kb-stats-before.txt"
+grep -Fq "s28tag: 2" "$DATA/kb-stats-before.txt"
+if "$CLI" --server "$BASE" knowledge batch-delete --ids "kb-batch-1,kb-batch-1" --json >"$DATA/kb-batch-duplicate.txt" 2>&1; then
+  echo "expected duplicate knowledge batch delete to fail" >&2
+  exit 1
+fi
+grep -Fq "knowledge batch delete ids must be unique" "$DATA/kb-batch-duplicate.txt"
+"$CLI" --server "$BASE" knowledge batch-delete --ids "kb-batch-2,kb-batch-missing,kb-batch-1" --json >"$DATA/kb-batch-delete.json"
+python - "$DATA/kb-batch-delete.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert data["deleted_count"] == 2, data
+assert data["missing_count"] == 1, data
+assert [doc["id"] for doc in data["deleted_documents"]] == ["kb-batch-2", "kb-batch-1"], data
+assert data["missing_ids"] == ["kb-batch-missing"], data
+print("knowledge batch delete ok:", data["deleted_count"], data["missing_count"])
+PY
+"$CLI" --server "$BASE" knowledge batch-delete --ids "kb-batch-1,kb-batch-missing" >"$DATA/kb-batch-missing.txt"
+grep -Fq "deleted: 0 missing: 2" "$DATA/kb-batch-missing.txt"
+grep -Fq "missing: kb-batch-1" "$DATA/kb-batch-missing.txt"
+grep -Fq "missing: kb-batch-missing" "$DATA/kb-batch-missing.txt"
+if "$CLI" --server "$BASE" knowledge get kb-batch-1 --json >"$DATA/kb-batch-get-deleted.txt" 2>&1; then
+  echo "expected batch-deleted knowledge get to fail" >&2
+  exit 1
+fi
+grep -Fq "NOT_FOUND" "$DATA/kb-batch-get-deleted.txt"
+"$CLI" --server "$BASE" knowledge stats --json >"$DATA/kb-stats-after.json"
+python - "$DATA/kb-stats-after.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+tags = {entry["tag"]: entry["document_count"] for entry in data["tags"]}
+assert "s28only" not in tags and "s28extra" not in tags, tags
+assert tags.get("s28tag") == 1, tags
+print("knowledge stats after batch delete ok:", data["document_count"])
+PY
+"$CLI" --server "$BASE" knowledge batch-delete --ids "kb-batch-3" --json >/dev/null
+
 echo "==> parallel run with bounded concurrency"
 cat >"$DATA/parallel-pipeline.json" <<'EOF'
 {
@@ -1312,6 +1402,106 @@ fi
 send_mcp '{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"knowledge_list","arguments":{"page":1,"page_size":10,"tag":"cleanup"}}}'
 wait_mcp_id 41
 grep -F '"id":41,' "$DATA/mcp.out" | grep -Fq '"total\":0' || grep -F '"id":41,' "$DATA/mcp.out" | grep -Fq '"total":0'
+
+# Knowledge batch delete and stats (0.7.1): MCP/CLI parity and partial-missing batch.
+send_mcp '{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{"name":"knowledge_ingest","arguments":{"id":"kb-mcp-s28-1","title":"MCP Batch One","tags":["mcp28"],"content":"mcp batch alpha"}}}'
+wait_mcp_id 42
+send_mcp '{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{"name":"knowledge_ingest","arguments":{"id":"kb-mcp-s28-2","title":"MCP Batch Two","tags":["mcp28"],"content":"mcp batch beta"}}}'
+wait_mcp_id 43
+send_mcp '{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{"name":"knowledge_stats","arguments":{}}}'
+wait_mcp_id 44
+"$CLI" --server "$BASE" knowledge stats --json >"$DATA/kb-mcp-stats-consistency.json"
+python - "$DATA/mcp.out" "$DATA/kb-mcp-stats-consistency.json" <<'PY'
+import json, sys
+responses = {}
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 44:
+            responses[44] = obj
+assert 44 in responses, "missing MCP response id 44"
+result = responses[44]["result"]
+assert not result.get("isError"), result
+mcp_data = json.loads(result["content"][0]["text"])
+rest_payload = json.load(open(sys.argv[2], encoding="utf-8"))
+assert rest_payload["ok"], rest_payload
+assert rest_payload["data"] == mcp_data, (rest_payload["data"], mcp_data)
+assert {entry["tag"]: entry["document_count"] for entry in mcp_data["tags"]}.get("mcp28") == 2, mcp_data
+print("http/mcp knowledge_stats consistency ok")
+PY
+send_mcp '{"jsonrpc":"2.0","id":45,"method":"tools/call","params":{"name":"knowledge_batch_delete","arguments":{"ids":["kb-mcp-s28-1","kb-mcp-s28-1"]}}}'
+wait_mcp_id 45
+grep -F '"id":45,' "$DATA/mcp.out" | grep -Fq 'VALIDATION_ERROR'
+send_mcp '{"jsonrpc":"2.0","id":46,"method":"tools/call","params":{"name":"knowledge_batch_delete","arguments":{"ids":["kb-mcp-s28-1","kb-mcp-s28-missing"]}}}'
+wait_mcp_id 46
+if grep -F '"id":46,' "$DATA/mcp.out" | grep -Fq '"isError":true'; then
+  echo "expected MCP knowledge_batch_delete partial success" >&2
+  exit 1
+fi
+grep -F '"id":46,' "$DATA/mcp.out" | grep -Fq 'missing_ids'
+grep -F '"id":46,' "$DATA/mcp.out" | grep -Fq 'kb-mcp-s28-missing'
+send_mcp '{"jsonrpc":"2.0","id":47,"method":"tools/call","params":{"name":"knowledge_stats","arguments":{}}}'
+wait_mcp_id 47
+"$CLI" --server "$BASE" knowledge stats --json >"$DATA/kb-mcp-stats-after.json"
+python - "$DATA/mcp.out" "$DATA/kb-mcp-stats-after.json" <<'PY'
+import json, sys
+responses = {}
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 47:
+            responses[47] = obj
+assert 47 in responses, "missing MCP response id 47"
+result = responses[47]["result"]
+assert not result.get("isError"), result
+mcp_data = json.loads(result["content"][0]["text"])
+rest_payload = json.load(open(sys.argv[2], encoding="utf-8"))
+assert rest_payload["data"] == mcp_data
+tags = {entry["tag"]: entry["document_count"] for entry in mcp_data["tags"]}
+assert tags.get("mcp28") == 1, tags
+print("http/mcp knowledge_stats after batch delete ok")
+PY
+send_mcp '{"jsonrpc":"2.0","id":48,"method":"tools/call","params":{"name":"knowledge_batch_delete","arguments":{"ids":["kb-mcp-s28-2"]}}}'
+wait_mcp_id 48
+if grep -F '"id":48,' "$DATA/mcp.out" | grep -Fq '"isError":true'; then
+  echo "expected MCP knowledge_batch_delete cleanup success" >&2
+  exit 1
+fi
+send_mcp '{"jsonrpc":"2.0","id":49,"method":"tools/call","params":{"name":"knowledge_stats","arguments":{}}}'
+wait_mcp_id 49
+python - "$DATA/mcp.out" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 49:
+            result = obj["result"]
+            assert not result.get("isError"), result
+            data = json.loads(result["content"][0]["text"])
+            tags = {entry["tag"]: entry["document_count"] for entry in data["tags"]}
+            assert "mcp28" not in tags, tags
+            print("mcp knowledge batch cleanup ok")
+            sys.exit(0)
+raise SystemExit("missing MCP response id 49")
+PY
 
 exec 3>&-
 wait "$MCP_PID" || true

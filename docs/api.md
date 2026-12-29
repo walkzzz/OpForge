@@ -224,7 +224,7 @@ curl "http://127.0.0.1:8080/api/v1/analytics/compositions?min_support=2"
 
 统计口径（support/occurrences、DAG 简单路径、确定性排序与截断）见 [composition-mining.md](composition-mining.md)。
 
-## 8. 知识库 API（0.6.2 起；0.6.3 增补 grounded answer/混合检索；0.7.0 增补分页/标签过滤与删除）
+## 8. 知识库 API（0.6.2 起；0.6.3 增补 grounded answer/混合检索；0.7.0 增补分页/标签过滤与删除；0.7.1 增补批量删除与统计）
 
 | 方法 | 路径 | 说明 | 成功 |
 | --- | --- | --- | --- |
@@ -236,8 +236,12 @@ curl "http://127.0.0.1:8080/api/v1/analytics/compositions?min_support=2"
 | POST | `/api/v1/knowledge/hybrid-search` | 词法+本地 embedding 混合检索，请求体 `{"query":"...","limit":5,"alpha":0.5}`（alpha 0..1） | 200 `KnowledgeSearchResult` |
 | GET | `/api/v1/knowledge/{id}` | 读取单个知识文档全文 | 200 `KnowledgeDocument` |
 | DELETE | `/api/v1/knowledge/{id}` | 删除单个知识文档并返回被删文档 | 200 `KnowledgeDocument`（不存在 404 `NOT_FOUND`） |
+| POST | `/api/v1/knowledge/batch-delete` | 批量删除 1..100 个唯一 id（请求体 `{"ids":["a","b"]}`）；部分缺失正常返回并报告 `missing_ids` | 200 `KnowledgeBatchDeleteResult` |
+| GET | `/api/v1/knowledge/stats` | 知识库文档/分块/标签统计（跳过损坏文档） | 200 `KnowledgeStats` |
 
-知识 API 与 MCP `knowledge_ingest/search/answer/hybrid_search/list/get/delete` 复用同一 `@runtime` 实现和存储路径；字段校验、NOT_FOUND / VALIDATION_ERROR 语义一致。仅 POST 的路径（如 `GET /api/v1/knowledge/search|answer|hybrid-search`）与非 GET 的 `/api/v1/knowledge/page` 返回 `405 METHOD_NOT_ALLOWED`；`page` 为知识路由保留字，不作文档 id。
+知识 API 与 MCP `knowledge_ingest/search/answer/hybrid_search/list/get/delete/batch_delete/stats` 复用同一 `@runtime` 实现和存储路径；字段校验、NOT_FOUND / VALIDATION_ERROR 语义一致。仅 POST 的路径（如 `GET /api/v1/knowledge/search|answer|hybrid-search|batch-delete`）与非 GET 的 `/api/v1/knowledge/page|stats` 返回 `405 METHOD_NOT_ALLOWED`；`page`、`stats`、`batch-delete` 为知识路由保留字，不作文档 id。
+
+`KnowledgeBatchDeleteResult` 字段：`deleted_documents[]`（按请求顺序返回被删文档）、`missing_ids[]`（按请求顺序返回缺失 id）、`deleted_count`、`missing_count`。批量删除在单次数据目录锁内按请求顺序处理，部分缺失视为成功且不回滚已删项；空 ids、超过 100、重复 id、非法 id 或请求体结构不符返回 `400 VALIDATION_ERROR`，非法 JSON 返回 `400 INVALID_JSON`，均不删除任何文档。`KnowledgeStats` 字段：`document_count`、`chunk_count`（各文档 `chunk_count` 之和）、`tag_count`、`tags[]`（`KnowledgeTagSummary{tag,document_count}`，同一文档内重复 tag 只计一次，按 tag 字典序升序）。
 
 `KnowledgeListPage` 字段：`documents[]`（当前页 `KnowledgeDocument`）、`total`（标签过滤后的匹配总数）、`page`、`page_size`、`has_more`；先按 `tag` 精确过滤再按 id 升序切页。非法 page/page_size/tag 或非整数参数返回 `400 VALIDATION_ERROR`。删除后文档不再出现在列表、分页、search/hybrid-search/answer 引用与 MCP Resources 中；重复删除返回 `404 NOT_FOUND`；已保存流水线/运行记录不回溯修改。
 
@@ -251,6 +255,10 @@ curl http://127.0.0.1:8080/api/v1/knowledge
 curl "http://127.0.0.1:8080/api/v1/knowledge/page?page=1&page_size=20&tag=text"
 curl http://127.0.0.1:8080/api/v1/knowledge/kb-demo
 curl -X DELETE http://127.0.0.1:8080/api/v1/knowledge/kb-demo
+curl -X POST http://127.0.0.1:8080/api/v1/knowledge/batch-delete \
+  -H "Content-Type: application/json" \
+  -d '{"ids":["kb-a","kb-b"]}'
+curl http://127.0.0.1:8080/api/v1/knowledge/stats
 curl -X POST http://127.0.0.1:8080/api/v1/knowledge/search \
   -H "Content-Type: application/json" \
   -d '{"query":"knowledge body","limit":3}'
@@ -324,7 +332,11 @@ CLI 通过 `--server <url>`（或 `OPFORGE_SERVER`）访问上述 API，`--json`
 | `opforge knowledge search <query> [--limit N]` | `POST /api/v1/knowledge/search` |
 | `opforge knowledge answer <question> [--limit N]` | `POST /api/v1/knowledge/answer` |
 | `opforge knowledge hybrid-search <query> [--limit N] [--alpha A]` | `POST /api/v1/knowledge/hybrid-search` |
-| `opforge knowledge list|get <id>` | `GET /api/v1/knowledge[/{id}]` |
+| `opforge knowledge list [--page N --page-size N --tag T]` | 无参数 `GET /api/v1/knowledge`；任一参数 `GET /api/v1/knowledge/page` |
+| `opforge knowledge get <id>` | `GET /api/v1/knowledge/{id}` |
+| `opforge knowledge delete <id>` | `DELETE /api/v1/knowledge/{id}` |
+| `opforge knowledge batch-delete --ids <id1,id2,...>` | `POST /api/v1/knowledge/batch-delete`（逗号分隔、各段 trim 后非空，1..100 唯一合法 id） |
+| `opforge knowledge stats` | `GET /api/v1/knowledge/stats`（人类输出首行 `documents: X chunks: Y tags: Z`，随后每标签一行 `tag: count`） |
 | `opforge run start` | `POST /api/v1/runs`（支持 `--worker-id <id>` 透传 `worker_id`） |
 | `opforge run list|get|logs|cancel` | 对应运行接口（`run logs` 支持 `--offset`、`--step`） |
 | `opforge worker register --file <path>` | `POST /api/v1/workers` |
