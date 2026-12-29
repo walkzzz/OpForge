@@ -43,11 +43,15 @@ pub const DEFAULT_SUGGEST_MAX_EVIDENCE : Int32 = 5
 
 pub const DEFAULT_SUGGEST_MAX_OPERATORS : Int32 = 3
 
+pub const KNOWLEDGE_BUNDLE_VERSION : String = "1.0"
+
 pub const MAX_KNOWLEDGE_ANSWER_LIMIT : Int32 = 20
 
 pub const MAX_KNOWLEDGE_BATCH_DELETE : Int32 = 100
 
 pub const MAX_KNOWLEDGE_CONTENT_CHARS : Int32 = 200000
+
+pub const MAX_KNOWLEDGE_IMPORT_DOCUMENTS : Int32 = 100
 
 pub const MAX_KNOWLEDGE_PAGE : Int32 = 100000
 
@@ -65,7 +69,7 @@ pub const MAX_SUGGEST_MAX_OPERATORS : Int32 = 4
 
 pub const MAX_SUGGEST_TARGET_CHARS : Int32 = 500
 
-pub const OPFORGE_VERSION : String = "0.7.1"
+pub const OPFORGE_VERSION : String = "0.7.2"
 
 pub const REMOTE_TASK_LEASE_MS_MAX : Int32 = 3600000
 
@@ -82,6 +86,8 @@ pub fn build_extractive_answer(Array[KnowledgeSearchHit]) -> String
 pub fn build_grounded_context(Array[KnowledgeSearchHit]) -> String
 
 pub fn build_knowledge_document(KnowledgeIngestRequest, String, Int64, Int64) -> Result[KnowledgeDocument, OpforgeError]
+
+pub fn build_knowledge_export_bundle(Array[KnowledgeDocument], String?) -> Result[KnowledgeExportBundle, OpforgeError]
 
 pub fn default_script_name(String) -> String
 
@@ -102,6 +108,8 @@ pub fn knowledge_vector_similarity(Array[Double], Array[Double]) -> Double
 pub fn log_level_enabled(LogLevel, LogLevel) -> Bool
 
 pub fn mine_compositions(Array[PipelineDefinition], CompositionQuery) -> Result[CompositionReport, OpforgeError]
+
+pub fn normalize_knowledge_tag_filter(String?) -> Result[String?, OpforgeError]
 
 pub fn opgen_request_from_json(@json.Json) -> OpGenRequest?
 
@@ -136,6 +144,8 @@ pub fn validate_knowledge_answer_request(KnowledgeAnswerRequest) -> Result[(Stri
 pub fn validate_knowledge_batch_delete_ids(Array[String]) -> Result[Array[String], OpforgeError]
 
 pub fn validate_knowledge_hybrid_request(KnowledgeHybridSearchRequest) -> Result[(String, Int32, Double), OpforgeError]
+
+pub fn validate_knowledge_import_bundle(KnowledgeExportBundle) -> Result[Array[KnowledgeDocument], OpforgeError]
 
 pub fn validate_knowledge_list_options(Int32?, Int32?, String?) -> Result[KnowledgeListOptions, OpforgeError]
 
@@ -425,6 +435,18 @@ pub fn KnowledgeDocument::to_json(Self) -> @json.Json
 pub fn KnowledgeDocument::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgeExportBundle {
+  bundle_version : String
+  document_count : Int32
+  documents : Array[KnowledgeDocument]
+}
+pub fn KnowledgeExportBundle::equal(Self, Self) -> Bool
+pub fn KnowledgeExportBundle::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgeExportBundle::not_equal(Self, Self) -> Bool
+pub fn KnowledgeExportBundle::to_json(Self) -> @json.Json
+pub fn KnowledgeExportBundle::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct KnowledgeHybridSearchRequest {
   query : String
   limit : Int32?
@@ -435,6 +457,30 @@ pub fn KnowledgeHybridSearchRequest::from_json(@json.Json, @json.DecodeContext) 
 pub fn KnowledgeHybridSearchRequest::not_equal(Self, Self) -> Bool
 pub fn KnowledgeHybridSearchRequest::to_json(Self) -> @json.Json
 pub fn KnowledgeHybridSearchRequest::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgeImportRequest {
+  bundle : KnowledgeExportBundle
+  overwrite : Bool?
+}
+pub fn KnowledgeImportRequest::equal(Self, Self) -> Bool
+pub fn KnowledgeImportRequest::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgeImportRequest::not_equal(Self, Self) -> Bool
+pub fn KnowledgeImportRequest::to_json(Self) -> @json.Json
+pub fn KnowledgeImportRequest::to_repr(Self) -> @debug.Repr
+
+#derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
+pub(all) struct KnowledgeImportResult {
+  imported_documents : Array[KnowledgeDocument]
+  skipped_existing_ids : Array[String]
+  imported_count : Int32
+  skipped_count : Int32
+}
+pub fn KnowledgeImportResult::equal(Self, Self) -> Bool
+pub fn KnowledgeImportResult::from_json(@json.Json, @json.DecodeContext) -> Self raise @json.JsonDecodeError
+pub fn KnowledgeImportResult::not_equal(Self, Self) -> Bool
+pub fn KnowledgeImportResult::to_json(Self) -> @json.Json
+pub fn KnowledgeImportResult::to_repr(Self) -> @debug.Repr
 
 #derive(Eq, @debug.Debug, @json.FromJson, @json.ToJson)
 pub(all) struct KnowledgeIngestRequest {

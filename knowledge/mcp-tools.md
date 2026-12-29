@@ -1,4 +1,4 @@
-# OpForge MCP 工具与资源参考（19 个工具 + Resources/Prompts）
+# OpForge MCP 工具与资源参考（21 个工具 + Resources/Prompts）
 
 OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`、`tools/call`、`resources/list`、`resources/read`、`prompts/list`、`prompts/get` 与 `ping`。当前协议版本优先 `2025-06-18`，兼容 `2025-03-26` 与 `2024-11-05`。`initialize` 的 `capabilities` 同时声明 `tools`、`resources` 与 `prompts`。
 
@@ -16,7 +16,7 @@ OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`�
 | `worker_list` | 列出 Worker 及派生存活状态 | 无 |
 | `worker_heartbeat` | 刷新 Worker 心跳使其恢复 active | `worker_id` |
 
-## 知识库工具（9 个，v0.6.0 起；v0.6.3 新增 grounded answer 与混合检索；v0.7.0 本地知识治理；v0.7.1 批量删除与统计）
+## 知识库工具（11 个，v0.6.0 起；v0.6.3 新增 grounded answer 与混合检索；v0.7.0 本地知识治理；v0.7.1 批量删除与统计；v0.7.2 导出与导入）
 
 | 工具 | 作用 | 参数 |
 | --- | --- | --- |
@@ -29,6 +29,8 @@ OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`�
 | `knowledge_delete` | 删除单个知识文档并返回被删文档 | 必填 `id`；不存在返回 `NOT_FOUND` |
 | `knowledge_batch_delete` | 批量删除 1..100 个知识文档，报告缺失 id | 必填 `ids`（唯一合法知识 id 数组，1..100）；返回 `deleted_documents`/`missing_ids`/`deleted_count`/`missing_count`，部分缺失仍成功；空/重复/非法/超限返回 `VALIDATION_ERROR` |
 | `knowledge_stats` | 返回文档数、分块总数、去重标签数及每标签文档计数 | 无参数（空对象或省略），拒绝未知字段；`tags` 按 tag 字典序升序，同文档重复 tag 只计一次 |
+| `knowledge_export` | 导出可移植知识文档包 | 可选 `tag`（trim 后 1..64 字符，精确过滤；省略全部），拒绝未知/重复参数与错误类型；返回 `KnowledgeExportBundle {bundle_version:"1.0",document_count,documents}` 按 id 升序 |
+| `knowledge_import` | 整包校验并导入知识文档包 | 必填 `bundle`（导出包 JSON 对象）、可选 `overwrite`（布尔，默认 false 跳过已有 id，true 覆盖）；返回 `KnowledgeImportResult {imported_documents,skipped_existing_ids,imported_count,skipped_count}`；非法文档包整包 `VALIDATION_ERROR` 且零写入 |
 
 ## 工作流工具（1 个，v0.6.2 新增）
 
@@ -58,5 +60,6 @@ OpForge MCP 使用 JSON-RPC 2.0 over stdio，支持 `initialize`、`tools/list`�
 - 回答时引用命中片段，并可用 `knowledge_get` 或 `resources/read` 读取全文核对上下文。
 - `knowledge_delete` 在数据目录锁内删除 `knowledge/<id>.json` 并返回被删文档；删除后该文档不再出现在列表、检索、混合检索、回答引用与 `opforge://knowledge/<id>` 资源中，重复删除返回 `NOT_FOUND`。旧 `knowledge_list` 无参数行为保持不变。
 - `knowledge_batch_delete` 先校验全部 ids（1..100、唯一、严格格式）再在单次数据目录锁内按请求顺序处理；缺失 id 只进入 `missing_ids`，不因缺失回滚已删项，重复批删同一 id 进入 `missing_ids`。`knowledge_stats` 跳过损坏文档，`chunk_count` 为各文档 `chunk_count` 之和。批量删除后被删文档从列表/检索/混合检索/回答引用/Resources 与 stats 计数中一致消失。
+- `knowledge_export` 跳过损坏文档并按 id 升序打包，`document_count` 等于数组长度；超过 100 篇时需按 tag 分组导出。`knowledge_import` 先校验包版本、计数、1..100 篇、包内 id 唯一及逐文档 schema/id/时间戳/title/source/tags/content 与 `chunk_count` 一致性（任一失败不进入锁、不写任何文件），再在单次锁内按包顺序处理：新 id 原子写入、已有 id 在 `overwrite=false` 时跳过且逐字段不变、`overwrite=true` 时原子覆盖（可修复损坏同 id 文件）；导入文档在列表/分页/检索/回答引用/Resources/stats 中一致可见。
 - 本版本统一 MCP `resources/list|read`、`prompts/list|get` 仅支持上述能力：无 Resource 订阅通知/分页，Prompts 不接受参数，也无 Sampling/Elicitation 或 HTTP/SSE。
-- `suggest_pipeline` 与 HTTP `POST /api/v1/pipelines/suggest`、CLI `pipeline suggest` 共用同一运行时实现；知识库也可通过 `GET/POST /api/v1/knowledge`、`GET /api/v1/knowledge/page|stats`、`DELETE /api/v1/knowledge/{id}`、`POST /api/v1/knowledge/batch-delete`、`POST /api/v1/knowledge/search|answer|hybrid-search` 及 `opforge knowledge ...`（含 `batch-delete --ids`、`stats`）管理。草案不自动保存。
+- `suggest_pipeline` 与 HTTP `POST /api/v1/pipelines/suggest`、CLI `pipeline suggest` 共用同一运行时实现；知识库也可通过 `GET/POST /api/v1/knowledge`、`GET /api/v1/knowledge/page|stats|export`、`DELETE /api/v1/knowledge/{id}`、`POST /api/v1/knowledge/batch-delete`、`POST /api/v1/knowledge/import`、`POST /api/v1/knowledge/search|answer|hybrid-search` 及 `opforge knowledge ...`（含 `batch-delete --ids`、`stats`、`export`、`import`）管理。草案不自动保存。

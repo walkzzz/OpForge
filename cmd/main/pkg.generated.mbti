@@ -42,6 +42,8 @@ pub fn parse_args(Array[String]) -> CliCommand
 
 pub fn parse_cli(Array[String], String?) -> CliParseOutcome
 
+pub fn parse_knowledge_export_bundle(String) -> Result[@shared.KnowledgeExportBundle, String]
+
 pub fn pipeline_report_is_invalid(String) -> Result[Bool, String]
 
 pub fn resolve_server_url_from(String?, String?) -> String
@@ -103,6 +105,8 @@ pub enum CliOperation {
   KnowledgeDelete(String)
   KnowledgeBatchDelete(@shared.KnowledgeBatchDeleteRequest)
   KnowledgeStats
+  KnowledgeExport(String?)
+  KnowledgeImport(String, Bool)
 }
 
 #derive(Eq, @debug.Debug)

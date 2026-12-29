@@ -519,3 +519,39 @@ test "knowledge stats and batch delete routes resolve reserved methods" {
     resolve_route("GET", "/api/v1/knowledge/stats/extra") is NotFound(_),
   )
 }
+
+///|
+test "knowledge export and import routes resolve reserved methods" {
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/export") is ExportKnowledge,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/export?tag=agent")
+    is ExportKnowledge,
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/export") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("DELETE", "/api/v1/knowledge/export") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/import") is ImportKnowledge,
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/import?overwrite=1")
+    is ImportKnowledge,
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/import") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("PUT", "/api/v1/knowledge/import") is MethodNotAllowed(_),
+  )
+  assert_true(
+    resolve_route("POST", "/api/v1/knowledge/import/extra") is NotFound(_),
+  )
+  assert_true(
+    resolve_route("GET", "/api/v1/knowledge/export/extra") is NotFound(_),
+  )
+}

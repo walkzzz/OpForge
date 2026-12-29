@@ -58,6 +58,8 @@ pub enum Route {
   DeleteKnowledge(String)
   GetKnowledgeStats
   BatchDeleteKnowledge
+  ExportKnowledge
+  ImportKnowledge
   CreatePipeline
   ListPipelines
   GetPipeline(String)
@@ -389,7 +391,9 @@ fn is_knowledge_reserved_id(id : String) -> Bool {
   id == "hybrid-search" ||
   id == "page" ||
   id == "stats" ||
-  id == "batch-delete"
+  id == "batch-delete" ||
+  id == "export" ||
+  id == "import"
 }
 
 ///|
@@ -397,6 +401,33 @@ fn resolve_knowledge_item_route(http_method : String, id : String) -> Route? {
   match http_method {
     "GET" => Some(GetKnowledge(id))
     "DELETE" => Some(DeleteKnowledge(id))
+    _ => None
+  }
+}
+
+///|
+fn get_only_route(http_method : String, route : Route) -> Route? {
+  if http_method == "GET" {
+    Some(route)
+  } else {
+    None
+  }
+}
+
+///|
+fn resolve_knowledge_reserved_route(
+  http_method : String,
+  id : String,
+) -> Route? {
+  match id {
+    "page" => get_only_route(http_method, ListKnowledgePage)
+    "stats" => get_only_route(http_method, GetKnowledgeStats)
+    "batch-delete" => post_only_route(http_method, BatchDeleteKnowledge)
+    "export" => get_only_route(http_method, ExportKnowledge)
+    "import" => post_only_route(http_method, ImportKnowledge)
+    "search" => post_only_route(http_method, SearchKnowledge)
+    "answer" => post_only_route(http_method, AnswerKnowledge)
+    "hybrid-search" => post_only_route(http_method, HybridSearchKnowledge)
     _ => None
   }
 }
@@ -413,33 +444,9 @@ fn resolve_knowledge_route(
         "POST" => Some(IngestKnowledge)
         _ => None
       }
-    ["api", "v1", "knowledge", "page"] =>
-      if http_method == "GET" {
-        Some(ListKnowledgePage)
-      } else {
-        None
-      }
-    ["api", "v1", "knowledge", "stats"] =>
-      if http_method == "GET" {
-        Some(GetKnowledgeStats)
-      } else {
-        None
-      }
-    ["api", "v1", "knowledge", "batch-delete"] =>
-      post_only_route(http_method, BatchDeleteKnowledge)
-    ["api", "v1", "knowledge", "search"] =>
-      if http_method == "POST" {
-        Some(SearchKnowledge)
-      } else {
-        None
-      }
-    ["api", "v1", "knowledge", "answer"] =>
-      post_only_route(http_method, AnswerKnowledge)
-    ["api", "v1", "knowledge", "hybrid-search"] =>
-      post_only_route(http_method, HybridSearchKnowledge)
     ["api", "v1", "knowledge", id] =>
       if is_knowledge_reserved_id(id) {
-        None
+        resolve_knowledge_reserved_route(http_method, id)
       } else {
         resolve_knowledge_item_route(http_method, id)
       }

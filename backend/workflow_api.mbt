@@ -237,6 +237,69 @@ fn parse_knowledge_list_options(
 }
 
 ///|
+fn parse_knowledge_export_tag(
+  raw_path : String,
+) -> Result[String?, @shared.OpforgeError] {
+  let params = parse_query_map(raw_path)
+  match params.get("tag") {
+    None => @shared.normalize_knowledge_tag_filter(None)
+    Some(raw) => @shared.normalize_knowledge_tag_filter(Some(raw))
+  }
+}
+
+///|
+async fn handle_knowledge_export(
+  store : @runtime.FileOperatorStore,
+  raw_path : String,
+) -> HttpResponseSpec {
+  let tag = match parse_knowledge_export_tag(raw_path) {
+    Err(error) => return error_response(error)
+    Ok(value) => value
+  }
+  match @runtime.export_knowledge_bundle(store.data_dir(), tag) {
+    Err(error) => error_response(error)
+    Ok(bundle) => success_response(200, "OK", bundle)
+  }
+}
+
+///|
+fn decode_knowledge_import_request(
+  text : String,
+) -> Result[@shared.KnowledgeImportRequest, @shared.OpforgeError] {
+  let json = match parse_request_json(text) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let parsed : @shared.KnowledgeImportRequest? = Some(@json.from_json(json)) catch {
+    _ => None
+  }
+  match parsed {
+    Some(request) => Ok(request)
+    None =>
+      Err(
+        @shared.OpforgeError::validation(
+          "request body is not a valid knowledge import request",
+        ),
+      )
+  }
+}
+
+///|
+async fn handle_knowledge_import(
+  store : @runtime.FileOperatorStore,
+  body : String,
+) -> HttpResponseSpec {
+  let request = match decode_knowledge_import_request(body) {
+    Err(error) => return error_response(error)
+    Ok(request) => request
+  }
+  match @runtime.import_knowledge_bundle(store.data_dir(), request) {
+    Err(error) => error_response(error)
+    Ok(result) => success_response(200, "OK", result)
+  }
+}
+
+///|
 fn decode_knowledge_batch_delete_request(
   text : String,
 ) -> Result[@shared.KnowledgeBatchDeleteRequest, @shared.OpforgeError] {
@@ -329,6 +392,7 @@ async fn handle_knowledge_post_route(
         AnswerKnowledge => handle_knowledge_answer(store, body)
         HybridSearchKnowledge => handle_knowledge_hybrid_search(store, body)
         BatchDeleteKnowledge => handle_knowledge_batch_delete(store, body)
+        ImportKnowledge => handle_knowledge_import(store, body)
         _ => internal_error_response()
       }
   }
@@ -346,12 +410,14 @@ async fn handle_knowledge_route(
     | SearchKnowledge
     | AnswerKnowledge
     | HybridSearchKnowledge
-    | BatchDeleteKnowledge => handle_knowledge_post_route(route, conn, store)
+    | BatchDeleteKnowledge
+    | ImportKnowledge => handle_knowledge_post_route(route, conn, store)
     ListKnowledge => handle_knowledge_list(store)
     ListKnowledgePage => handle_knowledge_page(store, raw_path)
     GetKnowledge(id) => handle_knowledge_get(store, id)
     DeleteKnowledge(id) => handle_knowledge_delete(store, id)
     GetKnowledgeStats => handle_knowledge_stats(store)
+    ExportKnowledge => handle_knowledge_export(store, raw_path)
     _ => internal_error_response()
   }
 }

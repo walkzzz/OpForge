@@ -953,3 +953,218 @@ pub fn search_knowledge_documents_hybrid(
     total_chunks,
   }
 }
+
+///|
+/// Portable knowledge bundle format version.
+pub const KNOWLEDGE_BUNDLE_VERSION : String = "1.0"
+
+///|
+/// Maximum number of documents accepted by one knowledge import bundle.
+pub const MAX_KNOWLEDGE_IMPORT_DOCUMENTS : Int32 = 100
+
+///|
+/// Portable bundle containing stored knowledge documents for backup/migration.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeExportBundle {
+  bundle_version : String
+  document_count : Int32
+  documents : Array[KnowledgeDocument]
+}
+
+///|
+pub extend KnowledgeExportBundle with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeExportBundle with Debug::{to_repr}
+
+///|
+pub extend KnowledgeExportBundle with ToJson::{to_json}
+
+///|
+pub extend KnowledgeExportBundle with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+/// Request payload for importing one portable knowledge bundle.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeImportRequest {
+  bundle : KnowledgeExportBundle
+  overwrite : Bool?
+}
+
+///|
+pub extend KnowledgeImportRequest with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeImportRequest with Debug::{to_repr}
+
+///|
+pub extend KnowledgeImportRequest with ToJson::{to_json}
+
+///|
+pub extend KnowledgeImportRequest with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+/// Result of importing one portable knowledge bundle in request order.
+#derive(Eq, Debug, ToJson, FromJson)
+pub(all) struct KnowledgeImportResult {
+  imported_documents : Array[KnowledgeDocument]
+  skipped_existing_ids : Array[String]
+  imported_count : Int32
+  skipped_count : Int32
+}
+
+///|
+pub extend KnowledgeImportResult with Eq::{not_equal, equal}
+
+///|
+pub extend KnowledgeImportResult with Debug::{to_repr}
+
+///|
+pub extend KnowledgeImportResult with ToJson::{to_json}
+
+///|
+pub extend KnowledgeImportResult with @moonbitlang/core/json.FromJson::{
+  from_json,
+}
+
+///|
+/// Validate and normalize an optional exact tag filter.
+pub fn normalize_knowledge_tag_filter(
+  tag : String?,
+) -> Result[String?, OpforgeError] {
+  match tag {
+    None => Ok(None)
+    Some(raw) => {
+      let trimmed = raw.trim().to_owned()
+      if trimmed.is_empty() || trimmed.length() > 64 {
+        return Err(
+          OpforgeError::validation(
+            "knowledge tag filter must be 1..64 non-empty characters",
+          ),
+        )
+      }
+      Ok(Some(trimmed))
+    }
+  }
+}
+
+///|
+/// Build a portable bundle from documents, optionally keeping only documents
+/// carrying an exact tag. Input order is preserved.
+pub fn build_knowledge_export_bundle(
+  documents : Array[KnowledgeDocument],
+  tag : String?,
+) -> Result[KnowledgeExportBundle, OpforgeError] {
+  let normalized_tag = match normalize_knowledge_tag_filter(tag) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let selected : Array[KnowledgeDocument] = []
+  for document in documents {
+    let matches = match normalized_tag {
+      Some(value) => document.tags.contains(value)
+      None => true
+    }
+    if matches {
+      selected.push(document)
+    }
+  }
+  Ok({
+    bundle_version: KNOWLEDGE_BUNDLE_VERSION,
+    document_count: selected.length(),
+    documents: selected,
+  })
+}
+
+///|
+/// Validate a portable import bundle as a whole and return canonical documents
+/// in bundle order. Any invalid document rejects the entire bundle.
+pub fn validate_knowledge_import_bundle(
+  bundle : KnowledgeExportBundle,
+) -> Result[Array[KnowledgeDocument], OpforgeError] {
+  if bundle.bundle_version != KNOWLEDGE_BUNDLE_VERSION {
+    return Err(
+      OpforgeError::validation(
+        "unsupported knowledge bundle_version '\{bundle.bundle_version}'",
+      ),
+    )
+  }
+  let count = bundle.documents.length()
+  if bundle.document_count != count {
+    return Err(
+      OpforgeError::validation(
+        "knowledge bundle document_count must match documents length",
+      ),
+    )
+  }
+  if count < 1 || count > MAX_KNOWLEDGE_IMPORT_DOCUMENTS {
+    return Err(
+      OpforgeError::validation(
+        "knowledge import bundle must contain 1..\{MAX_KNOWLEDGE_IMPORT_DOCUMENTS} documents",
+      ),
+    )
+  }
+  let seen : Array[String] = []
+  let normalized : Array[KnowledgeDocument] = []
+  for document in bundle.documents {
+    if document.schema_version != SCHEMA_VERSION {
+      return Err(
+        OpforgeError::validation(
+          "knowledge import document '\{document.id}' has unsupported schema_version '\{document.schema_version}'",
+        ),
+      )
+    }
+    if !is_valid_knowledge_id(document.id) {
+      return Err(
+        OpforgeError::validation(
+          "invalid knowledge id '\{document.id}': allowed characters are [A-Za-z0-9._-], must not start with '.' or contain '..', and must be 1..128 characters",
+        ),
+      )
+    }
+    if document.created_at_ms < 0L ||
+      document.updated_at_ms < document.created_at_ms {
+      return Err(
+        OpforgeError::validation(
+          "knowledge import document '\{document.id}' has invalid timestamps",
+        ),
+      )
+    }
+    if seen.contains(document.id) {
+      return Err(
+        OpforgeError::validation(
+          "duplicate knowledge id '\{document.id}' in import bundle",
+        ),
+      )
+    }
+    seen.push(document.id)
+    let rebuilt = match
+      build_knowledge_document(
+        {
+          id: Some(document.id),
+          title: document.title,
+          source: Some(document.source),
+          tags: Some(document.tags),
+          content: document.content,
+        },
+        document.id,
+        document.created_at_ms,
+        document.updated_at_ms,
+      ) {
+      Err(error) => return Err(error)
+      Ok(value) => value
+    }
+    if document.chunk_count != rebuilt.chunk_count {
+      return Err(
+        OpforgeError::validation(
+          "knowledge import document '\{document.id}' has inconsistent chunk_count",
+        ),
+      )
+    }
+    normalized.push(rebuilt)
+  }
+  Ok(normalized)
+}

@@ -541,3 +541,199 @@ test "knowledge stats summarize documents tags and chunks" {
   assert_eq(empty.tag_count, 0)
   assert_eq(empty.tags.length(), 0)
 }
+
+///|
+test "knowledge export bundle filters tags and validates options" {
+  let make = fn(
+    id : String,
+    tags : Array[String],
+  ) -> @shared.KnowledgeDocument {
+    match
+      @shared.build_knowledge_document(
+        {
+          id: None,
+          title: "Export",
+          source: Some("docs/export.md"),
+          tags: Some(tags),
+          content: "export bundle content",
+        },
+        id,
+        10L,
+        20L,
+      ) {
+      Ok(document) => document
+      Err(error) => abort("build export doc failed: \{error.message}")
+    }
+  }
+  let documents = [
+    make("kb-1", ["agent", "ops"]),
+    make("kb-2", ["ops"]),
+    make("kb-3", ["agent"]),
+  ]
+  let all = match @shared.build_knowledge_export_bundle(documents, None) {
+    Ok(bundle) => bundle
+    Err(error) => abort("export all failed: \{error.message}")
+  }
+  assert_eq(all.bundle_version, @shared.KNOWLEDGE_BUNDLE_VERSION)
+  assert_eq(all.document_count, 3)
+  assert_eq(all.documents.length(), 3)
+  assert_eq(all.documents[0].id, "kb-1")
+  assert_eq(all.documents[2].id, "kb-3")
+  let filtered = match
+    @shared.build_knowledge_export_bundle(documents, Some(" agent ")) {
+    Ok(bundle) => bundle
+    Err(error) => abort("export tag failed: \{error.message}")
+  }
+  assert_eq(filtered.document_count, 2)
+  assert_eq(filtered.documents[0].id, "kb-1")
+  assert_eq(filtered.documents[1].id, "kb-3")
+  let empty = match
+    @shared.build_knowledge_export_bundle(documents, Some("missing")) {
+    Ok(bundle) => bundle
+    Err(error) => abort("export empty tag failed: \{error.message}")
+  }
+  assert_eq(empty.document_count, 0)
+  assert_eq(empty.documents.length(), 0)
+  let long_tag = "x".repeat(65)
+  assert_true(
+    @shared.build_knowledge_export_bundle(documents, Some(" ")) is Err(_),
+  )
+  assert_true(
+    @shared.build_knowledge_export_bundle(documents, Some(long_tag)) is Err(_),
+  )
+  assert_eq(@shared.normalize_knowledge_tag_filter(None), Ok(None))
+  let roundtrip : @shared.KnowledgeExportBundle = @json.from_json(
+    @json.parse(all.to_json().stringify()),
+  )
+  assert_eq(roundtrip, all)
+}
+
+///|
+test "knowledge import bundle validates documents and roundtrips" {
+  let base = fn(id : String, content : String) -> @shared.KnowledgeDocument {
+    match
+      @shared.build_knowledge_document(
+        {
+          id: Some(id),
+          title: "Import",
+          source: Some("memory"),
+          tags: Some(["agent", "rag"]),
+          content,
+        },
+        id,
+        10L,
+        20L,
+      ) {
+      Ok(document) => document
+      Err(error) => abort("build import doc failed: \{error.message}")
+    }
+  }
+  let first = base("kb-a", "first import content")
+  let second = base("kb-b", "first chunk\n\nsecond chunk")
+  let good : @shared.KnowledgeExportBundle = {
+    bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+    document_count: 2,
+    documents: [first, second],
+  }
+  let normalized = match @shared.validate_knowledge_import_bundle(good) {
+    Ok(documents) => documents
+    Err(error) => abort("valid import bundle failed: \{error.message}")
+  }
+  assert_eq(normalized.length(), 2)
+  assert_eq(normalized[0], first)
+  assert_eq(normalized[1], second)
+  let wrong_version : @shared.KnowledgeExportBundle = {
+    ..good,
+    bundle_version: "2.0",
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(wrong_version) is Err(_))
+  let wrong_count : @shared.KnowledgeExportBundle = {
+    ..good,
+    document_count: 3,
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(wrong_count) is Err(_))
+  let empty : @shared.KnowledgeExportBundle = {
+    bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+    document_count: 0,
+    documents: [],
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(empty) is Err(_))
+  let duplicated : @shared.KnowledgeExportBundle = {
+    bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+    document_count: 2,
+    documents: [first, first],
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(duplicated) is Err(_))
+  let too_many_docs : Array[@shared.KnowledgeDocument] = []
+  let mut index = 0
+  while index <= 100 {
+    too_many_docs.push(base("kb-\{index}", "import limit content"))
+    index = index + 1
+  }
+  let too_many : @shared.KnowledgeExportBundle = {
+    bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+    document_count: too_many_docs.length(),
+    documents: too_many_docs,
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(too_many) is Err(_))
+  let bad_schema : @shared.KnowledgeExportBundle = {
+    bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+    document_count: 1,
+    documents: [{ ..first, schema_version: "2.0", }],
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(bad_schema) is Err(_))
+  let bad_id : @shared.KnowledgeExportBundle = {
+    bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+    document_count: 1,
+    documents: [{ ..first, id: "../escape", }],
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(bad_id) is Err(_))
+  let bad_title : @shared.KnowledgeExportBundle = {
+    bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+    document_count: 1,
+    documents: [{ ..first, title: "   ", }],
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(bad_title) is Err(_))
+  let bad_tags : @shared.KnowledgeExportBundle = {
+    bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+    document_count: 1,
+    documents: [{ ..first, tags: [" "], }],
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(bad_tags) is Err(_))
+  let bad_chunks : @shared.KnowledgeExportBundle = {
+    bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+    document_count: 1,
+    documents: [{ ..second, chunk_count: 1, }],
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(bad_chunks) is Err(_))
+  let bad_created : @shared.KnowledgeExportBundle = {
+    bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+    document_count: 1,
+    documents: [{ ..first, created_at_ms: -1L, }],
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(bad_created) is Err(_))
+  let bad_updated : @shared.KnowledgeExportBundle = {
+    bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+    document_count: 1,
+    documents: [{ ..first, updated_at_ms: 5L, }],
+  }
+  assert_true(@shared.validate_knowledge_import_bundle(bad_updated) is Err(_))
+  let request : @shared.KnowledgeImportRequest = {
+    bundle: good,
+    overwrite: Some(true),
+  }
+  let request_roundtrip : @shared.KnowledgeImportRequest = @json.from_json(
+    @json.parse(request.to_json().stringify()),
+  )
+  assert_eq(request_roundtrip, request)
+  let result : @shared.KnowledgeImportResult = {
+    imported_documents: [first],
+    skipped_existing_ids: ["kb-b"],
+    imported_count: 1,
+    skipped_count: 1,
+  }
+  let result_roundtrip : @shared.KnowledgeImportResult = @json.from_json(
+    @json.parse(result.to_json().stringify()),
+  )
+  assert_eq(result_roundtrip, result)
+}

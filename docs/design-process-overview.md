@@ -1,6 +1,6 @@
-# OpForge 各版本设计过程概要（0.1.0–0.7.1）
+# OpForge 各版本设计过程概要（0.1.0–0.7.2）
 
-- 覆盖范围：`v0.1.0` 基线至 `v0.7.1`（Sprint 28）全部已发布版本，共 30 个版本条目。
+- 覆盖范围：`v0.1.0` 基线至 `v0.7.2`（Sprint 29）全部已发布版本，共 31 个版本条目。
 - 文档目的：把散落在规格包 `plan.md`、Sprint 文档、`CHANGELOG.md` 与质量报告中的设计背景、设计过程、关键取舍和边界收拢到一处，便于追溯「为什么这样设计」以及各版本之间的演进关系。
 - 阅读边界：本文是**设计过程概要**，不是完整规格或实现文档；字段、契约、验收细节以对应规格包与正式文档为准。
 
@@ -40,6 +40,7 @@
 | `0.6.3` | Sprint 26 | 可选模型适配与混合检索 | 显式配置的 OpenAI-compatible 适配层与本地抽取式回答；确定性 hashed embedding 混合检索；REST/MCP/CLI 一致 | [plan](../specs/026-sprint-0.6.3-model-adapter-hybrid-retrieval/plan.md) |
 | `0.7.0` | Sprint 27 | 知识库生命周期治理 | 知识列表分页/标签精确过滤与锁内删除；旧数组/旧 schema 兼容，删除后检索/回答/Resources 一致清理 | [plan](../specs/027-sprint-0.7.0-knowledge-lifecycle/plan.md) |
 | `0.7.1` | Sprint 28 | 知识库批量删除与统计 | 单次锁内按序批量删除（1..100 唯一 id，部分缺失报告）与文档/分块/去重标签统计；工具面 17→19，旧列表/单删/schema 兼容 | [plan](../specs/028-sprint-0.7.1-knowledge-batch-stats/plan.md) |
+| `0.7.2` | Sprint 29 | 知识库导出与导入 | 可移植文档包导出（标签过滤）/整包校验/单次锁内跳过或覆盖导入；非法整包零写入，工具面 19→21，旧入口与 schema 兼容 | [plan](../specs/029-sprint-0.7.2-knowledge-export-import/plan.md) |
 
 ### 1.2 设计主线
 
@@ -286,6 +287,13 @@
 - **关键决策**：批量删除采用「结构校验全部先过、单次锁内逐项处理、缺失只报告不回滚」，既保证非法请求零副作用又允许幂等清理；不新增按标签批量删除/清空等更宽授权操作，控制危险面；统计作为列表读取的纯派生视图，不维护缓存/索引，保证与单删/批删实时一致；路由保留字与无参数 MCP stats 延续 `knowledge_list`/`knowledge_delete` 的 additive 风格。
 - **边界与影响**：提供 1..100 批量删除与文档/分块/标签统计，仍无清空/按标签批量删除、回收站/确认、更新历史、全文过滤、配额与持久化索引；`stats`/`batch-delete` 保留为路由字不可作文档 id。工具面 19（9 平台 + 9 知识 + `suggest_pipeline`）；旧数组端点、无参 `knowledge_list`、单条删除与既有 schema 保持兼容；新增接口/工具/CLI 均为 additive。
 
+### 0.7.2 知识库导出与导入
+
+- **问题与约束**：0.7.x 已有知识库 CRUD、分页、批删与统计，但文档只存在单一 `<data_dir>/knowledge/<id>.json`，缺少可移植备份/跨实例迁移格式；Agent 需要把一组文档安全搬到另一实例，同时不能因坏包产生半导入状态，也不能破坏旧入口、`SCHEMA_VERSION="1.0"` 与已有 19 个工具。导出还要能按标签分组绕开单包 100 篇上限，导入需明确已有 id 是跳过还是覆盖。
+- **设计过程**：在 `shared/knowledge.mbt` 新增 `KNOWLEDGE_BUNDLE_VERSION="1.0"`、`MAX_KNOWLEDGE_IMPORT_DOCUMENTS=100`、`KnowledgeExportBundle`/`KnowledgeImportRequest`/`KnowledgeImportResult`、`normalize_knowledge_tag_filter`（省略为 None，存在则 trim 后 1..64 字符）、`build_knowledge_export_bundle`（标签精确过滤、保持输入顺序）与 `validate_knowledge_import_bundle`（版本/计数/1..100 篇、逐文档 schema/合法 id/时间戳、以 ingest 规则重建 title/source/tags/content、校验 `chunk_count` 与包内 id 唯一，成功返回规范化文档）。`runtime/knowledge_store.mbt` 新增 `export_knowledge_bundle`（先校验标签，再复用列表读取按 id 升序打包）与 `import_knowledge_bundle`（先 shared 整包校验且失败不进入锁不写盘；单次 `with_data_lock` 内按包顺序处理，新 id 原子写入，已有 id 默认跳过或 `overwrite=true` 原子覆盖且可修复损坏同 id 文件）。后端新增 `GET /api/v1/knowledge/export[?tag=]` 与 `POST /api/v1/knowledge/import`，保留 `export`/`import` 路由字并区分非法/空标签、非法 JSON 与结构错误；知识路由按保留字分派抽成 `resolve_knowledge_reserved_route` 保持圈复杂度 ≤15。MCP 新增 `knowledge_export(tag?)` 与 `knowledge_import(bundle, overwrite?)`，工具面 19→21，新增 `opt_bool_field`、bundle 解码 helper 与严格参数白名单。CLI 新增 `knowledge export [--tag]` 与 `knowledge import --file [--overwrite]`，本地读取并解析导出包（兼容原始 bundle 与 `knowledge export --json` 输出的 `ApiResponse` 包装，便于直接重定向备份），构造 `KnowledgeImportRequest` 并定义人类输出；抽出 export/import 请求构建 helper 保持复杂度门禁。e2e 覆盖导出全部/标签过滤、跳过不改旧文档、覆盖还原、非法整包零写入、坏文件本地拒绝、MCP 导出/导入/跳过/恢复/错误与清理。
+- **关键决策**：导入采用「整包先校验、单次锁内顺序应用、默认跳过、显式覆盖」——校验失败零副作用，默认模式避免误覆盖已有语料，覆盖模式支持备份恢复与修复损坏文件；顺序与计数全部由包内数组派生，不引入额外排序或半成功语义。导出按 id 升序且跳过损坏项，单包上限 100 篇以匹配批删/导入边界，超出由调用方用标签分组；`export`/`import` 保留为路由字延续既有 `/page`、`/stats`、`/batch-delete` 风格。CLI 导入兼容 API 包装与原始 bundle，使 `knowledge export --json` 文件可直接作为备份回灌；REST/MCP 直接传递 `KnowledgeExportBundle` 载荷保持契约单一。
+- **边界与影响**：提供 1..100 篇可移植包的导出、整包校验与跳过/覆盖导入，仍无清空/按标签批量删除、回收站、更新历史/版本、全文过滤、配额管理、压缩/加密导出、多文件分片与后台索引缓存；`export`/`import` 保留为路由字不可作文档 id。工具面 21（9 平台 + 11 知识 + `suggest_pipeline`）；旧 REST/MCP/CLI 行为、既有 19 工具与 `SCHEMA_VERSION="1.0"` 保持兼容；新增接口/工具/CLI 均为 additive。
+
 ---
 
 ## 8. 跨版本设计方法与受控修订
@@ -319,6 +327,7 @@
 | `0.6.3` | 知识能力只有词法检索与证据片段，缺少可拔插模型适配与融合召回，且需避免默认外部依赖 | 新增显式配置 LLM 适配层与本地 `local-extractive` 回退、确定性本地 hashed embedding 混合检索、REST/MCP/CLI 三形态及 HTTP/MCP 一致性 e2e；既有词法检索与 14 工具零回归 |
 | `0.7.0` | 知识库只能整表读取和增改，无单条删除/分页过滤，语料增长后无法治理 | 新增分页/标签过滤与锁内单条删除，新增 `/knowledge/page`、`DELETE /knowledge/{id}`、MCP `knowledge_delete` 与 CLI 选项；保留旧数组端点与 schema，e2e 校验分页一致与删除后检索/Resources 清理 |
 | `0.7.1` | 批量清理需逐条 DELETE 且 Agent 无法快速获知文档/分块/标签规模 | 新增单次锁内批量删除（1..100 唯一 id、部分缺失报告）与实时统计，`/knowledge/batch-delete`、`/knowledge/stats`、MCP 两工具（17→19）与 CLI 两命令；非法/重复/空 ids 先校验零删除，保留旧端点与 schema |
+| `0.7.2` | 知识文档缺少可移植备份/迁移格式，坏包或重复 id 易造成半导入；CLI `--json` 导出与导入文件格式需打通 | 新增 1..100 篇可移植文档包、整包校验与单次锁内默认跳过/可选覆盖导入，`/knowledge/export`、`/knowledge/import`、MCP 两工具（19→21）与 CLI 两命令；CLI 导入同时接受原始 bundle 与 `--json` API 包装；非法整包不进入锁零写入，保留旧入口与 schema |
 
 ### 8.3 维护规则
 

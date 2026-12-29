@@ -97,6 +97,38 @@ fn opt_string_array_field(
 }
 
 ///|
+fn opt_bool_field(
+  obj : Map[String, Json],
+  key : String,
+) -> Result[Bool?, String] {
+  match obj.get(key) {
+    None | Some(Null) => Ok(None)
+    Some(True) => Ok(Some(true))
+    Some(False) => Ok(Some(false))
+    Some(_) => Err("argument '\{key}' must be a boolean")
+  }
+}
+
+///|
+fn required_knowledge_bundle_field(
+  obj : Map[String, Json],
+  key : String,
+) -> Result[@shared.KnowledgeExportBundle, String] {
+  match obj.get(key) {
+    None | Some(Null) => Err("argument '\{key}' is required")
+    Some(json) => {
+      let parsed : @shared.KnowledgeExportBundle? = Some(@json.from_json(json)) catch {
+        _ => None
+      }
+      match parsed {
+        Some(bundle) => Ok(bundle)
+        None => Err("argument '\{key}' must be a valid knowledge export bundle")
+      }
+    }
+  }
+}
+
+///|
 fn opt_trimmed_string_field(
   obj : Map[String, Json],
   key : String,
@@ -801,6 +833,49 @@ async fn tool_knowledge_stats(
 }
 
 ///|
+async fn tool_knowledge_export(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["tag"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let tag = match opt_string_field(obj, "tag") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  match @runtime.export_knowledge_bundle(store.data_dir(), tag) {
+    Ok(bundle) => tool_ok(@json.ToJson::to_json(bundle))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
+async fn tool_knowledge_import(
+  store : @runtime.FileOperatorStore,
+  obj : Map[String, Json],
+) -> ToolOutcome {
+  match ensure_allowed_arguments(obj, ["bundle", "overwrite"]) {
+    Err(message) => return tool_validation(message)
+    Ok(_) => ()
+  }
+  let bundle = match required_knowledge_bundle_field(obj, "bundle") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let overwrite = match opt_bool_field(obj, "overwrite") {
+    Err(message) => return tool_validation(message)
+    Ok(value) => value
+  }
+  let request : @shared.KnowledgeImportRequest = { bundle, overwrite, }
+  match @runtime.import_knowledge_bundle(store.data_dir(), request) {
+    Ok(result) => tool_ok(@json.ToJson::to_json(result))
+    Err(error) => tool_of_error(error)
+  }
+}
+
+///|
 async fn tool_knowledge_get(
   store : @runtime.FileOperatorStore,
   obj : Map[String, Json],
@@ -880,6 +955,8 @@ async fn call_extended_tool(
     "knowledge_delete" => Some(tool_knowledge_delete(store, obj))
     "knowledge_batch_delete" => Some(tool_knowledge_batch_delete(store, obj))
     "knowledge_stats" => Some(tool_knowledge_stats(store, obj))
+    "knowledge_export" => Some(tool_knowledge_export(store, obj))
+    "knowledge_import" => Some(tool_knowledge_import(store, obj))
     "suggest_pipeline" => Some(tool_suggest_pipeline(store, obj))
     _ => None
   }

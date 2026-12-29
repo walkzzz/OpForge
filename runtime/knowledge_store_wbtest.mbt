@@ -402,3 +402,178 @@ async test "knowledge batch delete reports missing ids and stats stay consistent
     }
   })
 }
+
+///|
+async test "knowledge export and import honor skip overwrite and validation" {
+  with_knowledge_temp_dir(async fn(source) {
+    let target = @fs.tmpdir(prefix="opforge-knowledge-import-")
+    defer (@fs.remove(target, recursive=true, allow_missing=true) catch {
+      _ => ()
+    })
+    let requests : Array[@shared.KnowledgeIngestRequest] = [
+      {
+        id: Some("kb-a"),
+        title: "Alpha Export",
+        source: Some("docs/a.md"),
+        tags: Some(["agent", "ops"]),
+        content: "alpha portable content",
+      },
+      {
+        id: Some("kb-b"),
+        title: "Beta Export",
+        source: None,
+        tags: Some(["ops"]),
+        content: "beta portable content",
+      },
+      {
+        id: Some("kb-c"),
+        title: "Gamma Export",
+        source: Some("docs/c.md"),
+        tags: Some(["agent"]),
+        content: "gamma first chunk\n\ngamma second chunk",
+      },
+    ]
+    for request in requests {
+      match ingest_knowledge_document(source, request, 10L) {
+        Ok(_) => ()
+        Err(error) => abort("ingest source failed: \{error.message}")
+      }
+    }
+    let all_bundle = match export_knowledge_bundle(source, None) {
+      Ok(bundle) => bundle
+      Err(error) => abort("export all failed: \{error.message}")
+    }
+    assert_eq(all_bundle.bundle_version, @shared.KNOWLEDGE_BUNDLE_VERSION)
+    assert_eq(all_bundle.document_count, 3)
+    assert_eq(all_bundle.documents[0].id, "kb-a")
+    assert_eq(all_bundle.documents[1].id, "kb-b")
+    assert_eq(all_bundle.documents[2].id, "kb-c")
+    let filtered = match export_knowledge_bundle(source, Some(" agent ")) {
+      Ok(bundle) => bundle
+      Err(error) => abort("export tag failed: \{error.message}")
+    }
+    assert_eq(filtered.document_count, 2)
+    assert_eq(filtered.documents[0].id, "kb-a")
+    assert_eq(filtered.documents[1].id, "kb-c")
+    match export_knowledge_bundle(source, Some(" ")) {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Ok(_) => abort("expected invalid export tag validation")
+    }
+
+    let first_import = match
+      import_knowledge_bundle(target, { bundle: all_bundle, overwrite: None, }) {
+      Ok(result) => result
+      Err(error) => abort("first import failed: \{error.message}")
+    }
+    assert_eq(first_import.imported_count, 3)
+    assert_eq(first_import.skipped_count, 0)
+    assert_eq(first_import.skipped_existing_ids.length(), 0)
+    assert_eq(first_import.imported_documents[0].id, "kb-a")
+    assert_eq(first_import.imported_documents[2].id, "kb-c")
+    let target_docs = match list_knowledge_documents(target) {
+      Ok(documents) => documents
+      Err(error) => abort("list target failed: \{error.message}")
+    }
+    assert_eq(target_docs.length(), 3)
+    assert_eq(target_docs[0], all_bundle.documents[0])
+    assert_eq(target_docs[2], all_bundle.documents[2])
+
+    let repeated = match
+      import_knowledge_bundle(target, {
+        bundle: all_bundle,
+        overwrite: Some(false),
+      }) {
+      Ok(result) => result
+      Err(error) => abort("repeated import failed: \{error.message}")
+    }
+    assert_eq(repeated.imported_count, 0)
+    assert_eq(repeated.skipped_count, 3)
+    assert_eq(repeated.skipped_existing_ids, ["kb-a", "kb-b", "kb-c"])
+
+    let _ = match delete_knowledge_document(target, "kb-b") {
+      Ok(document) => document
+      Err(error) => abort("delete beta failed: \{error.message}")
+    }
+    let mixed = match
+      import_knowledge_bundle(target, {
+        bundle: all_bundle,
+        overwrite: Some(false),
+      }) {
+      Ok(result) => result
+      Err(error) => abort("mixed import failed: \{error.message}")
+    }
+    assert_eq(mixed.imported_count, 1)
+    assert_eq(mixed.skipped_count, 2)
+    assert_eq(mixed.imported_documents[0].id, "kb-b")
+    assert_eq(mixed.skipped_existing_ids, ["kb-a", "kb-c"])
+
+    let changed = match
+      ingest_knowledge_document(
+        target,
+        {
+          id: Some("kb-b"),
+          title: "Changed Before Overwrite",
+          source: None,
+          tags: Some(["changed"]),
+          content: "changed content",
+        },
+        999L,
+      ) {
+      Ok(document) => document
+      Err(error) => abort("change beta failed: \{error.message}")
+    }
+    assert_eq(changed.title, "Changed Before Overwrite")
+    @fs.write_text(knowledge_file_path(target, "kb-a"), "not json")
+    let overwritten = match
+      import_knowledge_bundle(target, {
+        bundle: all_bundle,
+        overwrite: Some(true),
+      }) {
+      Ok(result) => result
+      Err(error) => abort("overwrite import failed: \{error.message}")
+    }
+    assert_eq(overwritten.imported_count, 3)
+    assert_eq(overwritten.skipped_count, 0)
+    let restored_b = match load_knowledge_document(target, "kb-b") {
+      Ok(document) => document
+      Err(error) => abort("load restored beta failed: \{error.message}")
+    }
+    assert_eq(restored_b, all_bundle.documents[1])
+    let repaired_a = match load_knowledge_document(target, "kb-a") {
+      Ok(document) => document
+      Err(error) => abort("load repaired alpha failed: \{error.message}")
+    }
+    assert_eq(repaired_a, all_bundle.documents[0])
+
+    let fresh = @fs.tmpdir(prefix="opforge-knowledge-invalid-")
+    defer (@fs.remove(fresh, recursive=true, allow_missing=true) catch {
+      _ => ()
+    })
+    let invalid_bundle : @shared.KnowledgeExportBundle = {
+      bundle_version: @shared.KNOWLEDGE_BUNDLE_VERSION,
+      document_count: 2,
+      documents: [
+        {
+          ..all_bundle.documents[0],
+          id: "kb-new",
+          title: "New Before Invalid",
+          content: "new content before invalid",
+          chunk_count: 1,
+        },
+        { ..all_bundle.documents[1], chunk_count: 9, },
+      ],
+    }
+    match
+      import_knowledge_bundle(fresh, {
+        bundle: invalid_bundle,
+        overwrite: Some(true),
+      }) {
+      Err(error) => assert_eq(error.code, @shared.ErrorCode::ValidationError)
+      Ok(_) => abort("expected invalid bundle rejection")
+    }
+    let exists_after_invalid = @fs.exists(knowledge_file_path(fresh, "kb-new")) catch {
+      _ => true
+    }
+    assert_true(!exists_after_invalid)
+  })
+}

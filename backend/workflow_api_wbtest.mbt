@@ -346,3 +346,194 @@ async test "workflow and knowledge REST gateway end to end" {
     assert_eq(after_batch_get_header.code, 404)
   })
 }
+
+///|
+async test "knowledge export and import REST gateway roundtrip" {
+  let dir = @fs.tmpdir(prefix="opforge-knowledge-export-api-")
+  defer @fs.remove(dir, recursive=true, allow_missing=true)
+  let store = @runtime.FileOperatorStore::empty(dir)
+  with_api_server(store, async fn(base) {
+    let (ingest_one_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge",
+      "{\"id\":\"kb-export-1\",\"title\":\"Export One\",\"content\":\"portable export alpha\",\"tags\":[\"agent\",\"text\"]}",
+    )
+    assert_eq(ingest_one_header.code, 200)
+    let (ingest_two_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge",
+      "{\"id\":\"kb-export-2\",\"title\":\"Export Two\",\"content\":\"portable export beta\",\"tags\":[\"text\"]}",
+    )
+    assert_eq(ingest_two_header.code, 200)
+    let (export_header, export_body) = @http.get(
+      "\{base}/api/v1/knowledge/export",
+    )
+    assert_eq(export_header.code, 200)
+    let parsed_export : @shared.ApiResponse[@shared.KnowledgeExportBundle] = @json.from_json(
+      @json.parse(export_body.text()),
+    )
+    let bundle = match parsed_export.data {
+      Some(value) => value
+      None => abort("expected knowledge export bundle")
+    }
+    assert_eq(bundle.bundle_version, @shared.KNOWLEDGE_BUNDLE_VERSION)
+    assert_eq(bundle.document_count, 2)
+    assert_eq(bundle.documents[0].id, "kb-export-1")
+    assert_eq(bundle.documents[1].id, "kb-export-2")
+    let (tag_header, tag_body) = @http.get(
+      "\{base}/api/v1/knowledge/export?tag=agent",
+    )
+    assert_eq(tag_header.code, 200)
+    let parsed_tag : @shared.ApiResponse[@shared.KnowledgeExportBundle] = @json.from_json(
+      @json.parse(tag_body.text()),
+    )
+    match parsed_tag.data {
+      Some(filtered) => {
+        assert_eq(filtered.document_count, 1)
+        assert_eq(filtered.documents[0].id, "kb-export-1")
+      }
+      None => abort("expected filtered export bundle")
+    }
+    let long_tag = "x".repeat(65)
+    let long_url = "\{base}/api/v1/knowledge/export?tag=\{long_tag}"
+    let (bad_tag_header, bad_tag_body) = @http.get(long_url)
+    assert_eq(bad_tag_header.code, 400)
+    assert_true(bad_tag_body.text().contains("VALIDATION_ERROR"))
+    let (blank_tag_header, blank_tag_body) = @http.get(
+      "\{base}/api/v1/knowledge/export?tag=",
+    )
+    assert_eq(blank_tag_header.code, 400)
+    assert_true(blank_tag_body.text().contains("VALIDATION_ERROR"))
+    let (export_post_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge/export",
+      "{}",
+    )
+    assert_eq(export_post_header.code, 405)
+    let (import_get_header, _) = @http.get("\{base}/api/v1/knowledge/import")
+    assert_eq(import_get_header.code, 405)
+    let (bad_json_header, bad_json_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/import",
+      "{",
+    )
+    assert_eq(bad_json_header.code, 400)
+    assert_true(bad_json_body.text().contains("INVALID_JSON"))
+    let (bad_shape_header, bad_shape_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/import",
+      "{}",
+    )
+    assert_eq(bad_shape_header.code, 400)
+    assert_true(bad_shape_body.text().contains("VALIDATION_ERROR"))
+    let wrong_version : @shared.KnowledgeExportBundle = {
+      ..bundle,
+      bundle_version: "2.0",
+    }
+    let wrong_request : @shared.KnowledgeImportRequest = {
+      bundle: wrong_version,
+      overwrite: None,
+    }
+    let (wrong_version_header, wrong_version_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/import",
+      wrong_request.to_json().stringify(),
+    )
+    assert_eq(wrong_version_header.code, 400)
+    assert_true(wrong_version_body.text().contains("VALIDATION_ERROR"))
+    let repeat_request : @shared.KnowledgeImportRequest = {
+      bundle,
+      overwrite: None,
+    }
+    let (repeat_header, repeat_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/import",
+      repeat_request.to_json().stringify(),
+    )
+    assert_eq(repeat_header.code, 200)
+    let parsed_repeat : @shared.ApiResponse[@shared.KnowledgeImportResult] = @json.from_json(
+      @json.parse(repeat_body.text()),
+    )
+    match parsed_repeat.data {
+      Some(result) => {
+        assert_eq(result.imported_count, 0)
+        assert_eq(result.skipped_count, 2)
+        assert_eq(result.skipped_existing_ids, ["kb-export-1", "kb-export-2"])
+      }
+      None => abort("expected repeat import result")
+    }
+    let (delete_header, _) = @http.request_text(
+      @http.RequestMethod::Delete,
+      "\{base}/api/v1/knowledge/kb-export-1",
+      "",
+    )
+    assert_eq(delete_header.code, 200)
+    let (changed_header, _) = @http.post_text(
+      "\{base}/api/v1/knowledge",
+      "{\"id\":\"kb-export-2\",\"title\":\"Changed Export\",\"content\":\"changed content\",\"tags\":[\"changed\"]}",
+    )
+    assert_eq(changed_header.code, 200)
+    let (skip_header, skip_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/import",
+      repeat_request.to_json().stringify(),
+    )
+    assert_eq(skip_header.code, 200)
+    let parsed_skip : @shared.ApiResponse[@shared.KnowledgeImportResult] = @json.from_json(
+      @json.parse(skip_body.text()),
+    )
+    match parsed_skip.data {
+      Some(result) => {
+        assert_eq(result.imported_count, 1)
+        assert_eq(result.skipped_count, 1)
+        assert_eq(result.imported_documents[0].id, "kb-export-1")
+        assert_eq(result.skipped_existing_ids, ["kb-export-2"])
+      }
+      None => abort("expected skip import result")
+    }
+    let (still_changed_header, still_changed_body) = @http.get(
+      "\{base}/api/v1/knowledge/kb-export-2",
+    )
+    assert_eq(still_changed_header.code, 200)
+    assert_true(still_changed_body.text().contains("Changed Export"))
+    let overwrite_request : @shared.KnowledgeImportRequest = {
+      bundle,
+      overwrite: Some(true),
+    }
+    let (overwrite_header, overwrite_body) = @http.post_text(
+      "\{base}/api/v1/knowledge/import",
+      overwrite_request.to_json().stringify(),
+    )
+    assert_eq(overwrite_header.code, 200)
+    let parsed_overwrite : @shared.ApiResponse[@shared.KnowledgeImportResult] = @json.from_json(
+      @json.parse(overwrite_body.text()),
+    )
+    match parsed_overwrite.data {
+      Some(result) => {
+        assert_eq(result.imported_count, 2)
+        assert_eq(result.skipped_count, 0)
+        assert_eq(result.imported_documents[0].id, "kb-export-1")
+        assert_eq(result.imported_documents[1].id, "kb-export-2")
+      }
+      None => abort("expected overwrite import result")
+    }
+    let (restored_header, restored_body) = @http.get(
+      "\{base}/api/v1/knowledge/kb-export-2",
+    )
+    assert_eq(restored_header.code, 200)
+    assert_true(restored_body.text().contains("Export Two"))
+    let (stats_header, stats_body) = @http.get("\{base}/api/v1/knowledge/stats")
+    assert_eq(stats_header.code, 200)
+    let parsed_stats : @shared.ApiResponse[@shared.KnowledgeStats] = @json.from_json(
+      @json.parse(stats_body.text()),
+    )
+    match parsed_stats.data {
+      Some(stats) => {
+        assert_eq(stats.document_count, 2)
+        assert_eq(stats.chunk_count, 2)
+        assert_eq(stats.tags.length(), 2)
+        assert_eq(stats.tags[0].tag, "agent")
+        assert_eq(stats.tags[0].document_count, 1)
+        assert_eq(stats.tags[1].tag, "text")
+        assert_eq(stats.tags[1].document_count, 2)
+      }
+      None => abort("expected stats after import")
+    }
+    let (deleted_get_header, _) = @http.get(
+      "\{base}/api/v1/knowledge/kb-export-1",
+    )
+    assert_eq(deleted_get_header.code, 200)
+  })
+}

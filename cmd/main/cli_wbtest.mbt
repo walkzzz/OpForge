@@ -1569,3 +1569,137 @@ test "cli workflow formatters tolerate invalid and empty responses" {
   assert_eq(format_knowledge_stats_body(bad_search), bad_search)
   assert_eq(format_knowledge_stats_body(stats_payload), stats_payload)
 }
+
+///|
+test "cli knowledge export and import command contracts" {
+  let export_all = require_operation(["knowledge", "export"])
+  assert_eq(export_all, KnowledgeExport(None))
+  let export_all_req = require_build(export_all, None)
+  assert_eq(export_all_req.http_method, "GET")
+  assert_eq(export_all_req.path, "/api/v1/knowledge/export")
+  assert_eq(export_all_req.body, "")
+  let export_tag = require_operation(["knowledge", "export", "--tag", " agent "])
+  assert_eq(export_tag, KnowledgeExport(Some("agent")))
+  assert_eq(
+    require_build(export_tag, None).path,
+    "/api/v1/knowledge/export?tag=agent",
+  )
+  assert_eq(
+    expect_cli_failure(["knowledge", "export", "--tag", " "]),
+    "knowledge tag filter must be 1..64 non-empty characters",
+  )
+  let long_tag_builder = StringBuilder()
+  for _ in 0..<65 {
+    long_tag_builder.write_string("a")
+  }
+  assert_eq(
+    expect_cli_failure([
+      "knowledge",
+      "export",
+      "--tag",
+      long_tag_builder.to_string(),
+    ]),
+    "knowledge tag filter must be 1..64 non-empty characters",
+  )
+  assert_eq(
+    expect_cli_failure(["knowledge", "import"]),
+    "missing required option --file",
+  )
+  let import_op = require_operation([
+    "knowledge", "import", "--file", "bundle.json",
+  ])
+  assert_eq(import_op, KnowledgeImport("bundle.json", false))
+  assert_eq(
+    require_operation([
+      "knowledge", "import", "--file", "bundle.json", "--overwrite",
+    ]),
+    KnowledgeImport("bundle.json", true),
+  )
+  assert_eq(
+    build_http_request(import_op, None),
+    Err("missing file content for knowledge import"),
+  )
+  assert_eq(
+    build_http_request(import_op, Some("{")),
+    Err(
+      "knowledge import file must contain a valid knowledge export bundle JSON",
+    ),
+  )
+  let doc : @shared.KnowledgeDocument = {
+    schema_version: "1.0",
+    id: "kb-1",
+    title: "Doc One",
+    source: "docs/one.md",
+    tags: ["text"],
+    content: "Body",
+    chunk_count: 1,
+    created_at_ms: 1L,
+    updated_at_ms: 2L,
+  }
+  let bundle : @shared.KnowledgeExportBundle = {
+    bundle_version: "1.0",
+    document_count: 1,
+    documents: [doc],
+  }
+  let file_body = @json.ToJson::to_json(bundle).stringify()
+  let export_envelope_body = @json.ToJson::to_json(
+    @shared.ApiResponse::success(bundle),
+  ).stringify()
+  assert_eq(parse_knowledge_export_bundle(export_envelope_body), Ok(bundle))
+  assert_eq(
+    parse_knowledge_export_bundle("{\"ok\":true,\"data\":null}"),
+    Err(
+      "knowledge import file must contain a valid knowledge export bundle JSON",
+    ),
+  )
+  let import_req = require_build(import_op, Some(file_body))
+  assert_eq(import_req.http_method, "POST")
+  assert_eq(import_req.path, "/api/v1/knowledge/import")
+  assert_true(import_req.body.contains("\"bundle\":"))
+  assert_true(import_req.body.contains("\"overwrite\":false"))
+  let overwrite_req = require_build(
+    KnowledgeImport("bundle.json", true),
+    Some(file_body),
+  )
+  assert_true(overwrite_req.body.contains("\"overwrite\":true"))
+  let export_body = @json.ToJson::to_json(@shared.ApiResponse::success(bundle)).stringify()
+  assert_eq(
+    format_success_human(export_tag, export_body),
+    "knowledge export: documents=1 bundle_version=1.0\ndocument: kb-1 Doc One",
+  )
+  let import_result : @shared.KnowledgeImportResult = {
+    imported_documents: [doc],
+    skipped_existing_ids: ["kb-2"],
+    imported_count: 1,
+    skipped_count: 1,
+  }
+  let import_body = @json.ToJson::to_json(
+    @shared.ApiResponse::success(import_result),
+  ).stringify()
+  assert_eq(
+    format_success_human(import_op, import_body),
+    "imported: 1 skipped: 1\nimported: kb-1 Doc One\nskipped: kb-2",
+  )
+  assert_eq(format_success_human(export_all, "bad"), "bad")
+  assert_eq(format_success_human(import_op, "bad"), "bad")
+  let empty_import : @shared.ApiResponse[@shared.KnowledgeImportResult] = {
+    ok: true,
+    data: None,
+    error: None,
+  }
+  let empty_import_body = @json.ToJson::to_json(empty_import).stringify()
+  assert_eq(
+    format_success_human(import_op, empty_import_body),
+    empty_import_body,
+  )
+  let empty_export : @shared.ApiResponse[@shared.KnowledgeExportBundle] = {
+    ok: true,
+    data: None,
+    error: None,
+  }
+  let empty_export_body = @json.ToJson::to_json(empty_export).stringify()
+  assert_eq(
+    format_success_human(export_all, empty_export_body),
+    empty_export_body,
+  )
+}

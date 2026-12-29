@@ -417,6 +417,173 @@ print("knowledge stats after batch delete ok:", data["document_count"])
 PY
 "$CLI" --server "$BASE" knowledge batch-delete --ids "kb-batch-3" --json >/dev/null
 
+
+echo "==> knowledge export and import (0.7.2)"
+cat >"$DATA/kb-s29-1.json" <<'EOF'
+{
+  "id": "kb-s29-1",
+  "title": "Export One",
+  "source": "docs/export.md",
+  "tags": ["s29tag", "s29shared"],
+  "content": "export alpha marker"
+}
+EOF
+cat >"$DATA/kb-s29-2.json" <<'EOF'
+{
+  "id": "kb-s29-2",
+  "title": "Export Two",
+  "source": "docs/export.md",
+  "tags": ["s29other"],
+  "content": "export beta marker"
+}
+EOF
+cat >"$DATA/kb-s29-3.json" <<'EOF'
+{
+  "id": "kb-s29-3",
+  "title": "Export Three",
+  "source": "docs/export.md",
+  "tags": ["s29tag"],
+  "content": "export gamma marker"
+}
+EOF
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-s29-1.json" --json >/dev/null
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-s29-2.json" --json >/dev/null
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-s29-3.json" --json >/dev/null
+"$CLI" --server "$BASE" knowledge export --json >"$DATA/kb-s29-export-all-api.json"
+"$CLI" --server "$BASE" knowledge export --tag " s29tag " --json >"$DATA/kb-s29-export-tag-api.json"
+"$CLI" --server "$BASE" knowledge export >"$DATA/kb-s29-export-all.txt"
+grep -Fq "knowledge export: documents=" "$DATA/kb-s29-export-all.txt"
+grep -Fq "bundle_version=1.0" "$DATA/kb-s29-export-all.txt"
+grep -Fq "document: kb-s29-1 Export One" "$DATA/kb-s29-export-all.txt"
+python - "$BASE" "$DATA/kb-s29-export-all-api.json" "$DATA/kb-s29-export-tag-api.json" <<'PY'
+import json, sys, urllib.error, urllib.request
+
+base = sys.argv[1]
+api = json.load(open(sys.argv[2], encoding="utf-8"))
+assert api["ok"], api
+bundle = api["data"]
+assert bundle["bundle_version"] == "1.0", bundle
+assert bundle["document_count"] == len(bundle["documents"]), bundle
+ids = [doc["id"] for doc in bundle["documents"]]
+assert ids == sorted(ids), ids
+assert {"kb-s29-1", "kb-s29-2", "kb-s29-3"}.issubset(set(ids)), ids
+tagged_api = json.load(open(sys.argv[3], encoding="utf-8"))
+assert tagged_api["ok"], tagged_api
+tagged = tagged_api["data"]
+assert tagged["bundle_version"] == "1.0", tagged
+assert [doc["id"] for doc in tagged["documents"]] == ["kb-s29-1", "kb-s29-3"], tagged
+assert tagged["document_count"] == 2, tagged
+with open(sys.argv[2].replace("-export-all-api.json", "-bundle.json"), "w", encoding="utf-8") as handle:
+    json.dump(bundle, handle)
+
+def call(path, method="GET", data=None, content_type="application/json", expected=200):
+    headers = {}
+    if data is not None:
+        headers["Content-Type"] = content_type
+    req = urllib.request.Request(base + path, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            assert resp.status == expected, (path, resp.status)
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as err:
+        body = err.read().decode("utf-8")
+        assert err.code == expected, (path, err.code, body)
+        return json.loads(body)
+
+bad_tag = call("/api/v1/knowledge/export?tag=", expected=400)
+assert bad_tag["error"]["code"] == "VALIDATION_ERROR", bad_tag
+bad_json = call("/api/v1/knowledge/import", "POST", b"{", expected=400)
+assert bad_json["error"]["code"] == "INVALID_JSON", bad_json
+wrong_method = call("/api/v1/knowledge/export", "POST", b"{}", expected=405)
+assert wrong_method["error"]["code"] == "METHOD_NOT_ALLOWED", wrong_method
+print("knowledge export REST/CLI ok:", len(ids), len(tagged["documents"]))
+PY
+if "$CLI" --server "$BASE" knowledge export --tag "   " --json >"$DATA/kb-s29-bad-tag.txt" 2>&1; then
+  echo "expected blank knowledge export tag to fail" >&2
+  exit 1
+fi
+grep -Fq "knowledge tag filter must be 1..64 non-empty characters" "$DATA/kb-s29-bad-tag.txt"
+"$CLI" --server "$BASE" knowledge delete kb-s29-1 --json >/dev/null
+cat >"$DATA/kb-s29-2-updated.json" <<'EOF'
+{
+  "id": "kb-s29-2",
+  "title": "Export Two Updated",
+  "source": "docs/export.md",
+  "tags": ["s29other"],
+  "content": "export beta updated marker"
+}
+EOF
+"$CLI" --server "$BASE" knowledge ingest --file "$DATA/kb-s29-2-updated.json" --json >/dev/null
+if ! "$CLI" --server "$BASE" knowledge import --file "$DATA/kb-s29-bundle.json" --json >"$DATA/kb-s29-import-skip.json" 2>"$DATA/kb-s29-import-skip.err"; then
+  cat "$DATA/kb-s29-import-skip.err" >&2 || true
+  cat "$DATA/kb-s29-import-skip.json" >&2 || true
+  exit 1
+fi
+python - "$DATA/kb-s29-import-skip.json" <<'PY'
+import json, sys
+payload = json.load(open(sys.argv[1], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert data["imported_count"] == 1, data
+assert data["skipped_count"] == 4, data
+assert [doc["id"] for doc in data["imported_documents"]] == ["kb-s29-1"], data
+assert data["skipped_existing_ids"] == ["kb-life-1", "kb-rest", "kb-s29-2", "kb-s29-3"], data
+PY
+"$CLI" --server "$BASE" knowledge get kb-s29-2 --json >"$DATA/kb-s29-2-after-skip.json"
+"$CLI" --server "$BASE" knowledge import --file "$DATA/kb-s29-bundle.json" --overwrite --json >"$DATA/kb-s29-import-overwrite.json"
+python - "$DATA/kb-s29-2-after-skip.json" "$DATA/kb-s29-import-overwrite.json" <<'PY'
+import json, sys
+after_skip = json.load(open(sys.argv[1], encoding="utf-8"))
+assert after_skip["ok"], after_skip
+assert after_skip["data"]["title"] == "Export Two Updated", after_skip["data"]
+assert "export beta updated marker" in after_skip["data"]["content"], after_skip["data"]
+payload = json.load(open(sys.argv[2], encoding="utf-8"))
+assert payload["ok"], payload
+data = payload["data"]
+assert data["imported_count"] == 5, data
+assert data["skipped_count"] == 0, data
+assert [doc["id"] for doc in data["imported_documents"]] == ["kb-life-1", "kb-rest", "kb-s29-1", "kb-s29-2", "kb-s29-3"], data
+assert data["skipped_existing_ids"] == [], data
+restored = [doc for doc in data["imported_documents"] if doc["id"] == "kb-s29-2"][0]
+assert restored["title"] == "Export Two", restored
+assert "export beta updated marker" not in restored["content"], restored
+print("knowledge import skip and overwrite ok:", data["imported_count"])
+PY
+"$CLI" --server "$BASE" knowledge import --file "$DATA/kb-s29-bundle.json" >"$DATA/kb-s29-import-human.txt"
+grep -Fq "imported: 0 skipped: 5" "$DATA/kb-s29-import-human.txt"
+grep -Fq "skipped: kb-s29-1" "$DATA/kb-s29-import-human.txt"
+"$CLI" --server "$BASE" knowledge import --file "$DATA/kb-s29-export-all-api.json" >"$DATA/kb-s29-import-envelope.txt"
+grep -Fq "imported: 0 skipped: 5" "$DATA/kb-s29-import-envelope.txt"
+python - "$DATA/kb-s29-bundle.json" "$DATA/kb-s29-bad-bundle.json" <<'PY'
+import copy, json, sys
+bundle = json.load(open(sys.argv[1], encoding="utf-8"))
+bad = copy.deepcopy(bundle)
+new_doc = copy.deepcopy(bad["documents"][0])
+new_doc["id"] = "kb-s29-new"
+bad["documents"].append(new_doc)
+bad["documents"].append(copy.deepcopy(bad["documents"][0]))
+bad["document_count"] += 2
+with open(sys.argv[2], "w", encoding="utf-8") as handle:
+    json.dump(bad, handle)
+PY
+if "$CLI" --server "$BASE" knowledge import --file "$DATA/kb-s29-bad-bundle.json" --json >"$DATA/kb-s29-import-bad.txt" 2>&1; then
+  echo "expected duplicate-id knowledge bundle import to fail" >&2
+  exit 1
+fi
+grep -Fq "VALIDATION_ERROR" "$DATA/kb-s29-import-bad.txt"
+if "$CLI" --server "$BASE" knowledge get kb-s29-new --json >"$DATA/kb-s29-new-get.txt" 2>&1; then
+  echo "expected invalid bundle to write nothing" >&2
+  exit 1
+fi
+grep -Fq "NOT_FOUND" "$DATA/kb-s29-new-get.txt"
+printf '{' >"$DATA/kb-s29-malformed.json"
+if "$CLI" --server "$BASE" knowledge import --file "$DATA/kb-s29-malformed.json" --json >"$DATA/kb-s29-import-malformed.txt" 2>&1; then
+  echo "expected malformed knowledge import file to fail" >&2
+  exit 1
+fi
+grep -Fq "knowledge import file must contain a valid knowledge export bundle JSON" "$DATA/kb-s29-import-malformed.txt"
+"$CLI" --server "$BASE" knowledge batch-delete --ids "kb-s29-1,kb-s29-2,kb-s29-3" --json >/dev/null
+
 echo "==> parallel run with bounded concurrency"
 cat >"$DATA/parallel-pipeline.json" <<'EOF'
 {
@@ -1502,6 +1669,128 @@ with open(sys.argv[1], encoding="utf-8") as handle:
             sys.exit(0)
 raise SystemExit("missing MCP response id 49")
 PY
+
+
+# Knowledge export and import (0.7.2): MCP parity, skip/overwrite, and validation.
+send_mcp '{"jsonrpc":"2.0","id":50,"method":"tools/call","params":{"name":"knowledge_ingest","arguments":{"id":"kb-mcp-s29-1","title":"MCP Export One","tags":["mcp29","mcp29shared"],"content":"mcp export alpha"}}}'
+wait_mcp_id 50
+send_mcp '{"jsonrpc":"2.0","id":51,"method":"tools/call","params":{"name":"knowledge_ingest","arguments":{"id":"kb-mcp-s29-2","title":"MCP Export Two","tags":["mcp29other"],"content":"mcp export beta"}}}'
+wait_mcp_id 51
+send_mcp '{"jsonrpc":"2.0","id":52,"method":"tools/call","params":{"name":"knowledge_export","arguments":{"tag":" mcp29 "}}}'
+wait_mcp_id 52
+python - "$DATA/mcp.out" "$DATA/mcp-s29-bundle.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 52:
+            result = obj["result"]
+            assert not result.get("isError"), result
+            data = json.loads(result["content"][0]["text"])
+            assert data["bundle_version"] == "1.0", data
+            assert data["document_count"] == len(data["documents"]), data
+            assert [doc["id"] for doc in data["documents"]] == ["kb-mcp-s29-1"], data
+            with open(sys.argv[2], "w", encoding="utf-8") as out:
+                json.dump(data, out)
+            print("mcp knowledge_export ok:", data["document_count"])
+            sys.exit(0)
+raise SystemExit("missing MCP response id 52")
+PY
+python - "$DATA/mcp-s29-bundle.json" "$DATA/mcp-s29-import-req.json" <<'PY'
+import json, sys
+bundle = json.load(open(sys.argv[1], encoding="utf-8"))
+request = {
+    "jsonrpc": "2.0",
+    "id": 53,
+    "method": "tools/call",
+    "params": {"name": "knowledge_import", "arguments": {"bundle": bundle}},
+}
+with open(sys.argv[2], "w", encoding="utf-8") as handle:
+    json.dump(request, handle)
+PY
+send_mcp "$(cat "$DATA/mcp-s29-import-req.json")"
+wait_mcp_id 53
+python - "$DATA/mcp.out" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 53:
+            result = obj["result"]
+            assert not result.get("isError"), result
+            data = json.loads(result["content"][0]["text"])
+            assert data["imported_count"] == 0, data
+            assert data["skipped_count"] == 1, data
+            assert data["skipped_existing_ids"] == ["kb-mcp-s29-1"], data
+            print("mcp knowledge_import skip ok")
+            sys.exit(0)
+raise SystemExit("missing MCP response id 53")
+PY
+send_mcp '{"jsonrpc":"2.0","id":54,"method":"tools/call","params":{"name":"knowledge_delete","arguments":{"id":"kb-mcp-s29-1"}}}'
+wait_mcp_id 54
+if grep -F '"id":54,' "$DATA/mcp.out" | grep -Fq '"isError":true'; then
+  echo "expected MCP knowledge_delete success before import" >&2
+  exit 1
+fi
+python - "$DATA/mcp-s29-bundle.json" "$DATA/mcp-s29-import-req2.json" <<'PY'
+import json, sys
+bundle = json.load(open(sys.argv[1], encoding="utf-8"))
+request = {
+    "jsonrpc": "2.0",
+    "id": 55,
+    "method": "tools/call",
+    "params": {"name": "knowledge_import", "arguments": {"bundle": bundle, "overwrite": False}},
+}
+with open(sys.argv[2], "w", encoding="utf-8") as handle:
+    json.dump(request, handle)
+PY
+send_mcp "$(cat "$DATA/mcp-s29-import-req2.json")"
+wait_mcp_id 55
+python - "$DATA/mcp.out" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as handle:
+    for line in handle:
+        line = line.strip()
+        if not line.startswith("{"):
+            continue
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        if obj.get("id") == 55:
+            result = obj["result"]
+            assert not result.get("isError"), result
+            data = json.loads(result["content"][0]["text"])
+            assert data["imported_count"] == 1, data
+            assert data["skipped_count"] == 0, data
+            assert [doc["id"] for doc in data["imported_documents"]] == ["kb-mcp-s29-1"], data
+            assert "mcp export alpha" in data["imported_documents"][0]["content"], data
+            print("mcp knowledge_import restore ok")
+            sys.exit(0)
+raise SystemExit("missing MCP response id 55")
+PY
+send_mcp '{"jsonrpc":"2.0","id":56,"method":"tools/call","params":{"name":"knowledge_import","arguments":{"bundle":{"bundle_version":"9.9","document_count":0,"documents":[]}}}}'
+wait_mcp_id 56
+grep -F '"id":56,' "$DATA/mcp.out" | grep -Fq '"isError":true'
+grep -F '"id":56,' "$DATA/mcp.out" | grep -Fq 'VALIDATION_ERROR'
+send_mcp '{"jsonrpc":"2.0","id":57,"method":"tools/call","params":{"name":"knowledge_batch_delete","arguments":{"ids":["kb-mcp-s29-1","kb-mcp-s29-2"]}}}'
+wait_mcp_id 57
+if grep -F '"id":57,' "$DATA/mcp.out" | grep -Fq '"isError":true'; then
+  echo "expected MCP knowledge_batch_delete cleanup success" >&2
+  exit 1
+fi
 
 exec 3>&-
 wait "$MCP_PID" || true

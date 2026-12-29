@@ -354,6 +354,64 @@ pub async fn get_knowledge_stats(
 }
 
 ///|
+/// Export persisted knowledge documents as a portable bundle, optionally
+/// filtered by an exact tag. Input documents are ordered by id.
+pub async fn export_knowledge_bundle(
+  data_dir : String,
+  tag : String?,
+) -> Result[@shared.KnowledgeExportBundle, @shared.OpforgeError] {
+  let normalized_tag = match @shared.normalize_knowledge_tag_filter(tag) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let documents = match list_knowledge_documents(data_dir) {
+    Err(error) => return Err(error)
+    Ok(documents) => documents
+  }
+  @shared.build_knowledge_export_bundle(documents, normalized_tag)
+}
+
+///|
+/// Import a validated portable bundle under one data-directory lock. Existing
+/// ids are skipped by default or atomically replaced when `overwrite=true`.
+pub async fn import_knowledge_bundle(
+  data_dir : String,
+  request : @shared.KnowledgeImportRequest,
+) -> Result[@shared.KnowledgeImportResult, @shared.OpforgeError] {
+  let documents = match
+    @shared.validate_knowledge_import_bundle(request.bundle) {
+    Err(error) => return Err(error)
+    Ok(value) => value
+  }
+  let overwrite = match request.overwrite {
+    Some(value) => value
+    None => false
+  }
+  with_data_lock(data_dir, () => {
+    let imported : Array[@shared.KnowledgeDocument] = []
+    let skipped : Array[String] = []
+    for document in documents {
+      let path = knowledge_file_path(data_dir, document.id)
+      let exists = @fs.exists(path) catch { _ => false }
+      if exists && !overwrite {
+        skipped.push(document.id)
+        continue
+      }
+      match save_knowledge_document_unlocked(data_dir, document) {
+        Ok(_) => imported.push(document)
+        Err(error) => return Err(error)
+      }
+    }
+    Ok({
+      imported_documents: imported,
+      skipped_existing_ids: skipped,
+      imported_count: imported.length(),
+      skipped_count: skipped.length(),
+    })
+  })
+}
+
+///|
 /// Search persisted knowledge documents through the local lexical RAG scorer.
 pub async fn search_knowledge(
   data_dir : String,

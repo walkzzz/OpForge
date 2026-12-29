@@ -2,12 +2,20 @@
 
 基线：v0.6.3（`560a2881`）。0.6.x 已交付知识库/RAG、MCP Resources/Prompts、工作流建议、可选 LLM 适配与混合检索；0.7.x 聚焦知识库生命周期治理与后续 Agent 运维闭环。
 
-状态：Sprint 28 已于 2026-12-29 交付（v0.7.1，主提交 `c98e5f7`，annotated tag `5d10c46`，已推送 `walkzzz/OpForge` 并发布至 MoonBit 注册表 200 OK；[规格](specs/028-sprint-0.7.1-knowledge-batch-stats/spec.md)、[验证](specs/028-sprint-0.7.1-knowledge-batch-stats/verification.md)、[质量报告](docs/quality/sprint-0.7.1.md)）；Sprint 27 已于 2026-12-28 交付（v0.7.0，主提交 `dca4bb7`；[规格](specs/027-sprint-0.7.0-knowledge-lifecycle/spec.md)、[验证](specs/027-sprint-0.7.0-knowledge-lifecycle/verification.md)、[质量报告](docs/quality/sprint-0.7.0.md)）。
+状态：Sprint 29（v0.7.2 知识库导出与导入）已完成实现、测试与质量门禁，待发布回写；[规格](specs/029-sprint-0.7.2-knowledge-export-import/spec.md)、[验证](specs/029-sprint-0.7.2-knowledge-export-import/verification.md)、[质量报告](docs/quality/sprint-0.7.2.md)。Sprint 28 已于 2026-12-29 交付（v0.7.1，主提交 `c98e5f7`，annotated tag `5d10c46`，已推送 `walkzzz/OpForge` 并发布至 MoonBit 注册表 200 OK；[规格](specs/028-sprint-0.7.1-knowledge-batch-stats/spec.md)、[验证](specs/028-sprint-0.7.1-knowledge-batch-stats/verification.md)、[质量报告](docs/quality/sprint-0.7.1.md)）；Sprint 27 已于 2026-12-28 交付（v0.7.0，主提交 `dca4bb7`；[规格](specs/027-sprint-0.7.0-knowledge-lifecycle/spec.md)、[验证](specs/027-sprint-0.7.0-knowledge-lifecycle/verification.md)、[质量报告](docs/quality/sprint-0.7.0.md)）。
 
 | Sprint | 版本 | 主题 | 核心交付 | 退出标志 |
 | --- | --- | --- | --- | --- |
 | 27 | 0.7.0 | 知识库生命周期治理 | 知识列表分页/标签过滤（`KnowledgeListOptions`/`KnowledgeListPage`、`GET /api/v1/knowledge/page`、MCP `knowledge_list` 可选分页参数、CLI `knowledge list --page/--page-size/--tag`）；知识删除（`DELETE /api/v1/knowledge/{id}`、MCP `knowledge_delete`、CLI `knowledge delete`）；删除后列表/检索/回答/资源一致移除 | 分页与删除可经 REST/MCP/CLI 闭环；旧 `GET /api/v1/knowledge` 行为不变；删除文档不再出现在检索/回答/Resources；全门禁绿 |
+| 29 | 0.7.2 | 知识库导出与导入 | 可移植文档包（`KnowledgeExportBundle`、`KnowledgeImportRequest`/`KnowledgeImportResult`、`GET /api/v1/knowledge/export?tag=`、`POST /api/v1/knowledge/import`、MCP `knowledge_export`/`knowledge_import`、CLI `knowledge export [--tag]`/`knowledge import --file [--overwrite]`）；跳过/覆盖已有 id、整包校验与原子写入；工具面 19 → 21 | 导出→导入跨实例迁移闭环；跳过不改既有文档、覆盖替换同 id；非法包无写入；全门禁绿 |
 | 28 | 0.7.1 | 知识库批量治理与统计 | 批量删除（`KnowledgeBatchDeleteRequest`/`KnowledgeBatchDeleteResult`、`POST /api/v1/knowledge/batch-delete`、MCP `knowledge_batch_delete`、CLI `knowledge batch-delete --ids`）；文档/标签统计（`KnowledgeStats`/`KnowledgeTagSummary`、`GET /api/v1/knowledge/stats`、MCP `knowledge_stats`、CLI `knowledge stats`）；工具面 17 → 19 | 批量删除支持部分缺失报告且全入口清理一致；stats 与分页/删除数一致；旧列表、单删与 `SCHEMA_VERSION` 兼容；全门禁绿 |
+
+## 0.7.2 范围
+
+- In scope：`shared/knowledge.mbt` 可移植文档包/导入请求/结果模型、标签过滤与整包校验纯函数；`runtime/knowledge_store.mbt` 导出与单次锁内导入（跳过/覆盖模式、保留文档顺序）；REST `GET /api/v1/knowledge/export`、`POST /api/v1/knowledge/import`；MCP `knowledge_export(tag?)`、`knowledge_import(bundle, overwrite?)`（工具面 19 → 21）；CLI `knowledge export [--tag]`、`knowledge import --file <bundle.json> [--overwrite]`；e2e 覆盖导出→导入、标签过滤、跳过/覆盖、非法包拒绝、stats/list/search 一致性。
+- Out of scope：清空知识库/按标签批量删除/回收站、更新历史/版本、全文过滤、配额管理；压缩包/加密导出、多文件分片、逐字段合并；倒排索引/缓存；鉴权/TLS、MCP 传输扩展。
+- 兼容性：旧 `GET /api/v1/knowledge`、无参 `knowledge_list`、单条删除/分页、批量删除/统计、`SCHEMA_VERSION="1.0"`、既有 19 个工具与 `<data_dir>/knowledge/<id>.json` 布局不变；`export`、`import` 作为知识路由保留字不作文档 id。
+- 退出标志：同一实例导出→导入（跳过）零写入且全部 id 进入 skipped；覆盖模式替换同 id；非法/超限/重复/损坏文档包 400 且无任何写入；导入文档在 list/page/get/stats/search 可见且 MCP/CLI/REST 一致；全量测试、覆盖率、复杂度、diff coverage、定向变异与发布门禁通过。
 
 ## 0.7.1 范围
 

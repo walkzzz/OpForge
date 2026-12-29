@@ -178,7 +178,7 @@ pub fn initialize_result(params : Json?) -> Json {
       "prompts": { "listChanged": false },
     },
     "serverInfo": { "name": "opforge", "version": @shared.OPFORGE_VERSION },
-    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, ingest, search, answer, paginate, inspect stats, batch-delete or delete local knowledge documents, run hybrid lexical/embedding retrieval, list and read knowledge resources, and retrieve the OpForge Agent Skill and Rules prompts.",
+    "instructions": "opforge MCP server: list operators, validate and run pipelines, inspect runs and logs, cancel runs, ingest, search, answer, paginate, inspect stats, export, import, batch-delete or delete local knowledge documents, run hybrid lexical/embedding retrieval, list and read knowledge resources, and retrieve the OpForge Agent Skill and Rules prompts.",
   }
 }
 
@@ -598,6 +598,48 @@ fn knowledge_stats_tool() -> Json {
 }
 
 ///|
+fn knowledge_export_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    (
+      "tag",
+      string_property(
+        "Optional exact tag filter applied before export (1..64 chars)",
+      ),
+    ),
+  ])
+  tool_definition(
+    "knowledge_export",
+    "Export readable stored knowledge documents as a portable KnowledgeExportBundle sorted by id, optionally filtered by an exact tag. The bundle can be passed directly to knowledge_import for backup or migration.",
+    schema_object(properties, []),
+  )
+}
+
+///|
+fn knowledge_import_tool() -> Json {
+  let properties : Map[String, Json] = Map([
+    (
+      "bundle",
+      {
+        "type": "object",
+        "description": "Portable knowledge bundle returned by knowledge_export",
+      },
+    ),
+    (
+      "overwrite",
+      {
+        "type": "boolean",
+        "description": "Replace existing documents with the same id (default false skips them)",
+      },
+    ),
+  ])
+  tool_definition(
+    "knowledge_import",
+    "Validate and import one portable knowledge bundle in bundle order. Existing ids are skipped by default or replaced atomically when overwrite=true; invalid bundles write nothing.",
+    schema_object(properties, ["bundle"]),
+  )
+}
+
+///|
 fn suggest_pipeline_tool() -> Json {
   let properties : Map[String, Json] = Map([
     (
@@ -653,6 +695,8 @@ pub fn tool_definitions() -> Array[Json] {
     knowledge_delete_tool(),
     knowledge_batch_delete_tool(),
     knowledge_stats_tool(),
+    knowledge_export_tool(),
+    knowledge_import_tool(),
     suggest_pipeline_tool(),
   ]
 }
@@ -679,6 +723,8 @@ pub fn is_known_tool(name : String) -> Bool {
     | "knowledge_delete"
     | "knowledge_batch_delete"
     | "knowledge_stats"
+    | "knowledge_export"
+    | "knowledge_import"
     | "suggest_pipeline" => true
     _ => false
   }

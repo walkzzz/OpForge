@@ -292,7 +292,7 @@ test "mcp protocol parsing and version negotiation" {
 ///|
 test "mcp tool definitions and param schema derivation" {
   let defs = tool_definitions()
-  assert_eq(defs.length(), 19)
+  assert_eq(defs.length(), 21)
   let names : Array[String] = []
   for def in defs {
     match def {
@@ -314,7 +314,7 @@ test "mcp tool definitions and param schema derivation" {
     "get_run_logs", "cancel_run", "worker_list", "worker_heartbeat", "knowledge_ingest",
     "knowledge_search", "knowledge_answer", "knowledge_hybrid_search", "knowledge_list",
     "knowledge_get", "knowledge_delete", "knowledge_batch_delete", "knowledge_stats",
-    "suggest_pipeline",
+    "knowledge_export", "knowledge_import", "suggest_pipeline",
   ])
   for name in names {
     assert_true(is_known_tool(name))
@@ -490,7 +490,7 @@ async test "mcp server handshake listing and error mapping" {
         handle_rpc_line(group, store, mcp_rpc_line(3, "tools/list", None)),
       )
       match mcp_response_result(list_response) {
-        { "tools": Array(tools), .. } => assert_eq(tools.length(), 19)
+        { "tools": Array(tools), .. } => assert_eq(tools.length(), 21)
         _ => abort("missing tools list")
       }
       let unknown_method = mcp_parse_response(
@@ -2372,6 +2372,210 @@ async test "mcp knowledge answer and hybrid search roundtrip" {
         "unknown": 1,
       })
       assert_true(bad_hybrid_args.is_error)
+    })
+  })
+}
+
+///|
+async test "mcp knowledge export and import roundtrip" {
+  with_mcp_store(async fn(store, _dir) {
+    @async.with_task_group(group => {
+      let first = call_tool(group, store, "knowledge_ingest", {
+        "id": "kb-e1",
+        "title": "Export Alpha",
+        "tags": ["agent", "text"],
+        "content": "portable MCP alpha",
+      })
+      assert_true(!first.is_error)
+      let second = call_tool(group, store, "knowledge_ingest", {
+        "id": "kb-e2",
+        "title": "Export Beta",
+        "tags": ["text"],
+        "content": "portable MCP beta",
+      })
+      assert_true(!second.is_error)
+      let exported = call_tool(group, store, "knowledge_export", {})
+      assert_true(!exported.is_error)
+      match exported.payload {
+        {
+          "bundle_version": String(version),
+          "document_count": Number(count, ..),
+          "documents": Array(documents),
+          ..
+        } => {
+          assert_eq(version, @shared.KNOWLEDGE_BUNDLE_VERSION)
+          assert_eq(count.to_int(), 2)
+          assert_eq(documents.length(), 2)
+          assert_true(documents[0] is { "id": "kb-e1", .. })
+          assert_true(documents[1] is { "id": "kb-e2", .. })
+        }
+        _ => abort("unexpected export payload: \{exported.payload.stringify()}")
+      }
+      let filtered = call_tool(group, store, "knowledge_export", {
+        "tag": " agent ",
+      })
+      assert_true(!filtered.is_error)
+      match filtered.payload {
+        {
+          "document_count": Number(count, ..),
+          "documents": Array(documents),
+          ..
+        } => {
+          assert_eq(count.to_int(), 1)
+          assert_eq(documents.length(), 1)
+          assert_true(documents[0] is { "id": "kb-e1", .. })
+        }
+        _ =>
+          abort(
+            "unexpected filtered export payload: \{filtered.payload.stringify()}",
+          )
+      }
+      let extra_export = call_tool(group, store, "knowledge_export", { "x": 1 })
+      assert_true(extra_export.is_error)
+      assert_true(
+        extra_export.payload
+        is { "error": { "code": "VALIDATION_ERROR", .. }, .. },
+      )
+      let wrong_tag_type = call_tool(group, store, "knowledge_export", {
+        "tag": 1,
+      })
+      assert_true(wrong_tag_type.is_error)
+      let blank_tag = call_tool(group, store, "knowledge_export", { "tag": " " })
+      assert_true(blank_tag.is_error)
+      assert_true(
+        blank_tag.payload is { "error": { "code": "VALIDATION_ERROR", .. }, .. },
+      )
+      let missing_bundle = call_tool(group, store, "knowledge_import", {})
+      assert_true(missing_bundle.is_error)
+      assert_true(
+        missing_bundle.payload
+        is { "error": { "code": "VALIDATION_ERROR", .. }, .. },
+      )
+      let wrong_bundle_type = call_tool(group, store, "knowledge_import", {
+        "bundle": "x",
+      })
+      assert_true(wrong_bundle_type.is_error)
+      let wrong_overwrite_type = call_tool(group, store, "knowledge_import", {
+        "bundle": exported.payload,
+        "overwrite": "yes",
+      })
+      assert_true(wrong_overwrite_type.is_error)
+      let extra_import = call_tool(group, store, "knowledge_import", {
+        "bundle": exported.payload,
+        "force": true,
+      })
+      assert_true(extra_import.is_error)
+      let bad_version = call_tool(group, store, "knowledge_import", {
+        "bundle": {
+          "bundle_version": "2.0",
+          "document_count": 0,
+          "documents": [],
+        },
+      })
+      assert_true(bad_version.is_error)
+      assert_true(
+        bad_version.payload
+        is { "error": { "code": "VALIDATION_ERROR", .. }, .. },
+      )
+      let repeated = call_tool(group, store, "knowledge_import", {
+        "bundle": exported.payload,
+      })
+      assert_true(!repeated.is_error)
+      match repeated.payload {
+        {
+          "imported_documents": Array(imported),
+          "skipped_existing_ids": Array(skipped),
+          "imported_count": Number(imported_count, ..),
+          "skipped_count": Number(skipped_count, ..),
+          ..
+        } => {
+          assert_eq(imported_count.to_int(), 0)
+          assert_eq(skipped_count.to_int(), 2)
+          assert_eq(imported.length(), 0)
+          assert_eq(skipped.length(), 2)
+          assert_eq(skipped[0], Json::string("kb-e1"))
+          assert_eq(skipped[1], Json::string("kb-e2"))
+        }
+        _ =>
+          abort(
+            "unexpected repeated import payload: \{repeated.payload.stringify()}",
+          )
+      }
+      let deleted = call_tool(group, store, "knowledge_delete", {
+        "id": "kb-e1",
+      })
+      assert_true(!deleted.is_error)
+      let changed = call_tool(group, store, "knowledge_ingest", {
+        "id": "kb-e2",
+        "title": "Changed Beta",
+        "tags": ["changed"],
+        "content": "changed MCP beta",
+      })
+      assert_true(!changed.is_error)
+      let skipped = call_tool(group, store, "knowledge_import", {
+        "bundle": exported.payload,
+        "overwrite": false,
+      })
+      assert_true(!skipped.is_error)
+      match skipped.payload {
+        {
+          "imported_documents": Array(imported),
+          "skipped_existing_ids": Array(ids),
+          "imported_count": Number(imported_count, ..),
+          "skipped_count": Number(skipped_count, ..),
+          ..
+        } => {
+          assert_eq(imported_count.to_int(), 1)
+          assert_eq(skipped_count.to_int(), 1)
+          assert_eq(imported.length(), 1)
+          assert_true(
+            imported[0] is { "id": "kb-e1", "title": "Export Alpha", .. },
+          )
+          assert_eq(ids.length(), 1)
+          assert_eq(ids[0], Json::string("kb-e2"))
+        }
+        _ =>
+          abort(
+            "unexpected skip import payload: \{skipped.payload.stringify()}",
+          )
+      }
+      let still_changed = call_tool(group, store, "knowledge_get", {
+        "id": "kb-e2",
+      })
+      assert_true(!still_changed.is_error)
+      assert_true(
+        still_changed.payload is { "id": "kb-e2", "title": "Changed Beta", .. },
+      )
+      let overwritten = call_tool(group, store, "knowledge_import", {
+        "bundle": exported.payload,
+        "overwrite": true,
+      })
+      assert_true(!overwritten.is_error)
+      match overwritten.payload {
+        {
+          "imported_documents": Array(imported),
+          "skipped_existing_ids": Array(ids),
+          "imported_count": Number(imported_count, ..),
+          "skipped_count": Number(skipped_count, ..),
+          ..
+        } => {
+          assert_eq(imported_count.to_int(), 2)
+          assert_eq(skipped_count.to_int(), 0)
+          assert_eq(imported.length(), 2)
+          assert_true(imported[0] is { "id": "kb-e1", .. })
+          assert_true(imported[1] is { "id": "kb-e2", .. })
+          assert_eq(ids.length(), 0)
+        }
+        _ =>
+          abort(
+            "unexpected overwrite import payload: \{overwritten.payload.stringify()}",
+          )
+      }
+      let restored = call_tool(group, store, "knowledge_get", { "id": "kb-e2" })
+      assert_true(!restored.is_error)
+      assert_true(
+        restored.payload is { "id": "kb-e2", "title": "Export Beta", .. },
+      )
     })
   })
 }

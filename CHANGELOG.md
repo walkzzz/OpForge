@@ -11,6 +11,29 @@
 - 远程 Worker 鉴权/TLS、真实远程调度等（未承诺），见 `roadmap-0.4.md` 与 `docs/known-issues.md`
 - 离线分叉快照合并（tombstone/版本向量）：仅当出现「持陈旧快照整体覆盖写」的真实需求时立项（RMW 入口已覆盖全部受支持变更流，见 `docs/persistence.md` §2.3）
 
+## [0.7.2] - 0.7.x Sprint 29：知识库导出与导入
+
+### Added
+
+- `shared/knowledge.mbt`：`KNOWLEDGE_BUNDLE_VERSION="1.0"`、`MAX_KNOWLEDGE_IMPORT_DOCUMENTS=100`、`KnowledgeExportBundle` / `KnowledgeImportRequest` / `KnowledgeImportResult` 模型、`normalize_knowledge_tag_filter`（可选标签 1..64 字符）、`build_knowledge_export_bundle`（标签精确过滤、保持输入顺序）与 `validate_knowledge_import_bundle`（版本/计数/1..100 篇、逐文档 schema、合法 id、时间戳、title/source/tags/content 重建校验与 chunk_count 一致性、拒绝重复 id；失败整包拒绝，成功返回规范化文档）
+- 运行时：`export_knowledge_bundle`（标签校验后复用列表读取并构造文档包）与 `import_knowledge_bundle`（先整包校验且失败不进入锁不写盘；单次数据目录锁内按包顺序处理，默认跳过已有 id、`overwrite=true` 原子覆盖并修复损坏同 id 文件，计数与数组长度一致）
+- REST：`GET /api/v1/knowledge/export[?tag=]`（200 `KnowledgeExportBundle`，非法/空标签 400 `VALIDATION_ERROR`，非 GET 405）与 `POST /api/v1/knowledge/import`（body `KnowledgeImportRequest`，200 `KnowledgeImportResult`，非法 JSON 400 `INVALID_JSON`，结构/整包/文档非法 400 `VALIDATION_ERROR`，非 POST 405）；`export`、`import` 为知识路由保留字
+- MCP：新增第 20 个工具 `knowledge_export(tag?)` 与第 21 个工具 `knowledge_import(bundle, overwrite?)`，与 REST 共用 `@runtime` 实现与相同载荷；拒绝未知参数/错误类型；`tools/list` 返回 21 个工具（9 平台 + 11 知识 + `suggest_pipeline`）
+- CLI：`opforge knowledge export [--tag tag]`（GET export；人类首行 `knowledge export: documents=X bundle_version=1.0` 后接 `document: <id> <title>` 行；`--json` 原样输出 API JSON）与 `opforge knowledge import --file <bundle.json> [--overwrite]`（本地读取并解析导出包，兼容原始 bundle 与 `knowledge export --json` 的 `ApiResponse` 包装，缺失/非法 JSON/非文档包本地报错；人类首行 `imported: X skipped: Y` 后接 `imported:`/`skipped:` 行）
+- 测试与 e2e：shared/runtime/backend/MCP/CLI 全分支测试；`scripts/e2e.sh` 覆盖导出全部/标签过滤、REST 非法标签/非法 JSON/405、跳过不改既有文档、覆盖还原、非法整包零写入、坏文件本地拒绝、MCP 导出/导入/跳过/恢复/校验错误与清理
+- 文档与规格：`specs/029-sprint-0.7.2-knowledge-export-import/`、`sprints-0.7/sprint-0.7.2.md`、`docs/quality/sprint-0.7.2.md`、`roadmap-0.7.md`
+
+### Changed
+
+- `moon.mod`、`shared/version.mbt`、`shared/health_test.mbt`、`shared/pkg.generated.mbti`：版本提升至 `0.7.2`
+- `backend/{router,app,workflow_api}.mbt`、`mcp/{protocol,tools}.mbt`、`cmd/main/cli.mbt`：接入知识库导出与导入
+- 活动文档、Agent Skill 与随包知识语料同步工具面 21、导出/导入契约与 CLI 命令
+
+### Compatibility
+
+- 旧知识 REST/MCP/CLI 入口、`SCHEMA_VERSION="1.0"` 与 `<data_dir>/knowledge/<id>.json` 布局不变；`export`、`import` 为知识路由保留字不作文档 id
+- 跳过模式下已有同 id 文档逐字段不变；覆盖模式原子替换；非法整包不产生任何写入；已保存流水线与运行记录不受导入影响
+
 ## [0.7.1] - 0.7.x Sprint 28：知识库批量删除与统计
 
 ### Added

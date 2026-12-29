@@ -88,6 +88,8 @@ pub enum CliOperation {
   KnowledgeDelete(String)
   KnowledgeBatchDelete(@shared.KnowledgeBatchDeleteRequest)
   KnowledgeStats
+  KnowledgeExport(String?)
+  KnowledgeImport(String, Bool)
 }
 
 ///|
@@ -386,6 +388,29 @@ fn knowledge_command() -> @argparse.Command {
       ],
     ),
     @argparse.Command("stats", about="Show knowledge base statistics"),
+    @argparse.Command(
+      "export",
+      about="Export stored knowledge documents as a portable bundle",
+      options=[cli_option("tag", "tag", "Exact tag filter (1..64 characters)")],
+    ),
+    @argparse.Command(
+      "import",
+      about="Validate and import a portable knowledge export bundle",
+      options=[
+        @argparse.OptionArg(
+          "file",
+          long="file",
+          about="Knowledge export bundle JSON file",
+        ),
+      ],
+      flags=[
+        @argparse.FlagArg(
+          "overwrite",
+          long="overwrite",
+          about="Replace existing documents with the same id",
+        ),
+      ],
+    ),
   ])
 }
 
@@ -1063,6 +1088,27 @@ fn parse_knowledge_batch_delete(
 }
 
 ///|
+fn parse_knowledge_export(
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  let raw = value_of(leaf, "tag")
+  match @shared.normalize_knowledge_tag_filter(raw) {
+    Err(error) => Err(error.message)
+    Ok(tag) => Ok(KnowledgeExport(tag))
+  }
+}
+
+///|
+fn parse_knowledge_import(
+  leaf : @argparse.Matches,
+) -> Result[CliOperation, String] {
+  match require_option(leaf, "file", "--file") {
+    Err(message) => Err(message)
+    Ok(file) => Ok(KnowledgeImport(file, flag_of(leaf, "overwrite")))
+  }
+}
+
+///|
 fn parse_knowledge_operation(
   subcommand : String,
   leaf : @argparse.Matches,
@@ -1089,6 +1135,8 @@ fn parse_knowledge_operation(
       }
     "batch-delete" => parse_knowledge_batch_delete(leaf)
     "stats" => Ok(KnowledgeStats)
+    "export" => parse_knowledge_export(leaf)
+    "import" => parse_knowledge_import(leaf)
     _ => Err("unknown knowledge command: \{subcommand}")
   }
 }
@@ -1151,6 +1199,7 @@ fn operation_file_path(operation : CliOperation) -> String? {
     PipelineValidate(file) => Some(file)
     PipelineSave(file) => Some(file)
     KnowledgeIngest(file) => Some(file)
+    KnowledgeImport(file, _) => Some(file)
     RunStart(options) => options.file
     WorkerRegister(file) => Some(file)
     _ => None
@@ -1376,6 +1425,43 @@ fn build_pipeline_http_request(
 }
 
 ///|
+fn build_knowledge_export_request(tag : String?) -> CliHttpRequest {
+  let query : Array[(String, String)] = []
+  match tag {
+    Some(value) => query.push(("tag", value))
+    None => ()
+  }
+  CliHttpRequest::new("GET", query_path("/api/v1/knowledge/export", query), "")
+}
+
+///|
+fn build_knowledge_import_request(
+  overwrite : Bool,
+  file_body : String?,
+) -> Result[CliHttpRequest, String] {
+  let raw = match require_file_content("knowledge import", file_body) {
+    Err(message) => return Err(message)
+    Ok(value) => value
+  }
+  match parse_knowledge_export_bundle(raw) {
+    Err(message) => Err(message)
+    Ok(bundle) => {
+      let request : @shared.KnowledgeImportRequest = {
+        bundle,
+        overwrite: Some(overwrite),
+      }
+      Ok(
+        CliHttpRequest::new(
+          "POST",
+          "/api/v1/knowledge/import",
+          request.to_json().stringify(),
+        ),
+      )
+    }
+  }
+}
+
+///|
 fn build_knowledge_http_request(
   operation : CliOperation,
   file_body : String?,
@@ -1442,6 +1528,9 @@ fn build_knowledge_http_request(
       )
     KnowledgeStats =>
       Ok(CliHttpRequest::new("GET", "/api/v1/knowledge/stats", ""))
+    KnowledgeExport(tag) => Ok(build_knowledge_export_request(tag))
+    KnowledgeImport(_, overwrite) =>
+      build_knowledge_import_request(overwrite, file_body)
     _ => Err("not a knowledge operation")
   }
 }
@@ -1583,7 +1672,10 @@ pub fn build_http_request(
     | KnowledgeGet(_)
     | KnowledgeDelete(_)
     | KnowledgeBatchDelete(_)
-    | KnowledgeStats => build_knowledge_http_request(operation, file_body)
+    | KnowledgeStats
+    | KnowledgeExport(_)
+    | KnowledgeImport(_, _) =>
+      build_knowledge_http_request(operation, file_body)
   }
 }
 
@@ -2224,6 +2316,96 @@ fn format_knowledge_batch_delete_body(body : String) -> String {
 }
 
 ///|
+/// Parse a local knowledge export bundle JSON file used by `knowledge import`.
+pub fn parse_knowledge_export_bundle(
+  body : String,
+) -> Result[@shared.KnowledgeExportBundle, String] {
+  let invalid = "knowledge import file must contain a valid knowledge export bundle JSON"
+  let raw : @json.Json? = Some(@json.parse(body)) catch { _ => None }
+  match raw {
+    None => Err(invalid)
+    Some(json) => {
+      let parsed : @shared.KnowledgeExportBundle? = Some(@json.from_json(json)) catch {
+        _ => None
+      }
+      match parsed {
+        Some(bundle) => Ok(bundle)
+        None => {
+          let response : @shared.ApiResponse[@shared.KnowledgeExportBundle]? = Some(
+            @json.from_json(json),
+          ) catch {
+            _ => None
+          }
+          match response {
+            Some(envelope) =>
+              match envelope.data {
+                Some(bundle) => Ok(bundle)
+                None => Err(invalid)
+              }
+            None => Err(invalid)
+          }
+        }
+      }
+    }
+  }
+}
+
+///|
+fn format_knowledge_export_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.KnowledgeExportBundle]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(bundle) => {
+          let builder = StringBuilder()
+          builder.write_string(
+            "knowledge export: documents=\{bundle.document_count} bundle_version=\{bundle.bundle_version}",
+          )
+          for document in bundle.documents {
+            builder.write_string("\ndocument: \{document.id} \{document.title}")
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
+fn format_knowledge_import_body(body : String) -> String {
+  let response : @shared.ApiResponse[@shared.KnowledgeImportResult]? = Some(
+    @json.from_json(@json.parse(body)),
+  ) catch {
+    _ => None
+  }
+  match response {
+    Some(value) =>
+      match value.data {
+        Some(result) => {
+          let builder = StringBuilder()
+          builder.write_string(
+            "imported: \{result.imported_count} skipped: \{result.skipped_count}",
+          )
+          for document in result.imported_documents {
+            builder.write_string("\nimported: \{document.id} \{document.title}")
+          }
+          for id in result.skipped_existing_ids {
+            builder.write_string("\nskipped: \{id}")
+          }
+          builder.to_string()
+        }
+        None => body
+      }
+    None => body
+  }
+}
+
+///|
 fn format_knowledge_stats_body(body : String) -> String {
   let response : @shared.ApiResponse[@shared.KnowledgeStats]? = Some(
     @json.from_json(@json.parse(body)),
@@ -2330,6 +2512,8 @@ fn format_workflow_human(operation : CliOperation, body : String) -> String? {
     KnowledgeAnswer(_) => Some(format_knowledge_answer_body(body))
     KnowledgeBatchDelete(_) => Some(format_knowledge_batch_delete_body(body))
     KnowledgeStats => Some(format_knowledge_stats_body(body))
+    KnowledgeExport(_) => Some(format_knowledge_export_body(body))
+    KnowledgeImport(_, _) => Some(format_knowledge_import_body(body))
     _ => None
   }
 }

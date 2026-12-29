@@ -45,6 +45,8 @@ pub async fn[T : @core.OperatorStore] execute_pipeline_run(T, String, @shared.Pi
 
 pub async fn[T : @core.OperatorStore] execute_submitted_pipeline_run(T, String, @shared.PipelineDefinition, @shared.ExecutionPlan, @shared.RunRecord, RunOptions) -> Result[@shared.RunRecord, @shared.OpforgeError]
 
+pub async fn export_knowledge_bundle(String, String?) -> Result[@shared.KnowledgeExportBundle, @shared.OpforgeError]
+
 pub fn external_input_path(String, String) -> String
 
 pub fn external_inputs_dir_path(String) -> String
@@ -64,6 +66,8 @@ pub async fn get_remote_task(String, String) -> Result[@shared.RemoteTask, @shar
 pub async fn get_worker(String, String, Int64) -> Result[@shared.WorkerDescriptor, @shared.OpforgeError]
 
 pub async fn heartbeat_worker(String, String, Int64) -> Result[@shared.WorkerDescriptor, @shared.OpforgeError]
+
+pub async fn import_knowledge_bundle(String, @shared.KnowledgeImportRequest) -> Result[@shared.KnowledgeImportResult, @shared.OpforgeError]
 
 pub async fn ingest_knowledge_document(String, @shared.KnowledgeIngestRequest, Int64) -> Result[@shared.KnowledgeDocument, @shared.OpforgeError]
 
