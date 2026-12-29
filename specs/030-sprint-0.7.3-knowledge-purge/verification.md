@@ -71,4 +71,9 @@
 
 ## RELEASE
 
-- 状态：待发布（主提交、tag、GitHub push、moon publish 完成后回写本段）
+- 状态：已发布并完成回写（2026-12-29）
+- 主提交：`e77ca3be7b275b0b69fd8d439fed794b17f4af54`（`Sprint 30 (v0.7.3): knowledge purge and clear`）
+- 本地 annotated tag：`v0.7.3` → tag 对象 `d2e6ee2272b38f8cd8afd73f61d1ab46cc52a3ce` → 提交 `e77ca3be7b275b0b69fd8d439fed794b17f4af54`
+- push：Git Data API；remote main `9f54501b640a5b41b8d9792761230828691cfbd3` == local parent；41 blobs uploaded；tree `b2b88a8d0a56f385ca617d35774abd0764bd877f` 与 commit `e77ca3be7b275b0b69fd8d439fed794b17f4af54` 均与本地一致；`main -> e77ca3be7b275b0b69fd8d439fed794b17f4af54`；tag `v0.7.3 created -> e77ca3be7b275b0b69fd8d439fed794b17f4af54`（`.csiv/s30-push-out.txt`、`.csiv/s30-push-rc.txt`=0）
+- moon publish：exit 0；`walkzzz-opforge-0.7.3.zip` 校验通过（`moon check` + 解包二次 check）、Server status 200 OK（`.csiv/s30-publish-out.txt`、`.csiv/s30-publish-rc.txt`=0）
+- 发布回写提交：见 `git log` 中 `Sprint 30 docs: record v0.7.3 release evidence`（在 v0.7.3 tag 之后的文档证据提交）

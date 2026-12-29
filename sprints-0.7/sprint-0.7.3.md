@@ -39,8 +39,12 @@
 
 ## 发布
 
-- 状态：待发布（主提交、tag、GitHub push、moon publish 完成后回写）
-- 证据：`.csiv/s30-*`（gitignored）；详见 `specs/030-sprint-0.7.3-knowledge-purge/verification.md` RELEASE。
+- 主提交：`e77ca3be7b275b0b69fd8d439fed794b17f4af54`（`Sprint 30 (v0.7.3): knowledge purge and clear`）
+- tag：本地 annotated `v0.7.3`（对象 `d2e6ee2272b38f8cd8afd73f61d1ab46cc52a3ce`）→ `e77ca3be7b275b0b69fd8d439fed794b17f4af54`；GitHub tag `v0.7.3` → `e77ca3be7b275b0b69fd8d439fed794b17f4af54`
+- push：Git Data API 校验 tree `b2b88a8d0a56f385ca617d35774abd0764bd877f` 与 commit 一致，41 blobs，`main -> e77ca3be7b275b0b69fd8d439fed794b17f4af54`（exit 0）
+- publish：`moon publish` exit 0，`walkzzz-opforge-0.7.3.zip` 解包二次 check 通过，Server status 200 OK
+- 证据：`.csiv/s30-push-out.txt`、`.csiv/s30-push-rc.txt`、`.csiv/s30-publish-out.txt`、`.csiv/s30-publish-rc.txt`；详见 `specs/030-sprint-0.7.3-knowledge-purge/verification.md` RELEASE。
+- 发布回写提交：见 `git log` 中 `Sprint 30 docs: record v0.7.3 release evidence`。
 
 ## 已知边界
 
